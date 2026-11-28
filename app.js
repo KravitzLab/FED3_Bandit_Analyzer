@@ -1,0 +1,480 @@
+
+const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]),finite=Number.isFinite,mean=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:NaN,uniq=a=>[...new Set(a)],num=s=>s==null||String(s).trim()===''?NaN:Number(s),fmt=x=>typeof x==='number'?finite(x)?+x.toFixed(5):'—':x??'',median=a=>{a=a.filter(finite).sort((a,b)=>a-b);let n=a.length;return n?(a[(n-1)>>1]+a[n>>1])/2:NaN};
+const pages=['Recordings','Metadata key','Quality Control','Group comparisons','Day and night','Reversals','Heatmap and PCA','RL fitting'];let files=[],key=[],logs=[],page=0,idx=0,gx='Group',gh='Sex',metric='PeakAccuracy',phase='PeakAccuracy',day=7,night=19,fitWorker=null,progress='',demoMode=false,ref='',pair='',focusTask='',features=null;
+const cols=()=>uniq(['id','Group','Exclude','Mouse_ID','Genotype','Sex','Session_type',...files.flatMap(f=>Object.keys(f.meta))]),field=(label,html)=>'<label class="field">'+esc(label)+html+'</label>',opts=(arr,val)=>arr.map(v=>'<option '+(v===val?'selected':'')+' value="'+esc(v)+'">'+esc(v||'All')+'</option>').join(''),sel=(id,arr,val)=>'<select id="'+id+'">'+opts(arr,val)+'</select>',table=(rows,highlightP=false)=>{if(!rows.length)return '<p>No results available.</p>';let keys=uniq(rows.flatMap(Object.keys));return '<div class="scroll"><table><thead><tr>'+keys.map(k=>'<th>'+esc(k)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+keys.map(k=>'<td'+(highlightP&&k==='p'&&Number.isFinite(r.p)&&r.p<0.05?' class="significant-p"':'')+'>'+esc(highlightP&&k==='p'&&Number.isFinite(r.p)&&r.p>=0&&r.p<0.0001?'p<0.0001':fmt(r[k]))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'};
+function save(name,rows){if(!rows.length)return;let keys=uniq(rows.flatMap(Object.keys)),data=rows.map(r=>keys.map(k=>typeof r[k]==='number'&&!finite(r[k])?'':r[k]??''));let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF',Papa.unparse({fields:keys,data})],{type:'text/csv'}));a.download=name+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+function time(s){if(!s)return NaN;let m=String(s).trim().match(/^(\d{1,4})[/:.-](\d{1,2})[/:.-](\d{1,4})[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?\s*(AM|PM)?$/i);if(!m)return NaN;let [y,mo,d]=m[1].length===4?[+m[1],+m[2],+m[3]]:[+m[3],+m[1],+m[2]];if(y<100)y+=2000;let h=+m[4];if(m[8])h=h%12+(m[8].toUpperCase()==='PM'?12:0);const t=Date.UTC(y,mo-1,d,h,+m[5],+m[6]||0,Number(('0.'+(m[7]||'0')))*1000),check=new Date(t);return check.getUTCFullYear()===y&&check.getUTCMonth()===mo-1&&check.getUTCDate()===d&&check.getUTCHours()===h&&+m[5]<60&&(+m[6]||0)<60? t:NaN}
+const norm=s=>s.replace(/^\uFEFF/,'').trim().toLowerCase().replace(/[^a-z0-9]/g,''),stem=s=>s.split(/[\\/]/).pop().replace(/\.csv$/i,'').toLowerCase(),choice=r=>r.e==='Left'||r.e==='Right',skip=new Set(['Pellet','LeftinTimeOut','RightinTimeout','LeftDuringDispense','RightDuringDispense','LeftWithPellet','RightWithPellet','LeftShort','RightShort']);
+function parse(name,raw){let p=Papa.parse(raw.trim(),{header:true,skipEmptyLines:'greedy',transformHeader:norm}),headers=p.meta.fields;if(!headers.includes('event')||!p.data.length)throw Error('missing Event column or data');if(p.errors.some(e=>e.code!=='UndetectableDelimiter'))throw Error(p.errors[0].message);if(!headers.includes('probright')&&headers.includes('devicenumber')&&p.data.some(r=>finite(num(r.sessiontype)))){for(let r of p.data){r.probright=r.devicenumber;r.probleft=r.sessiontype}}let session='',rows=p.data.map(d=>{session||=d.sessiontype||d.session||'';let pr=num(d.probright),pl=num(d.probleft),rich=(d.highprobpoke||'').trim();if(!finite(pr)&&['Right','Left'].includes(rich))pr=rich==='Right'?100:0;return {concat:d.concat??d.concatnumber??null,e:d.event.trim(),t:time(d.mmddyyyyhhmmss||d.datetime||d.timestamp||d.date),pr,pl,rich:rich||(finite(pr)&&pr!==50?(pr>50?'Right':'Left'):''),lc:num(d.leftpokecount??d.leftcount),rc:num(d.rightpokecount??d.rightcount),pc:num(d.pelletcount),rt:num(d.retrievaltime),pt:num(d.poketime),mt:num(d.motorturns)}});if(!rows.some(choice))logs.push(name+' · no Left or Right choices');let parts=name.split('/').pop().split('_'),known=/^[mf]$/i.test(parts[1]||'')&&parts.length>=4;let meta={Mouse_ID:'',Genotype:known?parts[3].replace(/\.csv$/i,''):'',Sex:known?parts[1]:'',Strain:known?parts[2]:'',Session_type:session||'Unknown'};let f={name,rows,secondsOK:rows.some(r=>finite(r.t)&&r.t%60000!==0)&&!rows.some(r=>!finite(r.t)),meta,baseMeta:{...meta},status:'No key'};if(!rows.some(r=>finite(r.t)))logs.push(name+' · no readable timestamps');if(!headers.includes('probright')&&rows.some(r=>r.rich))logs.push(name+' · reversals inferred from High_prob_poke');if(!rows.filter(choice).every(r=>finite(r.pc)&&finite(r.lc)&&finite(r.rc)))logs.push(name+' · missing counters; totals use event counts');calc(f);return f}
+function trials(rows){const out=[];let current=null;for(const r of rows){if(choice(r)){current={...r,reward:false};out.push(current)}else if(current&&current.concat===r.concat&&r.e==='Pellet')current.reward=true;else if(current&&current.concat!==r.concat)current=null;}return out}
+function rev(rows,w){const a=trials(rows),out=[];for(let j=w;j<=a.length-w;j++){if(!a[j]||!['Left','Right'].includes(a[j].rich)||!['Left','Right'].includes(a[j-1].rich)||a[j].rich===a[j-1].rich)continue;const v=a.slice(j-w,j+w);if(v.every((r,i)=>r.concat===a[j].concat&&r.rich===(i<w?a[j-1].rich:a[j].rich)))out.push(v.map(r=>+(r.e===r.rich)))}return out}
+function behavior(rows){let wins=0,stays=0,loss=0,shifts=0;const a=trials(rows);for(let i=0;i<a.length-1;i++){const x=a[i],y=a[i+1],dt=y.t-x.t;if(x.concat!==y.concat||!(dt>=0&&dt<=120000))continue;if(x.reward){wins++;stays+=x.e===y.e}else{loss++;shifts+=x.e!==y.e}}return {'Win-stay':wins?stays/wins:NaN,'Lose-shift':loss?shifts/loss:NaN,PeakAccuracy:mean(rev(rows,10).map(v=>mean(v.slice(0,10))))}}
+function calc(f){let a=f.rows,b=a.filter(r=>!skip.has(r.e)),p=a.filter(choice),count=e=>a.reduce((n,r)=>n+(r.e===e),0),diff=(k,fallback)=>b.length&&b.every(r=>finite(r[k]))?b.slice(1).reduce((s,r,i)=>{let d=r[k]-b[i][k];return s+(d<0||(k!=='pc'&&d>1)?1:d)},0):fallback;let pellets=count('Pellet'),pokes=p.length,times=a.map(r=>r.t).filter(finite),span=times.length?(times.reduce((x,y)=>Math.max(x,y))-times.reduce((x,y)=>Math.min(x,y)))/86400000:0;let daily=pellets;let target=p.filter(r=>['Right','Left'].includes(r.rich));let active=target.filter(r=>r.e===r.rich).length;f.m={...behavior(a),Total_pellets:pellets,Total_pokes:pokes,PokesPerPellet:pellets?pokes/pellets:NaN,RetrievalTime:median(a.map(r=>r.rt)),PokeTime:median(a.map(r=>r.pt).filter(x=>x>0)),Daily_Pellets:span>0?daily/span:NaN,Active_Pokes:target.length?active:NaN,Inactive_Pokes:target.length?target.length-active:NaN,Accuracy:active/target.length,LeftinTimeOut:count('LeftinTimeOut'),'Left Poke with Pellet':count('LeftWithPellet'),Right_Poke:count('Right')};for(let side of ['Day','Night']){let subset=a.filter(r=>{let h=new Date(r.t).getUTCHours(),light=day<night?h>=day&&h<night:h>=day||h<night;return finite(h)&&light===(side==='Day')});for(let [k,v] of Object.entries(behavior(subset)))f.m[k+'_'+side]=v}f.windows=rev(a,11)}
+function match(f){if(!key.length)return;let base=stem(f.name),hits=key.filter(k=>k.filename&&stem(k.filename)===base);if(!hits.length){const token=k=>String(k.id||k.Mouse_ID||'').toLowerCase();let ids=key.filter(k=>!k.filename&&token(k));const known=String(f.meta.id||f.meta.Mouse_ID||'').toLowerCase();hits=ids.filter(k=>known&&token(k)===known);if(!hits.length){hits=ids.filter(k=>base.includes(token(k)));hits=hits.filter(r=>!hits.some(s=>token(s).length>token(r).length))}}f.status=hits.length===1?'Matched':hits.length?'Ambiguous':'Unmatched';if(hits.length===1){let {filename,...meta}=hits[0];Object.assign(f.meta,meta)}}
+function keyRow(r){let out={},canonical={exclude:'Exclude',id:'id',group:'Group',filename:'filename',file:'filename',mouseid:'Mouse_ID',sessiontype:'Session_type',sex:'Sex',genotype:'Genotype',strain:'Strain',weight5friday:'Weight5_Friday',weightbaseline:'Weight_Baseline',weightfinal:'Weight_Final',weightgain:'Weight_gain',weightgainpct:'Weight_gain_pct'};for(let [k,v] of Object.entries(r)){let n=norm(k);if(n&&v!=null&&String(v).trim())out[canonical[n]||k.replace(/\$/g,'').trim()]=String(v).trim()}return out}
+async function load(list){let pending=[];async function add(name,txt){try{if([...files,...pending].some(f=>f.name===name))throw Error('already loaded');let f=parse(name,txt);match(f);pending.push(f)}catch(e){logs.push(name+' · '+e.message)}}for(let file of list){try{if(/\.zip$/i.test(file.name)){let z=await JSZip.loadAsync(file);for(let item of Object.values(z.files))if(!item.dir&&/\.csv$/i.test(item.name)&&!item.name.includes('__MACOSX'))await add(item.name,await item.async('string'))}else await add(file.name,await file.text())}catch(e){logs.push(file.name+' · '+e.message)}}files.push(...pending);render()}
+const group=(f,col)=>col?col.split(' ⊕ ').map(c=>String(f.meta[c]||'Unassigned')).join(' | '):'All',palette=['#3975ae','#bf5956','#478d76','#8b6bab','#b78332','#587b85'],uniqueGroups=(fs,c)=>uniq(fs.map(f=>group(f,c))).sort((a,b)=>Number(/^(wt|ctrl|control)$/i.test(b))-Number(/^(wt|ctrl|control)$/i.test(a))||a.localeCompare(b)),section=(title,html)=>'<section><h2>'+esc(title)+'</h2>'+html+'</section>',btn=(label,id)=>'<button id="'+id+'">'+esc(label)+'</button>',plotDiv=id=>'<div class="plot" id="'+id+'"></div>',active=()=>files.filter(f=>!excludedFile(f)),summary=f=>({filename:f.name,...f.meta,...f.m,...mealMetrics(f),Weight:num(f.meta.Weight5_Friday),...(f.rl||{}),...Object.fromEntries(metadataMetrics().map(k=>[k,metadataNumber(f.meta[k])]))});
+function plot(id,data,x,y,extra={}){if(!data.some(t=>(t.x||t.y||[]).length)){ $(id).innerHTML='<p>No eligible observations for this view.</p>';return}Plotly.newPlot(id,data,{height:370,margin:{l:75,r:30,t:25,b:85},font:{family:'Inter, Arial',color:'#21364c'},colorway:palette,legend:{orientation:'h',y:-.24},xaxis:{title:x,showline:true,showgrid:false,zeroline:false,automargin:true},yaxis:{title:y,showline:true,showgrid:false,zeroline:false,automargin:true},...extra},{responsive:true,displaylogo:false,toImageButtonOptions:{format:'png',scale:3,filename:'FED3_'+id},modeBarButtonsToAdd:[{name:'Download SVG',icon:Plotly.Icons.disk,click:gd=>Plotly.downloadImage(gd,{format:'svg',filename:'FED3_'+id})}]})}
+function demo(){if(files.length)return;demoMode=true;for(let s=0;s<8;s++){let rows=['DateTime,Event,Prob_left,Prob_right,High_prob_poke,Pellet_Count,Left_Poke_Count,Right_Poke_Count,Session_Type,Poke_Time,Retrieval_Time'],l=0,r=0,p=0,seed=135+s;let rand=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296);for(let i=0;i<650;i++){let rich=Math.floor(p/20)%2?'Right':'Left',e=rand()<(s<4?.78:.64)?rich:rich==='Left'?'Right':'Left',ts=new Date(Date.UTC(2025,0,1,6)+i*100000).toISOString().slice(0,19);if(e==='Left')l++;else r++;let row=(ev,pt,rt)=>rows.push([ts,ev,rich==='Left'?80:20,rich==='Left'?20:80,rich,p,l,r,'Bandit80',pt,rt].join(','));row(e,(rand()+.02).toFixed(2),'');if(rand()<(e===rich?.8:.2)){p++;row('Pellet','',(rand()*3).toFixed(2))}}let f=parse('Demo'+(s+1)+'_'+(s%2?'m':'f')+'_Demo_'+(s<4?'WT':'Het')+'_session.csv',rows.join('\n'));f.meta={id:'Demo'+(s+1),Group:s<4?'Ctrl':'OW',Mouse_ID:'Demo'+(s+1),Genotype:s<4?'Ctrl':'OW',Sex:s%2?'M':'F',Session_type:'Bandit'};f.baseMeta={...f.meta};files.push(f)}render()}
+function modelStats(rows,names){rows=rows.filter(r=>finite(r.y));let levels=names.map((_,i)=>uniq(rows.map(r=>r.f[i])));let terms=[];for(let m=1;m<(1<<names.length);m++){let factors=names.map((_,i)=>i).filter(i=>m>>i&1);if(factors.some(i=>levels[i].length<2))continue;let cols=[rows.map(()=>1)];for(let i of factors)cols=cols.flatMap(v=>levels[i].slice(1).map(g=>v.map((a,j)=>a*+(rows[j].f[i]===g))));terms.push({m,cols,label:factors.map(i=>names[i]).join(' × ')})}
+function fit(ts){let Q=[],v=rows.map(r=>r.y);for(let col of [rows.map(()=>1),...ts.flatMap(t=>t.cols)]){let u=col.slice();for(let q of Q){let proj=numeric.dot(q,u);u=u.map((a,i)=>a-proj*q[i])}let len=numeric.norm2(u);if(len<1e-8)continue;u=u.map(a=>a/len);Q.push(u);let proj=numeric.dot(v,u);v=v.map((a,i)=>a-proj*u[i])}return {s:numeric.dot(v,v),rank:Q.length}}
+if(rows.length<3||!terms.length)return [];let full=fit(terms),df=rows.length-full.rank;if(df<=0||1+terms.reduce((n,t)=>n+t.cols.length,0)!==full.rank)return [];return terms.map(t=>{let sub=terms.filter(a=>(a.m&t.m)!==t.m),lo=fit(sub),hi=fit([...sub,t]),ss=Math.max(0,lo.s-hi.s),d=hi.rank-lo.rank,F=ss/d/(full.s/df);return {Effect:t.label,df:d,df_error:df,F,p:finite(F)?1-jStat.centralF.cdf(F,d,df):F===Infinity?0:NaN,partial_eta2:ss/(ss+full.s)}})}
+function metadataNumber(v){if(v==null)return NaN;const t=String(v).trim();if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(t))return NaN;const n=Number(t);return finite(n)?n:NaN}
+const excluded=new Set(),colors={},defaultMetrics=['Total_pokes','Total_pellets','Accuracy','PeakAccuracy'],metadataMetrics=()=>{const rows=files.map(f=>f.meta), reserved=new Set(['id','mouseid','filename','file','matchstatus','exclude','group','genotype','sex','sessiontype','strain','deviceid']), builtIn=new Set(files.flatMap(f=>Object.keys({...f.m,Weight:0,...(f.rl||{})})));return uniq(rows.flatMap(Object.keys)).filter(k=>{if(reserved.has(norm(k))||builtIn.has(k))return false;const values=rows.map(r=>r[k]).filter(v=>v!=null&&String(v).trim()!==''&&!/^(na|n\/a|nan|null|none|missing|[-—])$/i.test(String(v).trim()));return values.length>0&&values.filter(v=>finite(metadataNumber(v))).length/values.length>=0.8})},allNames=()=>uniq([...files.flatMap(f=>Object.keys({...f.m,Weight:0})),...metadataMetrics(),...mealKeys]);let autoSex=true,picked=[...defaultMetrics],view='Data Slicer',keyMsg='',advancedX=[],advancedH=[],pairMode='Reference group',comparePairs=new Set(),statRows=[],revRows=[],busy=false;
+function bind(id,fn){$(id).onclick=fn}
+function labelOf(f){return f.meta.Mouse_ID||f.name}
+function keyRowShade(f,row){const rs=excludedFile(f)?reasons(f):[];row.classList.toggle("qc-excluded-row",rs.length>0);row.style.removeProperty("--qc-bg");row.style.removeProperty("--qc-border");row.removeAttribute("title");if(!rs.length)return;const ps=rs.map(r=>qcColors[r]||["#cbd5e1","#f8fafc","#64748b"]);row.style.setProperty("--qc-bg",ps.length===1?ps[0][1]:"#faf9fc");row.style.setProperty("--qc-border",ps[0][0]);row.title="Excluded: "+rs.join(", ");}
+function keyView(){$('clearBtn').disabled=!files.length;let c=cols();$('keyTable').innerHTML=files.length?'<table><thead><tr><th>Filename</th><th>Key match</th>'+c.map(k=>'<th>'+esc(k)+'</th>').join('')+'</tr></thead><tbody>'+files.map((f,i)=>'<tr><td>'+esc(f.name)+'</td><td>'+esc(f.status)+'</td>'+c.map((k,j)=>'<td><div class="key-fit"><span aria-hidden="true">'+esc(f.meta[k])+'</span><input type="text" data-field="'+esc(k)+'" aria-label="'+esc(k+' '+f.name)+'" data-i="'+i+'" data-j="'+j+'" value="'+esc(f.meta[k])+'"></div></td>').join('')+'</tr>').join('')+'</tbody></table>':'<p style="padding:15px">Choose FED3 recordings or load the synthetic sample to build your metadata key.</p>';$('keyTable').querySelectorAll('tbody tr').forEach((row,i)=>keyRowShade(files[i],row));$('keyQCReport').innerHTML=qcReport();$('keyTable').oninput=e=>{if(e.target.matches('.key-fit input'))e.target.previousElementSibling.textContent=e.target.value};$('keyTable').querySelectorAll('input').forEach(el=>el.onchange=()=>{files[el.dataset.i].meta[c[el.dataset.j]]=el.value.trim();if(c[el.dataset.j]==='Exclude'){overrides.delete(files[el.dataset.i].name);keyRowShade(files[el.dataset.i],el.closest('tr'));$('keyQCReport').innerHTML=qcReport()}focusTask=''});$('keyUploadStatus').hidden=!keyMsg;$('keyUploadStatus').textContent=keyMsg;$('message').textContent=files.length?(demoMode?'Synthetic sample · ':'')+files.length+' recordings loaded':'';$('message').className='upload-success';$('keyMessage').hidden=!logs.length;$('keyMessage').textContent=logs.join(' • ');$('loadSampleData').disabled=!!files.length}
+async function readKey(file){try{let rows;if(/\.csv$/i.test(file.name))rows=Papa.parse(await file.text(),{header:true,skipEmptyLines:'greedy'}).data;else{let w=XLSX.read(await file.arrayBuffer());rows=w.SheetNames.flatMap(n=>XLSX.utils.sheet_to_json(w.Sheets[n],{raw:false}))}let next=rows.map(keyRow).map(({match_status,...r})=>r).filter(k=>k.filename||k.id||k.Mouse_ID);if(!next.length)throw Error('A filename, File, id or Mouse_ID column is required.');key=next;overrides.clear();files.forEach(f=>{f.meta={...f.baseMeta};match(f)});focusTask='';keyMsg=file.name;render()}catch(e){keyMsg=e.message;render()}}
+function switchTab(n){page=n;render()}
+function render(){document.querySelector('.layout').classList.toggle('slicer-layout',!!page&&view==='Data Slicer');document.querySelectorAll('.top-nav button').forEach(el=>{let selected=el.dataset.tab===(page?view:'Upload');el.classList.toggle('active',selected);if(selected)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current')});$('upload').classList.toggle('active',page===0);$('plots').classList.toggle('active',page===1);$('uploadSidebarOptions').style.display=page?'none':'flex';$('plotSidebarOptions').style.display=page?'block':'none';if(!page){keyView();if(key.length&&files.length)$('keyUploadStatus').textContent=keyMsg+' · '+files.filter(f=>f.status==='Matched').length+'/'+files.length+' matched';return}sidebar();dashboard()}
+function sidebar(){
+ const analysis=view==='Analysis'||view==='Correlational analyses'||view==='Circadian'||view==='Meal analysis',qcTab=view==='Quality Control';
+ document.querySelectorAll('#plotSidebarOptions > .field').forEach(el=>el.style.display=analysis?'':'none');
+ if(!analysis){$('analysisFilters').innerHTML=qcTab?exclusionPanel():'';if(qcTab)bindExclusions();return}
+ let c=cols();for(let [id,val,set] of [['plotQuickGroup',gx,v=>gx=v],['plotQuickGroupSecond',gh,v=>{gh=v;autoSex=false}]]){let el=$(id);el.innerHTML=opts(uniq(['',...c,...(val?[val]:[])]),val);el.options[0].textContent=id==='plotQuickGroup'?'All recordings':'None';el.onchange=()=>{set(el.value);render()}}
+let groups=uniqueGroups(files,gx);$('analysisFilters').innerHTML='<details><summary>Metrics</summary>'+allNames().map((m,i)=>'<label><input type="checkbox" data-met="'+i+'" '+(picked.includes(m)?'checked':'')+'> '+esc(m)+'</label>').join('')+'</details><details><summary>Colors</summary>'+groups.map((g,i)=>'<label><input type="color" data-color="'+i+'" value="'+(colors[g]||palette[i%6])+'"> '+esc(g)+'</label>').join('')+'</details>';document.querySelectorAll('[data-met]').forEach(el=>el.onchange=()=>{let m=allNames()[el.dataset.met];picked=el.checked?[...picked,m]:picked.filter(v=>v!==m);dashboard()});document.querySelectorAll('[data-color]').forEach(el=>el.onchange=()=>{colors[groups[el.dataset.color]]=el.value;dashboard()})}
+function color(g){return colors[g]||palette[Math.max(0,uniqueGroups(files,gx).indexOf(g))%palette.length]}
+function barTest(samples) {
+  const groups = samples.filter(v => v.length);
+  if (groups.length < 2) return '';
+  const two = groups.length === 2;
+  const name = two ? 'Welch t-test' : 'One-way ANOVA';
+  const unavailable = reason => name + ' · ' + reason;
+  if (groups.some(v => v.length < 2)) return unavailable('insufficient n');
+  const means = groups.map(mean);
+  const ss = groups.map((v,i) => v.reduce((sum,x) => sum+(x-means[i])**2,0));
+  let p;
+  if (two) {
+    const [a,b] = ss.map((s,i) => s/(groups[i].length-1)/groups[i].length);
+    if (a+b === 0) return unavailable('zero within-group variance');
+    const df = (a+b)**2/(a*a/(groups[0].length-1)+b*b/(groups[1].length-1));
+    const t2 = (means[0]-means[1])**2/(a+b);
+    p = jStat.ibeta(df/(df+t2),df/2,0.5);
+  } else {
+    const n = groups.reduce((sum,v) => sum+v.length,0);
+    const grand = means.reduce((sum,v,i) => sum+v*groups[i].length,0)/n;
+    const within = ss.reduce((a,b) => a+b,0);
+    if (within === 0) return unavailable('zero within-group variance');
+    const between = means.reduce((sum,v,i) => sum+groups[i].length*(v-grand)**2,0);
+    const d1 = groups.length-1, d2 = n-groups.length;
+    const f = (between/d1)/(within/d2);
+    p = jStat.ibeta(d2/(d2+d1*f),d2/2,d1/2);
+  }
+  if (!Number.isFinite(p)) return unavailable('undefined');
+  return name + ' · ' + (p < 0.0001 ? 'p < 0.0001' : 'p = '+Number(p.toPrecision(3)));
+}
+const chanceLine={type:'line',xref:'paper',x0:0,x1:1,yref:'y',y0:0.5,y1:0.5,line:{color:'#bfc3c8',width:1,dash:'dash'}};
+function axisLabel(m){return ({Meal_pct_within:'Pellets within meals (%)',Meal_pct_outside:'Pellets outside meals (%)',Total_pokes:'Total pokes',Total_pellets:'Total pellets',Accuracy:'Total Accuracy',PeakAccuracy:'Pre-reversal accuracy',Weight_Baseline:'Baseline weight',Weight_Final:'Final weight',Weight_gain:'Weight gain',Weight_gain_pct:'Weight gain (%)'})[m]||m}
+function plotMetric(id,m,fs){let groups=uniqueGroups(fs,gx),hues=uniqueGroups(fs,gh),samples=groups.map(g=>fs.filter(f=>group(f,gx)===g).map(f=>summary(f)[m]).filter(finite)),testLabel=barTest(samples),data=[{type:'bar',x:groups.map((_,i)=>i),y:samples.map(mean),marker:{color:groups.map(color)},opacity:.45,showlegend:false}];for(let [i,h] of hues.entries()){let sub=fs.filter(f=>group(f,gh)===h&&finite(summary(f)[m]));const grayKey=!!gh&&gh.toLowerCase()==='sex',symbol=['circle','x','diamond','square'][i%4];data.push({mode:'markers',x:sub.map((f,j)=>groups.indexOf(group(f,gx))+((j*0.61803399)%1-.5)*.25),y:sub.map(f=>summary(f)[m]),text:sub.map(f=>esc(f.name)),name:h,showlegend:!!gh&&!grayKey,legendgroup:h,marker:{size:9,opacity:0.5,color:sub.map(f=>color(group(f,gx))),symbol,line:{color:'#233448',width:1}}});if(grayKey&&sub.length)data.push({type:'scatter',mode:'markers',x:[null],y:[null],name:h,legendgroup:h,showlegend:true,hoverinfo:'skip',marker:{size:9,color:'#808080',symbol,line:{color:'#434343',width:1}}})}if(!fs.some(f=>finite(summary(f)[m]))){$(id).innerHTML='<p class="empty-state">No eligible values.</p>';return}plot(id,data,'',m,{height:testLabel?330:300,legend:{orientation:'h',x:.5,xanchor:'center',y:testLabel?1.15:1.02,yanchor:'bottom'},annotations:testLabel?[{xref:'paper',yref:'paper',x:0.5,y:1,xanchor:'center',yanchor:'bottom',yshift:7,text:testLabel,showarrow:false,font:{size:13,color:'#233448'}}]:[],margin:{l:55,r:12,t:testLabel?72:42,b:45},xaxis:{tickmode:'array',tickvals:groups.map((_,i)=>i),ticktext:groups.map(esc),showgrid:false,zeroline:false},yaxis:{title:axisLabel(m),automargin:true,showline:true,showgrid:false,zeroline:false,...(m.includes('Accuracy')?{range:[0,1]}:m.startsWith('Meal_pct_')?{range:[0,100]}:{})},shapes:m.includes('Accuracy')?[chanceLine]:[],bargap:.38})}
+function reversalBand(sessions) {
+  // Sample whole recordings with replacement, retaining all their reversals.
+  if (sessions.length < 2) return null;
+  const draws=2000, samples=Array.from({length:22},()=>[]);
+  let state=20261128;
+  function pick(){state=(Math.imul(1664525,state)+1013904223)>>>0;return Math.floor(state/4294967296*sessions.length)}
+  for(let rep=0;rep<draws;rep++){
+    const totals=new Float64Array(22);let count=0;
+    for(let k=0;k<sessions.length;k++){
+      const session=sessions[pick()];count+=session.n;
+      for(let j=0;j<22;j++)totals[j]+=session.sum[j];
+    }
+    for(let j=0;j<22;j++)samples[j].push(totals[j]/count);
+  }
+  function percentile(sorted,q){const pos=(draws-1)*q,i=Math.floor(pos);return sorted[i]+(pos-i)*(sorted[i+1]-sorted[i])}
+  return samples.map(v=>{v.sort((a,b)=>a-b);return [percentile(v,.025),percentile(v,.975)]});
+}
+function revChart(fs){
+  const bands=[],curves=[];
+  for(const g of uniqueGroups(fs,gx)){
+    const sessions=fs.filter(f=>group(f,gx)===g&&f.windows.length).map(f=>({
+      n:f.windows.length,sum:f.windows.reduce((sum,w)=>sum.map((v,j)=>v+w[j]),Array(22).fill(0))
+    }));
+    if(!sessions.length)continue;
+    const interval=reversalBand(sessions),n=sessions.reduce((sum,r)=>sum+r.n,0);
+    const indices=Array.from({length:22},(_,i)=>i).filter(i=>i!==0&&i!==10&&i!==21);
+    const x=indices.map(i=>i<11?i-11:i-10),y=indices.map(j=>sessions.reduce((s,r)=>s+r.sum[j],0)/n);
+    if(interval){
+      const shade=color(g),rgb=[1,3,5].map(i=>parseInt(shade.slice(i,i+2),16));
+      bands.push({x:x.concat(x.slice().reverse()),y:indices.map(j=>interval[j][1]).concat(indices.map(j=>interval[j][0]).reverse()),
+        type:'scatter',mode:'lines',fill:'toself',fillcolor:'rgba('+rgb.join(',')+',0.18)',line:{width:0},showlegend:false,hoverinfo:'skip',legendgroup:g});
+    }
+    curves.push({x,y,mode:'lines',name:g,legendgroup:g,line:{color:color(g)}});
+  }
+  plot('reversal',[...bands,...curves],'Trial relative to switch','P(high-probability choice)',{yaxis:{title:'P(high-probability choice)',range:[0,1],showline:true,showgrid:false,zeroline:false,automargin:true},shapes:[chanceLine,{type:'line',xref:'x',x0:0,x1:0,yref:'paper',y0:0,y1:1,line:{color:'#d62728',width:1.5,dash:'dash'}}],legend:{orientation:'h',x:0.5,xanchor:'center',y:1.03,yanchor:'bottom'},margin:{l:75,r:30,t:52,b:55}});
+}
+function statistics(fs){let g=uniqueGroups(fs,gx);if(!g.includes(ref))ref=g[0]||'';let pairs=g.flatMap((a,i)=>g.slice(i+1).map(b=>[a,b]));let html='<div class="actions">'+field('Comparisons',sel('mode',['Reference group','Select pairs'],pairMode))+field('Reference group',sel('ref',g,ref))+'</div>';if(pairMode==='Select pairs')html+=pairs.map((p,i)=>'<label><input type="checkbox" data-pair="'+i+'" '+(comparePairs.has(JSON.stringify(p))?'checked':'')+'> '+esc(p.join(' vs '))+'</label> ').join('');statRows=[];for(let m of picked){let pts=fs.map(f=>({y:summary(f)[m],f:[group(f,gx),group(f,gh)]})).filter(r=>finite(r.y));let add=(lab,rs)=>rs.forEach(r=>statRows.push({Metric:m,Comparison:lab,...r}));add('Omnibus',modelStats(pts,[gx||'Group',gh||'Hue']));for(let [a,b] of pairs){if(pairMode==='Select pairs'){if(comparePairs.has(JSON.stringify([a,b])))add(a+' vs '+b,modelStats(pts.filter(r=>[a,b].includes(r.f[0])),[gx||'Group',gh||'Hue']));continue}if(a!==ref&&b!==ref)continue;let u=pts.filter(r=>r.f[0]===a).map(r=>r.y),v=pts.filter(r=>r.f[0]===b).map(r=>r.y);if(Math.min(u.length,v.length)<2)continue;let s=jStat.variance(u,true)/u.length,t=jStat.variance(v,true)/v.length,df=(s+t)**2/(s*s/(u.length-1)+t*t/(v.length-1)),score=(mean(u)-mean(v))/Math.sqrt(s+t);if(finite(score))add(a+' vs '+b,[{Effect:'Welch t-test',t:score,df,p:2*jStat.studentt.cdf(-Math.abs(score),df)}])}}$('statsBlock').innerHTML='<h2>Statistical comparisons</h2>'+html+'<p>One observation per included file. Omnibus tests use type II ANOVA. Reference t-tests use two-sided Welch tests. Repeated mouse IDs may violate independence. Select pairs for subset ANOVAs.</p>'+btn('Download statistics CSV','statOut')+table(statRows,true);$('mode').onchange=e=>{pairMode=e.target.value;dashboard()};$('ref').onchange=e=>{ref=e.target.value;dashboard()};document.querySelectorAll('[data-pair]').forEach(el=>el.onchange=()=>{let key=JSON.stringify(pairs[el.dataset.pair]);if(el.checked)comparePairs.add(key);else comparePairs.delete(key);dashboard()});bind('statOut',()=>save('Bandit_statistics',statRows))}
+const qc={trials:0,switches:1};
+const slice={mode:'All data',requireFull:true,trialEdge:null,trialN:300,timeEdge:null,timeN:36};
+const overrides=new Map();
+function subject(f){return f.meta.id||f.meta.Mouse_ID||f.name.split(/[\\/]/).pop()}
+function profile(f){
+ if(f.profile)return f.profile;
+ let first=NaN,last=NaN,trials=0,stamped=0,switches=0,previous='',unknown=0;
+ for(const r of f.rows){
+   if(finite(r.t)){first=finite(first)?Math.min(first,r.t):r.t;last=finite(last)?Math.max(last,r.t):r.t}
+   if(!choice(r))continue;
+   trials++;if(finite(r.t))stamped++;
+   const side=r.rich;
+   if(side!=='Left'&&side!=='Right'){unknown++;continue}
+   if(previous&&side!==previous)switches++;
+   previous=side;
+ }
+ return f.profile={first,last,trials,switches,coverage:trials?100*stamped/trials:0,minutes:(last-first)/60000,unknown};
+}
+function failures(f){const p=profile(qcSlice(f)),r=[];if(p.trials<qc.trials)r.push('Too few trials');if(p.switches<qc.switches)r.push('Too few switches');return r}
+function keyExcludes(f){return /^(1(?:\.0+)?|true|yes|y|x|exclude[d]?)$/i.test(String(f.meta.Exclude??'').trim())}
+function excludedFile(f){return failures(f).length>0||(overrides.get(f.name)??keyExcludes(f))}
+function reasons(f){let r=failures(f);if(keyExcludes(f)&&overrides.get(f.name)!==false)r.unshift('Key');if(overrides.get(f.name)===true)r.push('Manually excluded');return r}
+function setExclude(f,value){if(failures(f).length)return;const auto=keyExcludes(f);if(value===auto)overrides.delete(f.name);else overrides.set(f.name,value)}
+function exclusionPanel(){
+ return '<details open id="excludePanel"><summary id="excludeLink"></summary><div class="compact-excludes">'+files.map((f,i)=>'<label title="'+esc(f.name)+'"><input type="checkbox" data-review="'+i+'"> '+esc(subject(f))+'</label>').join('')+'</div></details>';
+}
+function bindExclusions(){
+ updateExcludeLink();
+ document.querySelectorAll('[data-review]').forEach(el=>el.onchange=()=>{setExclude(files[el.dataset.review],el.checked);updateExcludeLink();dashboard()});
+
+}
+function rangeControl(id,label,min,max,value,step=1){
+ return '<label class="range-control" for="'+id+'"><span>'+esc(label)+' <output id="'+id+'Value">'+value+'</output></span><input type="range" id="'+id+'" min="'+min+'" max="'+max+'" value="'+value+'" step="'+step+'"></label>';
+}
+function maximum(values,min){return values.reduce((a,b)=>finite(b)?Math.max(a,b):a,min)}
+const qcColors={'Key':['#d8c8eb','#f7f2fc','#69508d'],'Too few switches':['#e8cd9d','#fff8eb','#8a642c'],'Too few trials':['#b4d9e9','#eff8fc','#356780'],'Manually excluded':['#e7b9c5','#fdf1f4','#91536a']};
+function qcStyle(reason){const [border,bg,ink]=qcColors[reason]||({'Recording gaps':['#e8cd9d','#fff8eb','#8a642c'],'Invalid timestamps':['#d8c8eb','#f7f2fc','#69508d'],'Counter resets':['#b4d9e9','#eff8fc','#356780'],'Potential pellet jam':['#efb5b5','#fff0f0','#a12f2f']})[reason.split(' · ')[0]]||['#cbd5e1','#f8fafc','#64748b'];return '--qc-border:'+border+';--qc-bg:'+bg+';--qc-ink:'+ink}
+function qcChip(reason,n){return '<span class="qc-chip" style="'+qcStyle(reason)+'">'+esc(reason)+(n===undefined?'':' ('+n+')')+'</span>'}
+function qcReport(){
+ const heading=$('keyExclusionCount');if(heading)heading.textContent=files.filter(excludedFile).length+' of '+files.length+' recordings excluded';
+ const counts=new Map();
+ for(const f of files.filter(excludedFile)){
+   for(const reason of new Set(reasons(f)))counts.set(reason,(counts.get(reason)||0)+1);
+ }
+ return Object.keys(qcColors).filter(reason=>counts.has(reason)).map(reason=>qcChip(reason,counts.get(reason))).join(' ');
+}
+function qcWarnings(f){const warnings=[],seen=new Set(),a=qcSlice(f).rows;let duplicates=0,backward=0,invalid=0,resets=0,gaps=0,unknown=0,conflicts=0;for(let i=0;i<a.length;i++){const r=a[i],p=a[i-1],k=JSON.stringify(r);if(seen.has(k))duplicates++;seen.add(k);if(!finite(r.t))invalid++;if(p&&finite(r.t)&&finite(p.t)){if(r.t<p.t)backward++;if(r.t-p.t>3600000)gaps++;}if(p&&['pc','lc','rc'].some(k=>finite(r[k])&&finite(p[k])&&r[k]<p[k]))resets++;if(choice(r)){if(!['Left','Right'].includes(r.rich))unknown++;if(finite(r.pr)&&r.pr!==50&&r.rich&&r.rich!==(r.pr>50?'Right':'Left'))conflicts++;}}for(const [n,label] of [[duplicates,'duplicate parsed rows'],[backward,'backward timestamps'],[invalid,'invalid timestamps'],[resets,'counter resets'],[gaps,'gaps >1 hour'],[unknown,'choices with unknown rich side'],[conflicts,'rich-side conflicts']])if(n)warnings.push(n+' '+label);if(!secondsOK(qcSlice(f)))warnings.push('Seconds resolution unavailable or invalid timestamps');for(const [k,e] of [['pc','Pellet'],['lc','Left'],['rc','Right']]){const v=a.filter(r=>finite(r[k]));if(v.length>1){let d=0;for(let i=1;i<v.length;i++)d+=Math.max(0,v[i][k]-v[i-1][k]);const n=a.filter(r=>r.e===e).length;if(Math.abs(d-n)>1)warnings.push(e+' counter/event discrepancy ('+d+' vs '+n+')');}}if(f.status==='Ambiguous'||f.status==='Unmatched')warnings.push('Metadata '+f.status.toLowerCase());const id=f.meta.Mouse_ID||f.meta.id;if(id&&files.some(g=>g!==f&&(g.meta.Mouse_ID||g.meta.id)===id))warnings.push('Repeated mouse ID: recordings may not be independent');return warnings}
+function investigationWarnings(f){
+ f=qcSlice(f);
+ const out=[],last={},counts={lc:0,rc:0,pc:0};
+ let prev=NaN,gaps=0,maxGap=0,jams=0,maxMotor=0,valid=0,subminute=0;
+ for(const r of f.rows){
+  if(finite(r.t)){valid++;if(r.t%60000!==0)subminute++;if(finite(prev)&&r.t-prev>28800000){gaps++;maxGap=Math.max(maxGap,r.t-prev)}prev=r.t}
+  for(const k of ['lc','rc','pc'])if(finite(r[k])){if(finite(last[k])&&r[k]<last[k])counts[k]++;last[k]=r[k]}
+  if(finite(r.mt)&&r.mt>50){jams++;maxMotor=Math.max(maxMotor,r.mt)}
+ }
+ if(gaps)out.push(['Recording gaps',gaps+' >8 h; longest '+(maxGap/3600000).toFixed(1)+' h']);
+ 
+ if(!valid&&f.rows.length)out.push(['Invalid timestamps','No readable timestamps']);
+ const resets=[['lc','Left'],['rc','Right'],['pc','Pellet']].filter(([k])=>counts[k]).map(([k,n])=>n+' '+counts[k]);
+ if(resets.length)out.push(['Counter resets',resets.join(', ')]);
+ if(jams)out.push(['Potential pellet jam',jams+' events >50; max '+maxMotor]);
+ return out;
+}
+
+function investigationPlot(f,reason,el){
+ f=qcSlice(f);
+ const rows=f.rows, valid=rows.filter(r=>finite(r.t)), byRow=!valid.length;
+ const a=byRow?rows:valid, start=byRow?0:valid.reduce((m,r)=>Math.min(m,r.t),Infinity);
+ const x=a.map((r,i)=>byRow?i+1:(r.t-start)/3600000);
+ const traces=[],shapes=[], ink='#c43b3b';
+ const add=(key,name,color,axis='y',mode='lines')=>{if(a.some(r=>finite(r[key])))traces.push({x,y:a.map(r=>finite(r[key])?r[key]:null),name,mode,yaxis:axis,line:{color,width:1.5,shape:'hv'},marker:{color,size:5},connectgaps:false})};
+ add('pc','Pellet counter','#253b52');
+ if(!traces.length){let n=0;traces.push({x,y:a.map(r=>n+=r.e==='Pellet'?1:0),name:'Recorded Pellet events (cumulative)',mode:'lines',line:{color:'#253b52',shape:'hv'}})}
+ const mark=(v)=>shapes.push({type:'line',xref:'x',yref:'paper',x0:v,x1:v,y0:0,y1:1,line:{color:ink,width:1,dash:'dash'}});
+ if(reason==='Potential pellet jam'){
+  add('mt','Motor turns','#d27b36','y2','markers');
+  const hits=a.map((r,i)=>({r,i})).filter(({r})=>finite(r.mt)&&r.mt>50);
+  traces.push({x:hits.map(({i})=>x[i]),y:hits.map(({r})=>r.mt),name:'Motor turns >50',mode:'markers',yaxis:'y2',marker:{color:ink,size:9,symbol:'diamond'}});
+  hits.forEach(({i})=>mark(x[i]));
+ }else if(reason==='Counter resets'){
+  add('lc','Left pokes','#388b83','y2');add('rc','Right pokes','#8b68ad','y2');
+  const last={};let prev;
+  rows.forEach(r=>{let reset=false;for(const k of ['pc','lc','rc'])if(finite(r[k])){if(finite(last[k])&&r[k]<last[k])reset=true;last[k]=r[k]}if(reset){if(byRow)mark(rows.indexOf(r)+1);else if(finite(r.t))mark((r.t-start)/3600000)}});
+ }else if(reason==='Recording gaps'){
+  for(let i=1;i<a.length;i++)if(a[i].t-a[i-1].t>28800000)shapes.push({type:'rect',xref:'x',yref:'paper',x0:x[i-1],x1:x[i],y0:0,y1:1,fillcolor:'rgba(220,150,55,.22)',line:{width:0},layer:'below'});
+ }
+ if(!byRow&&reason!=='Missing seconds'){
+  for(const tr of traces.filter(t=>t.mode==='lines'&&t.x===x)){const xx=[],yy=[];for(let i=0;i<x.length;i++){if(i&&x[i]-x[i-1]>4){xx.push((x[i]+x[i-1])/2);yy.push(null)}xx.push(x[i]);yy.push(tr.y[i])}tr.x=xx;tr.y=yy}
+ }
+ const note=document.createElement('div');note.style.cssText='font-size:12px;color:#64748b;margin:4px 0';note.textContent=(reason==='Invalid timestamps'?'No readable timestamps in this recording. ':reason==='Recording gaps'?'Shading marks intervals >8 h without recorded rows. ':reason==='Counter resets'?'Dashed red lines mark counter decreases. ': 'Red diamonds and dashed lines mark motor turns >50. ')+(byRow?'No readable timestamps: using row number.':(rows.length-valid.length? (rows.length-valid.length)+' rows without readable timestamps are not plotted.':'Selected data; elapsed time from first retained timestamp.'));el.appendChild(note);
+ const plot=document.createElement('div');el.appendChild(plot);
+ Plotly.newPlot(plot,traces,{height:245,margin:{t:55,l:48,r:55,b:40},hovermode:'closest',showlegend:true,legend:{orientation:'h',x:0,y:1.08,yanchor:'bottom'},xaxis:{title:byRow?'Recording row':'Elapsed hours',showgrid:false},yaxis:{title:'Pellets',showgrid:false,rangemode:'tozero'},yaxis2:{title:reason==='Potential pellet jam'?'Motor turns':'Poke counters',overlaying:'y',side:'right',showgrid:false,rangemode:'tozero',visible:traces.some(t=>t.yaxis==='y2')},shapes,font:{size:11}},{responsive:true,displayModeBar:true,displaylogo:false});
+}
+function bindInvestigationPlots(){
+ document.querySelectorAll('[data-investigation]').forEach(button=>button.onclick=()=>{
+  const panel=button.closest('tr').nextElementSibling.querySelector('.investigation-plot');
+  const same=panel.dataset.active===button.dataset.reason&&!panel.hidden;
+  panel.querySelectorAll('.js-plotly-plot').forEach(p=>Plotly.purge(p));
+  panel.replaceChildren();panel.hidden=same;panel.closest('tr').hidden=same;panel.dataset.active=button.dataset.reason;
+  button.closest('td').querySelectorAll('[data-investigation]').forEach(b=>b.setAttribute('aria-expanded',String(b===button&&!same)));
+  if(!same)investigationPlot(files[Number(button.dataset.investigation)],button.dataset.reason,panel);
+ });
+}
+function investigationList(retained){
+ const included=files.filter(f=>!excludedFile(f)||retained.has(f));
+ const flagged=included.map(f=>[f,investigationWarnings(f)]).filter(([f,w])=>w.length);
+ return '<section style="margin-top:24px"><h3>Files to investigate ('+flagged.length+' of '+included.length+')</h3><p style="font-size:12px;color:#64748b">Warnings use the selected data window. Newly excluded recordings remain here during this review.</p>'+(flagged.length?'<div class="scroll"><table><thead><tr><th style="width:70px;text-align:center">Exclude</th><th>Filename</th><th>Warnings (click warning to view graph)</th></tr></thead><tbody>'+flagged.map(([f,w])=>'<tr><td style="vertical-align:top;text-align:center"><input style="width:16px;height:16px;margin:0;vertical-align:middle" type="checkbox" data-qc-exclude="'+files.indexOf(f)+'" aria-label="Exclude '+esc(f.name)+'" '+(excludedFile(f)?'checked ':'')+(failures(f).length?'disabled ':'')+'></td><td>'+esc(f.name)+'</td><td>'+w.map(([reason,detail])=>'<button type="button" class="qc-chip" style="'+qcStyle(reason)+';cursor:pointer" data-investigation="'+files.indexOf(f)+'" data-reason="'+esc(reason)+'" aria-expanded="false" title="Click to inspect recording">'+esc(reason+' · '+detail)+'</button>').join(' ')+'</td></tr><tr hidden><td colspan="3"><div class="investigation-plot" hidden style="width:min(490px,100%);margin:4px 0 8px"></div></td></tr>').join('')+'</tbody></table></div>':'<p>No files flagged by these checks.</p>')+'<div style="margin-top:12px"><button id="exportUpdatedKey">Export Updated Key</button></div></section>';
+}
+function exportKeyRow(f){
+ const excluded=excludedFile(f), rs=failures(f), notesKey=Object.keys(f.meta).find(k=>k.trim().toLowerCase()==='notes')||'Notes';
+ const notes=String(f.meta[notesKey]??'').split(';').map(x=>x.trim()).filter(Boolean);
+ const add=x=>{if(!notes.some(n=>n.toLowerCase()===x.toLowerCase()))notes.push(x)};
+ if(excluded){
+  if(overrides.get(f.name)===true)add('Manual exclusion');
+  if(rs.includes('Too few switches'))add('Insufficient switches');
+  if(rs.includes('Too few trials'))add('Insufficient trials');
+  if(investigationWarnings(f).some(([reason])=>reason==='Recording gaps'))add('Recording gap >8 h');
+ }else if(overrides.get(f.name)===false){
+  for(let i=notes.length-1;i>=0;i--)if(['manual exclusion','insufficient switches','insufficient trials','recording gap >8 h'].includes(notes[i].toLowerCase()))notes.splice(i,1);
+ }
+ const row={filename:f.name,...f.meta,Exclude:excluded?'Yes':'No'};
+ if(notesKey!=='Notes')delete row[notesKey];
+ row.Notes=notes.join('; ');
+ return row;
+}
+function inspect(){
+ const retained=new Set();
+ const ps=files.map(f=>profile(qcSlice(f)));
+ $('body').innerHTML='<div id="qcReport" aria-live="polite"></div><div class="qc-grid">'+rangeControl('qTrials','Minimum trials',0,maximum(ps.map(p=>p.trials),qc.trials||1),qc.trials)+rangeControl('qSwitch','Minimum switches',0,maximum(ps.map(p=>p.switches),Math.max(3,qc.switches)),qc.switches)+'</div><div class="inspect-grid">'+files.map((f,i)=>'<article class="trace-card" id="card'+i+'"><div class="trace-header"><h3>'+esc(subject(f))+' · '+esc(group(f,gx))+'</h3><div class="trace-note">'+profile(qcSlice(f)).trials+' trials · '+profile(qcSlice(f)).switches+' switches</div></div><div id="trace'+i+'"></div><div class="trace-status"></div></article>').join('')+ '</div><div id="investigationList"></div>';
+ function update(refreshList=true){files.forEach((f,i)=>{let c=$('card'+i);const excluded=excludedFile(f),rs=excluded?reasons(f):[];c.classList.toggle('excluded-card',excluded);c.style.removeProperty('--qc-border');c.style.removeProperty('--qc-bg');c.style.removeProperty('border-image');if(rs.length){const palettes=rs.map(r=>qcColors[r]||['#cbd5e1','#f8fafc','#64748b']);c.style.setProperty('--qc-border',palettes[0][0]);c.style.setProperty('--qc-bg',rs.length===1?palettes[0][1]:'#faf9fc');if(rs.length>1){const stops=palettes.flatMap((p,j)=>[p[0]+' '+100*j/palettes.length+'%',p[0]+' '+100*(j+1)/palettes.length+'%']).join(',');c.style.setProperty('--qc-border','transparent');c.style.background='linear-gradient(#faf9fc,#faf9fc) padding-box,linear-gradient(90deg,'+stops+') border-box'}else c.style.removeProperty('background')}else c.style.removeProperty('background');c.querySelector('.trace-status').innerHTML=excluded?'Excluded · '+rs.map(r=>qcChip(r)).join(' '):''});$('qcReport').innerHTML=qcReport();updateSummary();updateExcludeLink();const list=$('investigationList');if(!refreshList)return;list.querySelectorAll('.js-plotly-plot').forEach(p=>Plotly.purge(p));list.innerHTML=investigationList(retained);bind('exportUpdatedKey',()=>save('FED3_Bandit_Analysis_key',files.map(exportKeyRow)));bindInvestigationPlots();document.querySelectorAll('[data-qc-exclude]').forEach(el=>el.onchange=()=>{const f=files[el.dataset.qcExclude];retained.add(f);setExclude(f,el.checked);update(false)})}
+ for(const [id,k] of [['qTrials','trials'],['qSwitch','switches']])$(id).oninput=e=>{qc[k]=+e.target.value;$(id+'Value').textContent=qc[k];update()};
+ files.forEach((f,i)=>{
+ const a=qcSlice(f).rows.filter(choice),x=a.map((_,k)=>k+1),y=[];let left=0;
+ a.forEach((r,k)=>{left+=r.e==='Left';if(k>=10)left-=a[k-10].e==='Left';y.push(k>=9?left/10:null)});
+ const traces=[{x,y:a.map(r=>finite(r.pl)?r.pl/100:null),mode:'lines',name:'Programmed P(left reward)',line:{color:'#8795a4',width:1.2}},{x,y,mode:'lines',name:'P(left choice), 10 trials',line:{color:color(group(f,gx)),width:1.6}}];
+ Plotly.newPlot('trace'+i,traces,{height:132,margin:{t:4,l:30,r:8,b:30},showlegend:false,xaxis:{title:{text:'Trial',font:{size:10}},showgrid:false},yaxis:{range:[-.05,1.05],tickvals:[0,.5,1],showgrid:false},font:{size:10}},{responsive:true,displayModeBar:false});
+ });update();
+}
+const modeTrials=()=>['Trials','Both'].includes(slice.mode),modeTime=()=>['Time','Both'].includes(slice.mode);
+function sliceRows(f){
+ if(slice.mode==='All data')return f.rows;
+ const p=profile(f),trialN=slice.trialN??p.trials,minutes=(slice.timeN??Infinity)*60;
+ let n=0;
+ return f.rows.filter(r=>{
+   if(choice(r))n++;
+   if(modeTrials()&&trialN<p.trials&&(slice.trialEdge==='First'?n>trialN:n<=p.trials-trialN))return false;
+   if(!modeTime())return true;
+   const elapsed=(slice.timeEdge==='First'?r.t-p.first:p.last-r.t)/60000;
+   return finite(elapsed)&&elapsed>=0&&elapsed<=minutes;
+ });
+}
+const qcSliceCache=new WeakMap();
+function qcSlice(f){
+ if(slice.mode==='All data')return f;
+ const key=JSON.stringify([slice.mode,slice.trialN,slice.trialEdge,slice.timeN,slice.timeEdge]);
+ const cached=qcSliceCache.get(f);if(cached&&cached.key===key&&cached.source===f.rows)return cached.value;
+ const rows=sliceRows(f),value={...f,rows,profile:null,secondsOK:rows.some(r=>finite(r.t)&&r.t%60000!==0)&&!rows.some(r=>!finite(r.t))};
+ qcSliceCache.set(f,{key,source:f.rows,value});return value;
+}
+function sliceFile(f){
+ const rows=sliceRows(f);
+ if(rows.length===f.rows.length)return f;
+ let out={...f,rows,profile:null,secondsOK:rows.some(r=>finite(r.t)&&r.t%60000!==0)&&!rows.some(r=>!finite(r.t))};calc(out);
+ // Report observed choices and deliveries inside the window, including the first retained event.
+ let pokes=rows.filter(choice).length,pellets=rows.filter(r=>r.e==='Pellet').length;
+ out.m.Total_pokes=pokes;out.m.Total_pellets=pellets;out.m.PokesPerPellet=pellets?pokes/pellets:NaN;
+ return out;
+}
+function meetsWindow(f,checkLength=false){
+ if((!slice.requireFull&&!checkLength)||slice.mode==='All data')return true;
+ const p=profile(f);
+ return (!modeTrials()||p.trials>=slice.trialN)&&(!modeTime()||(finite(p.minutes)&&p.minutes>=60*slice.timeN));
+}
+function analyzed(){return active().filter(f=>meetsWindow(f)).map(sliceFile).filter(f=>profile(f).trials>0)}
+function hist(id,full,retained,units,range,max){
+ const bins=Math.min(24,Math.max(4,Math.ceil(Math.sqrt(full.length)))),width=units==='Trials'?Math.max(1,Math.ceil(max/bins)):Math.max(.01,max/bins);
+ const n=Math.floor(max/width)+1,centers=Array.from({length:n},(_,i)=>(i+.5)*width);
+ const counts=values=>{let c=Array(n).fill(0);values.filter(finite).forEach(v=>c[Math.min(n-1,Math.max(0,Math.floor(v/width)))]++);return c};
+ const data=[{x:centers,y:counts(full),width:width*.95,type:'bar',name:'Full recording',marker:{color:'#c8d2dc'}},{x:centers,y:counts(retained),width:width*.65,type:'bar',name:'Retained',marker:{color:'#3576af'}}];
+ Plotly.react(id,data,{height:280,barmode:'overlay',margin:{l:45,r:10,t:12,b:75},legend:{orientation:'h',y:-.34},xaxis:{title:units,range:[0,n*width],showgrid:false},yaxis:{title:'Recordings',rangemode:'tozero',showgrid:false},shapes:range?[{type:'rect',xref:'x',yref:'paper',x0:range[0],x1:range[1],y0:0,y1:1,layer:'below',line:{width:0},fillcolor:'rgba(240,173,56,.28)'}]:[]},{displayModeBar:false,responsive:true});
+}
+function slicer(){
+ const fs=files.filter(f=>!(overrides.get(f.name)??keyExcludes(f))),ps=fs.map(profile),all=files.map(profile);
+ const nt=maximum(all.map(p=>p.trials),1),hours=maximum(all.map(p=>p.minutes/60),0.01);
+ const trialMax=Math.max(300,slice.trialN??300,25*Math.ceil(nt/25)),hourMax=Math.max(36,slice.timeN??36,12*Math.ceil(hours/12));
+ function windowControl(key,label,max,step){
+  const count=slice[key+'N']??max;
+  return '<div><div class="edge-options">'+['First','Last'].map(edge=>'<label><input type="radio" name="'+key+'Edge" value="'+edge+'" '+(slice[key+'Edge']===edge?'checked':'')+'> '+edge+'</label>').join('')+'</div>'+rangeControl(key+'N',label,step,max,count,step)+'</div>';
+ }
+ $('summary').innerHTML='<span id="sliceCounts"></span><span id="shortCount"></span><label class="slice-include"><input type="checkbox" id="includeShort" '+(!slice.requireFull?'checked':'')+'> Include short files</label>';
+ $('body').innerHTML='<div class="slice-charts slice-controls">'+windowControl('trial','Trials to analyze',trialMax,25)+windowControl('time','Hours to analyze',hourMax,12)+'</div><div class="slice-charts"><div><h3>Trials per recording</h3><div id="trialHist"></div></div><div><h3>Hours per recording</h3><div id="timeHist"></div></div></div>';
+ function refresh(){
+  for(const k of ['trial','time']){
+    const off=k==='trial'?!modeTrials():!modeTime();
+    $(k+'N').disabled=off;
+    document.querySelectorAll('[name='+k+'Edge]').forEach(el=>el.checked=slice[k+'Edge']===el.value);
+  }
+  $('includeShort').disabled=slice.mode==='All data';
+  if(modeTrials()&&slice.trialN===null)slice.trialN=trialMax;if(modeTime()&&slice.timeN===null)slice.timeN=hourMax;
+  const eligible=fs.filter(f=>meetsWindow(f));
+  const retained=eligible.map(f=>slice.mode==='All data'?profile(f):profile({rows:sliceRows(f)}));
+  hist('trialHist',ps.map(p=>p.trials),retained.map(p=>p.trials),'Trials',modeTrials()?[0,Math.min(slice.trialN??trialMax,nt)]:null,nt);
+  hist('timeHist',ps.map(p=>p.minutes/60),retained.map(p=>p.trials?p.minutes/60:0),'Hours',modeTime()?[0,Math.min(slice.timeN??hourMax,hours)]:null,hours);
+  const retainedCount=retained.filter(p=>p.trials>0).length;
+  const averageTrials=retainedCount?Math.round(retained.reduce((s,p)=>s+p.trials,0)/retainedCount):0;
+  $('sliceCounts').textContent=retainedCount+' of '+fs.length+' eligible recordings · Retained an average of '+averageTrials+' trials per file';
+  $('shortCount').textContent=' · '+fs.filter(f=>!meetsWindow(f,true)).length+' files are shorter than requested settings';
+ }
+ $('includeShort').onchange=e=>{slice.requireFull=!e.target.checked;refresh()};
+ for(const k of ['trial','time']){
+   $(k+'N').oninput=e=>{slice[k+'N']=+e.target.value;$(k+'NValue').textContent=e.target.value;refresh()};
+   document.querySelectorAll('[name='+k+'Edge]').forEach(el=>el.onclick=()=>{
+     slice[k+'Edge']=slice[k+'Edge']===el.value?null:el.value;
+     slice.mode=slice.trialEdge?(slice.timeEdge?'Both':'Trials'):(slice.timeEdge?'Time':'All data');
+     refresh();
+   });
+ }
+ refresh();
+}
+function updateSummary(){const el=$('summary');if(view==='Quality Control'){const detail=qcReport();el.innerHTML='<h3 style="margin:0">'+files.filter(excludedFile).length+' of '+files.length+' recordings excluded</h3>'+(detail?'<span class="qc-reasons">'+detail+'</span>':'')}else el.textContent=active().length+' of '+files.length+' recordings included'}
+function updateExcludeLink(){
+ if(!$('excludeLink'))return;
+ $('excludeLink').textContent='Exclude subjects ('+files.filter(excludedFile).length+')';
+ document.querySelectorAll('[data-review]').forEach(el=>{const f=files[el.dataset.review],failed=failures(f);el.checked=excludedFile(f);el.disabled=failed.length>0;el.parentElement.title=failed.length?f.name+' · '+failed.join(', '):f.name});
+}
+function correlationFit(x,y){
+ const n=x.length;if(n<3)return null;
+ const mx=mean(x),my=mean(y);let xx=0,yy=0,xy=0;
+ for(let i=0;i<n;i++){const a=x[i]-mx,b=y[i]-my;xx+=a*a;yy+=b*b;xy+=a*b}
+ if(!(xx>0&&yy>0))return null;
+ const r=Math.max(-1,Math.min(1,xy/Math.sqrt(xx*yy))),r2=r*r,slope=xy/xx;
+ const p=r2>=1?0:jStat.beta.cdf(1-r2,(n-2)/2,.5);
+ return {r2,p,slope,intercept:my-slope*mx};
+}
+function correlationMatrix(fs){
+ const ms=picked.filter(m=>allNames().includes(m));
+ $('summary').textContent=fs.length+' recordings retained';
+ if(ms.length<2){$('body').innerHTML='<p>Select at least two metrics in the sidebar.</p>';return}
+ const rows=fs.map(f=>({f,v:summary(f)})),groups=uniqueGroups(fs,gx),hues=uniqueGroups(fs,gh);
+ let html='<p>One point per retained file. Linear fits and two-sided Pearson p-values are pooled across groups; missing values are omitted pairwise. P-values are unadjusted. Repeated mouse IDs may violate independence.</p><div style="overflow:auto"><div class="correlation-grid" style="grid-template-columns:repeat('+ms.length+', minmax(245px,1fr));min-width:'+(ms.length*245)+'px">';
+ for(let i=0;i<ms.length;i++)for(let j=0;j<ms.length;j++)html+=i<j?'<div></div>':i===j?'<div class="correlation-diagonal">'+esc(axisLabel(ms[i]))+'</div>':'<div class="correlation-cell" id="corr_'+i+'_'+j+'"></div>';
+ $('body').innerHTML=html+'</div></div>';
+ for(let i=1;i<ms.length;i++)for(let j=0;j<i;j++){
+ const a=ms[j],b=ms[i],valid=rows.filter(r=>finite(r.v[a])&&finite(r.v[b])),x=valid.map(r=>r.v[a]),y=valid.map(r=>r.v[b]),fit=correlationFit(x,y),id='corr_'+i+'_'+j;
+ const traces=[];
+ for(const g of groups)for(const [k,h] of hues.entries()){
+ const v=valid.filter(r=>group(r.f,gx)===g&&group(r.f,gh)===h);if(!v.length)continue;
+ traces.push({type:'scatter',mode:'markers',x:v.map(r=>r.v[a]),y:v.map(r=>r.v[b]),text:v.map(r=>esc(r.f.name)),name:g+(gh?' | '+h:''),marker:{color:color(g),symbol:['circle','x','diamond','square'][k%4],size:7,opacity:.5},showlegend:false});}
+ if(fit){const lo=Math.min(...x),hi=Math.max(...x);traces.push({type:'scatter',mode:'lines',x:[lo,hi],y:[lo,hi].map(v=>fit.intercept+fit.slope*v),line:{color:'#454545',width:1.5},hoverinfo:'skip',showlegend:false})}
+ const label=fit?'R² = '+fit.r2.toFixed(3)+' · p '+(fit.p<.001?'< 0.001':'= '+fit.p.toFixed(3))+' · n = '+valid.length:'Fit unavailable · n = '+valid.length;
+ const ax=m=>({title:{text:axisLabel(m),font:{size:11}},showgrid:false,zeroline:false,showline:true,automargin:true,autorange:true});
+ Plotly.newPlot(id,traces,{height:245,margin:{l:48,r:12,t:30,b:45},font:{size:10,color:'#233448'},xaxis:ax(a),yaxis:ax(b),title:{text:label,font:{size:11}},showlegend:false,paper_bgcolor:'#fff',plot_bgcolor:'#fff'},{responsive:true,displaylogo:false});
+ }
+}
+
+
+let circLightsOff=18;
+function circProfile(f,off){
+ const H=3600000, rows=f.rows.filter(r=>finite(r.t));
+ if(!rows.length)return null;
+ let first=Infinity,last=-Infinity;
+ for(const r of rows){first=Math.min(first,r.t);last=Math.max(last,r.t)}
+ if(last<=first)return null;
+ const bins=new Map(), z=Array.from({length:24},()=>[0,0,0]);
+ for(let h=Math.floor(first/H);h<=Math.floor(last/H);h++){
+  const exposure=(Math.min(last,(h+1)*H)-Math.max(first,h*H))/H;
+  if(exposure>0)bins.set(h,[0,0,exposure]);
+ }
+ for(const r of rows){const h=Math.floor(r.t/H),b=bins.get(h)||(r.t===last?bins.get(h-1):null);if(b){if(choice(r))b[0]++;if(r.e==='Pellet')b[1]++;}}
+ for(const [h,b] of bins){const zt=(new Date(h*H).getUTCHours()-off+12+24)%24;for(let k=0;k<3;k++)z[zt][k]+=b[k];}
+ return z.map(b=>b[2]>0?[b[0]/b[2],b[1]/b[2],b[2]]:[NaN,NaN,0]);
+}
+function circadian(fs){
+ $('metricsCSV').style.display='none';
+ $('body').innerHTML='<div class="circadian-row"><div class="circ-slider"><label for="circOff">Lights off (ZT12): <output id="circOffValue">'+String(circLightsOff).padStart(2,'0')+':00</output></label><input id="circOff" type="range" min="6" max="30" step="1" value="'+(circLightsOff<6?circLightsOff+24:circLightsOff)+'"><div class="circ-ticks"><span>06:00</span><span>10:00</span><span>14:00</span><span>18:00</span><span>22:00</span><span>02:00</span><span>06:00</span></div></div><div class="actions"><button id="circCSV">Download hourly CSV</button></div></div><div class="circadian-row">'+plotDiv('circPokes')+plotDiv('circPokesPhase')+'</div><div class="circadian-row">'+plotDiv('circPellets')+plotDiv('circPelletsPhase')+'</div>';
+ let pending=0;
+ $('circOff').oninput=()=>{circLightsOff=+$('circOff').value%24;$('circOffValue').textContent=String(circLightsOff).padStart(2,'0')+':00';if(!pending)pending=requestAnimationFrame(()=>{pending=0;if($('circOff'))drawCircadian()})};
+ function drawCircadian(){
+ const profiles=fs.map(f=>({f,z:circProfile(f,circLightsOff)})).filter(o=>o.z&&o.z.some(b=>finite(b[0]))), hours=Array.from({length:25},(_,i)=>i+6);
+ $('summary').textContent=profiles.length+' of '+fs.length+' eligible recordings with timed data';
+ $('circCSV').onclick=()=>save('FED3_Circadian_hourly',profiles.flatMap(({f,z})=>z.map((b,h)=>({filename:f.name,...f.meta,ZT:h,Pokes_per_hour:b[0],Pellets_per_hour:b[1],Observed_hours:b[2]}))));
+ $('circCSV').disabled=!profiles.length;
+ for(const [metric,id,label] of [[0,'circPokes','Total pokes/hour'],[1,'circPellets','Total pellets/hour']]){
+  const traces=[];
+  for(const g of uniqueGroups(profiles.map(o=>o.f),gx))for(const hue of uniqueGroups(profiles.filter(o=>group(o.f,gx)===g).map(o=>o.f),gh)){
+   const ps=profiles.filter(o=>group(o.f,gx)===g&&group(o.f,gh)===hue), c=color(g), name=gh?g+' | '+hue:g;
+   const stats=hours.map(h=>{const v=ps.map(o=>o.z[(h-circLightsOff+36)%24][metric]).filter(finite),m=mean(v),n=v.length;const ci=n>1?jStat.studentt.inv(.975,n-1)*Math.sqrt(v.reduce((s,x)=>s+(x-m)**2,0)/(n-1)/n):NaN;return {m,n,ci}});
+   const rgba='rgba('+[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)).join(',')+',0.15)';
+   const dash=gh?['solid','dash','dot','dashdot'][uniqueGroups(profiles.map(o=>o.f),gh).indexOf(hue)%4]:'solid';
+   traces.push({x:hours,y:stats.map(v=>finite(v.ci)?v.m-v.ci:null),mode:'lines',line:{width:0},showlegend:false,hoverinfo:'skip',legendgroup:name},{x:hours,y:stats.map(v=>finite(v.ci)?v.m+v.ci:null),mode:'lines',line:{width:0},fill:'tonexty',fillcolor:rgba,showlegend:false,hoverinfo:'skip',legendgroup:name},{x:hours,y:stats.map(v=>finite(v.m)?v.m:null),customdata:stats.map(v=>v.n),mode:'lines',name,legendgroup:name,line:{color:c,width:2,dash},text:hours.map(h=>String(h%24).padStart(2,"0")+":00"),hovertemplate:'Clock hour %{text}: %{y:.2f}<br>n=%{customdata}<extra>%{fullData.name}</extra>'});
+  }
+  circPhasePlot(id+'Phase',profiles,metric,metric===0?'Pokes / 12 h':'Pellets / 12 h');
+  plot(id,traces,'Clock time (hours)',label,{legend:{orientation:'h',x:.5,xanchor:'center',y:1.04,yanchor:'bottom'},margin:{l:75,r:30,t:65,b:60},xaxis:{title:'Clock time (hours)',range:[6,30],tickmode:'array',tickvals:[6,10,14,18,22,26,30],ticktext:['06:00','10:00','14:00','18:00','22:00','02:00','06:00'],showgrid:false,showline:true,zeroline:false},yaxis:{title:label,rangemode:'tozero',showgrid:false,showline:true,zeroline:false},shapes:[circLightsOff-24,circLightsOff,circLightsOff+24].map(h=>[Math.max(6,h),Math.min(30,h+12)]).filter(([a,b])=>b>a).map(([x0,x1])=>({type:'rect',xref:'x',yref:'paper',x0,x1,y0:0,y1:1,fillcolor:'#999999',opacity:.15,line:{width:0},layer:'below'}))});
+ }
+ }
+ drawCircadian();
+}
+
+function circPhasePlot(id,profiles,metric,label){
+ const groups=uniqueGroups(profiles.map(o=>o.f),gx),hues=uniqueGroups(profiles.map(o=>o.f),gh),data=[],ticks=[],labels=[];
+ const phase=(o,p)=>{const v=o.z.slice(p*12,p*12+12).filter(b=>b[2]>0&&finite(b[metric])),h=v.reduce((a,b)=>a+b[2],0);return h>0?12*v.reduce((a,b)=>a+b[metric]*b[2],0)/h:NaN};
+ for(let gi=0;gi<groups.length;gi++)for(let p=0;p<2;p++){const g=groups[gi],x=gi*3+p,ps=profiles.filter(o=>group(o.f,gx)===g);ticks.push(x);labels.push(p?'Night':'Day');data.push({type:'bar',x:[x],y:[mean(ps.map(o=>phase(o,p)).filter(finite))],marker:{color:color(g)},opacity:.45,showlegend:false,hovertemplate:(p?'Night':'Day')+' '+esc(g)+': %{y:.2f}<extra></extra>'});}
+ for(let gi=0;gi<groups.length;gi++){const ps=profiles.filter(o=>group(o.f,gx)===groups[gi]);for(let j=0;j<ps.length;j++){const o=ps[j],a=phase(o,0),b=phase(o,1),dx=((j*.61803399)%1-.5)*.25;if(!finite(a)&&!finite(b))continue;const symbol=['circle','x','diamond','square'][Math.max(0,hues.indexOf(group(o.f,gh)))%4];data.push({type:'scatter',mode:'lines+markers',x:[gi*3+dx,gi*3+1+dx],y:[finite(a)?a:null,finite(b)?b:null],name:esc(o.f.name),showlegend:false,line:{color:color(groups[gi]),width:1},marker:{color:color(groups[gi]),size:8,opacity:.5,symbol,line:{color:'#233448',width:1}},opacity:.65});}}
+ plot(id,data,'',label,{height:370,margin:{l:60,r:12,t:45,b:85},xaxis:{tickmode:'array',tickvals:ticks,ticktext:labels,showgrid:false,zeroline:false},yaxis:{title:label,rangemode:'tozero',showgrid:false,showline:true,zeroline:false},annotations:groups.map((g,i)=>({x:i*3+.5,y:1.05,xref:'x',yref:'paper',text:esc(g),showarrow:false})),bargap:.35});
+}
+let mealGap=60,mealMinimum=2,mealBin=10,mealMax=1000;
+const mealKeys=['Meal_count','Meal_mean_size','Meal_mean_duration_s','Meal_pellets_within','Meal_pellets_outside','Meal_pct_within','Meal_pct_outside','Meal_mean_IPI_s','Meal_median_IPI_s'];
+function secondsOK(f){return f.secondsOK===true}
+function mealData(f){
+ const metrics=Object.fromEntries(mealKeys.map(k=>[k,NaN]));
+ if(!secondsOK(f))return {metrics,ipi:[],eligible:false};
+ const rows=f.rows;const takenSegments=new Set(rows.filter(r=>r.e==='PelletTaken').map(r=>r.concat));
+ let runs=[],run=[],ipi=[],prev=null,prevSegment=null;
+ const finish=()=>{if(run.length)runs.push(run);run=[]};
+ for(const r of rows){if(r.e!==(takenSegments.has(r.concat)?'PelletTaken':'Pellet'))continue;if(!finite(r.t)){finish();prev=null;continue}const dt=prev===null?NaN:(r.t-prev)/1000;const same=prevSegment===r.concat;
+ if(!finite(dt)||dt<0||!same){finish()}else{if(dt===0)continue;ipi.push(dt);if(dt>=mealGap)finish()}
+ run.push(r.t);prev=r.t;prevSegment=r.concat;}
+ finish();const meals=runs.filter(r=>r.length>=mealMinimum),n=runs.reduce((s,r)=>s+r.length,0),inside=meals.reduce((s,r)=>s+r.length,0);
+ Object.assign(metrics,{Meal_count:meals.length,Meal_mean_size:mean(meals.map(r=>r.length)),Meal_mean_duration_s:mean(meals.map(r=>(r.at(-1)-r[0])/1000)),Meal_pellets_within:inside,Meal_pellets_outside:n-inside,Meal_pct_within:n?100*inside/n:NaN,Meal_pct_outside:n?100*(n-inside)/n:NaN,Meal_mean_IPI_s:mean(ipi),Meal_median_IPI_s:median(ipi)});
+ return {metrics,ipi,eligible:true};
+}
+const mealCache=new WeakMap();
+function mealMetrics(f){let c=mealCache.get(f),key=mealGap+'|'+mealMinimum;if(!c||c.key!==key){c={key,data:mealData(f)};mealCache.set(f,c)}return c.data.metrics}
+function mealAnalysis(fs){
+ const good=fs.filter(secondsOK),bad=files.filter(f=>!secondsOK(f)),excluded=fs.filter(f=>!secondsOK(f));
+ $('summary').innerHTML=bad.length?'<div class="meal-warning-block"><span class="meal-warning">Warning: '+bad.length+' of '+files.length+' files lack seconds resolution<br>and cannot be used for meal analysis.</span><span class="meal-warning-help" tabindex="0" title="FED3 timestamp data should contain MM:DD:YYYY hh:mm:ss. These files are missing the seconds information. They were likely opened and resaved in Excel. If possible, please replace them with the raw FED3 files to fix this issue." aria-label="FED3 timestamp data should contain MM:DD:YYYY hh:mm:ss. These files are missing the seconds information. They were likely opened and resaved in Excel. If possible, please replace them with the raw FED3 files to fix this issue.">?</span>'+(bad.length?'<details><summary>Files excluded from meal analysis: '+bad.length+'</summary><p>'+bad.map(f=>esc(f.name)).join('<br>')+'</p></details>':'')+'</div>':good.length+' eligible recordings';
+ $('metricsCSV').disabled=!good.length;
+ $('body').innerHTML='<div class="grid2">'+rangeControl('mealGap','Maximum within-meal interval (minutes; exclusive)',0.5,10,mealGap/60,0.5)+rangeControl('mealMinimum','Minimum pellets per meal',1,10,mealMinimum,1)+'</div>'+'<div class="actions"><button id="mealCSV">Download meal metrics CSV</button></div><div class="circadian-row">'+plotDiv('mealIPI')+plotDiv('mealOutside')+'</div>';
+ for(const [id,set] of [['mealGap',v=>mealGap=Math.round(v*60)],['mealMinimum',v=>mealMinimum=Math.round(v)]]){
+  $(id).oninput=e=>{$(id+'Value').textContent=e.target.value};
+  $(id).onchange=e=>{const v=Number(e.target.value);if(finite(v)&&v>0)set(v);mealAnalysis(fs)};
+ }
+ $('mealCSV').disabled=!good.length;$('mealCSV').onclick=()=>save('FED3_Meal_metrics',good.map(f=>({filename:f.name,...f.meta,...mealMetrics(f),Meal_gap_s:mealGap,Meal_minimum_pellets:mealMinimum})));
+ const perDecade=Math.min(50,Math.max(1,mealBin)),upper=Math.max(1/60+.000001,mealMax),low=0.1,logLow=Math.log10(low),logHigh=Math.log10(upper),n=Math.max(1,Math.ceil((logHigh-logLow)*perDecade)),edges=Array.from({length:n+1},(_,i)=>10**(logLow+(logHigh-logLow)*i/n)),x=edges.slice(0,-1).map((a,i)=>(a+edges[i+1])/2),width=edges.slice(0,-1).map((a,i)=>edges[i+1]-a);let traces=[];
+ for(const g of uniqueGroups(good,gx))for(const h of uniqueGroups(good.filter(f=>group(f,gx)===g),gh)){
+ const vs=good.filter(f=>group(f,gx)===g&&group(f,gh)===h).map(f=>mealData(f).ipi.filter(dt=>dt>0)).filter(a=>a.length);if(!vs.length)continue;
+ const hist=vs.map(a=>{let b=Array(n).fill(0);for(const dt of a){let m=dt/60;if(m<low||m>upper)continue;let i=Math.min(n-1,Math.max(0,Math.floor((Math.log10(m)-logLow)/(logHigh-logLow)*n)));b[i]++}return b.map(v=>100*v/a.length)});
+ const name=gh?g+' | '+h:g,groupIndex=gh?uniqueGroups(good,gh).indexOf(h)%4:0;
+ traces.push({type:'bar',x,width,y:x.map((_,i)=>mean(hist.map(b=>b[i]))),name,legendgroup:name,marker:{color:color(g),pattern:{shape:['','/','x','.'][groupIndex]}},opacity:.45});
+ // Gaussian KDE in log10(minutes), equally weighted by recording, scaled to percent per histogram bin.
+ const weights=new Map(),bw=.12,binWidth=(logHigh-logLow)/n;
+ for(const a of vs){const w=1/(vs.length*a.length);for(const dt of a)weights.set(dt,(weights.get(dt)||0)+w);}
+ const kdeLog=Array.from({length:241},(_,i)=>logLow+(logHigh-logLow)*i/240),kdeY=Array(kdeLog.length).fill(0),scale=100*binWidth/(bw*Math.sqrt(2*Math.PI));
+ for(const [dt,w] of weights){const z=Math.log10(dt/60);for(let i=0;i<kdeLog.length;i++){const u=(kdeLog[i]-z)/bw;if(Math.abs(u)<=5)kdeY[i]+=w*Math.exp(-.5*u*u)*scale;}}
+ traces.push({type:'scatter',mode:'lines',x:kdeLog.map(z=>10**z),y:kdeY,name:name+' KDE',legendgroup:name,showlegend:false,line:{color:color(g),width:2.5,dash:['solid','dash','dot','dashdot'][groupIndex]},hovertemplate:'%{x:.3g} min<br>KDE: %{y:.2f}%<extra>'+esc(name)+'</extra>'});}
+ plot('mealIPI',traces,'Interpellet interval (minutes)','Intervals (%)',{barmode:'overlay',bargap:0,xaxis:{type:'log',range:[logLow,logHigh],title:'Interpellet interval (minutes)',showgrid:false,showline:true,dtick:1},yaxis:{title:'Intervals (%)',showgrid:false,showline:true,rangemode:'tozero'},shapes:[{type:'line',xref:'x',yref:'paper',x0:mealGap/60,x1:mealGap/60,y0:0,y1:1,line:{color:'#d62728',dash:'dash',width:2}}]});
+ plotMetric('mealOutside','Meal_pct_outside',good);
+}
+
+function dashboard(){
+ const analysis=view==='Analysis'||view==='Correlational analyses'||view==='Circadian'||view==='Meal analysis';if(analysis)$('summary').textContent='';else updateSummary();
+ for(const id of ['pngZip','pdf','metricsCSV'])$(id).style.display=analysis?'':'none';
+ if(!files.length){$('body').innerHTML='<p>Upload recordings or load the synthetic sample to begin.</p>';for(const id of ['pngZip','pdf','metricsCSV'])$(id).disabled=true;return}
+ if(view==='Quality Control'){inspect();return}
+ if(view==='Data Slicer'){slicer();return}
+ const fs=analyzed();
+ if(autoSex){
+   const levels=new Set(fs.map(f=>String(f.meta.Sex||'').trim().toLowerCase()).filter(Boolean));
+   gh=levels.size>1?'Sex':'';
+   $('plotQuickGroupSecond').value=gh;
+ }
+ picked=[...defaultMetrics.filter(m=>picked.includes(m)),...picked.filter(m=>!defaultMetrics.includes(m)&&allNames().includes(m))];
+ for(const id of ['pngZip','pdf','metricsCSV'])$(id).disabled=!fs.length;
+ if(!fs.length){$('body').innerHTML='<p>No eligible recordings contain trials in the selected window. Review Exclude subjects or Data Slicer.</p>';return}
+ if(view==='Circadian'){circadian(fs);return}
+ if(view==='Meal analysis'){mealAnalysis(fs);return}
+ if(view==='Correlational analyses'){correlationMatrix(fs);return}
+ $('body').innerHTML='<h2>Reversal histogram</h2>'+plotDiv('reversal')+'<div class="dashboard-grid">'+picked.map((m,i)=>'<div class="mini-card">'+plotDiv('m'+i)+'</div>').join('')+'</div><div id="statsBlock" class="analysis-heading"></div>';
+ revChart(fs);
+ picked.forEach((m,i)=>plotMetric('m'+i,m,fs));statistics(fs);
+}
+async function exportPlots(format,singleReversal=false){let plots=singleReversal?[$('reversal')]:[...$('body').querySelectorAll('.js-plotly-plot')];if(!plots.length)return;busy=true;let status=$('summary'),old=status.textContent;try{if(singleReversal&&format!=='pdf'){await Plotly.downloadImage(plots[0],{format,filename:'FED3_Reversal_Histogram',width:900,height:480,scale:format==='png'?2:1});return}let zip=singleReversal?null:new JSZip(),doc=null;for(let [i,p] of plots.entries()){status.textContent='Exporting plot '+(i+1)+' of '+plots.length;let svg=format!=='png',url=await Plotly.toImage(p,{format:svg?'svg':'png',width:900,height:480,scale:svg?1:2}),blob=await (await fetch(url)).blob(),name=(p.id.startsWith('corr_')?p.id.split('_').slice(1).map(k=>axisLabel(picked.filter(m=>allNames().includes(m))[+k])).join(' vs '):p.id==='mealIPI'?'Interpellet Interval Histogram':p.id==='mealWithin'?'Pellets Within Meals':p.id==='mealOutside'?'Pellets Outside Meals':p.id==='circPokesPhase'?'Day Night Pokes':p.id==='circPelletsPhase'?'Day Night Pellets':p.id==='circPokes'?'Circadian Pokes':p.id==='circPellets'?'Circadian Pellets':p.id==='reversal'?'Reversal Histogram':picked[+p.id.slice(1)]).replace(/[^\w -]/g,'_');if(format==='pdf'){doc=new jspdf.jsPDF({orientation:'landscape',unit:'pt',format:[900,480]});let el=new DOMParser().parseFromString(await blob.text(),'image/svg+xml').documentElement;await doc.svg(el,{x:0,y:20,width:900,height:450});doc.setFontSize(13);doc.text(name,16,16);if(!singleReversal)zip.file(name+'.pdf',doc.output('arraybuffer'))}else zip.file(name+'.'+format,await blob.arrayBuffer())}if(singleReversal&&doc)doc.save('FED3_Reversal_Histogram.pdf');else{let a=document.createElement('a');a.href=URL.createObjectURL(await zip.generateAsync({type:'blob'}));a.download='FED3_Bandit_Analysis_'+format+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}status.textContent=old}catch(e){status.textContent='Export failed: '+e.message}finally{busy=false}}
+document.querySelectorAll('.top-nav button').forEach(b=>b.onclick=()=>{if(b.dataset.tab==='Upload')switchTab(0);else{view=b.dataset.tab;switchTab(1)}});$('fileInput').onchange=async e=>{let list=[...e.target.files];e.target.value='';await load(list)};$('keyInput').onchange=async e=>{let f=e.target.files[0];e.target.value='';if(f)await readKey(f)};bind('loadSampleData',demo);bind('clearBtn',()=>{if(!files.length||!confirm('Clear all loaded recordings, key edits and exclusions?'))return;files=[];key=[];logs=[];overrides.clear();Object.assign(qc,{trials:0,switches:3});Object.assign(slice,{mode:'All data',requireFull:true,trialEdge:null,trialN:300,timeEdge:null,timeN:36});demoMode=false;keyMsg='';focusTask='';gx='Group';gh='Sex';autoSex=true;idx=0;render()});bind('exportKey',()=>save('FED3_Bandit_Analysis_key',files.map(exportKeyRow)));bind('addColumn',()=>{let k=$('newColumn').value.trim();if(!k||!files.length||cols().includes(k)||['filename','match_status','__proto__','constructor'].includes(k))return;files.forEach(f=>f.meta[k]='');$('newColumn').value='';render()});bind('resetKey',()=>{if(!files.length||!confirm('Reset metadata edits and remove the imported key?'))return;key=[];keyMsg='';overrides.clear();files.forEach(f=>{f.meta={...f.baseMeta};f.status='No key'});focusTask='';gx='Group';gh='Sex';autoSex=true;render()});$('uploadSidebarOptions').ondragover=e=>e.preventDefault();$('uploadSidebarOptions').ondrop=e=>{e.preventDefault();load([...e.dataTransfer.files])};bind('metricsCSV',()=>save('FED3_Bandit_Analysis_metrics',analyzed().filter(f=>view!=='Meal analysis'||secondsOK(f)).map(f=>({...summary(f),Meal_gap_s:secondsOK(f)?mealGap:'',Meal_minimum_pellets:secondsOK(f)?mealMinimum:'',Slice_mode:slice.mode,Require_full_window:slice.requireFull&&slice.mode!=='All data',Trial_edge:modeTrials()?slice.trialEdge:'',Trial_limit:modeTrials()?(slice.trialN??'All'):'',Time_edge:modeTime()?slice.timeEdge:'',Hours_limit:modeTime()?(slice.timeN??'All'):''}))));for(let [id,f] of [['pngZip','png'],['pdf','pdf']])bind(id,()=>{if(!busy)exportPlots(f)});render();
