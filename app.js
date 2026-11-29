@@ -439,9 +439,11 @@ function slicer(){
   const retained=eligible.map(f=>slice.mode==='All data'&&!aligned?profile(f):profile({rows:sliceRows(f)}));
   hist('trialHist',ps.map(p=>p.trials),retained.map(p=>p.trials),'Trials',modeTrials()?[0,Math.min(slice.trialN??trialMax,nt)]:null,nt);
   hist('timeHist',ps.map(p=>p.minutes/60),retained.map(p=>p.trials?p.minutes/60:0),'Hours',modeTime()?[0,Math.min(slice.timeN??hourMax,hours)]:null,hours);
-  const retainedCount=retained.filter(p=>p.trials>0).length;
-  const averageTrials=retainedCount?Math.round(retained.reduce((s,p)=>s+p.trials,0)/retainedCount):0;
-  $('sliceCounts').textContent='Retained an average of '+averageTrials+' trials per file';
+  const usable=retained.filter(p=>p.trials>0),retainedCount=usable.length;
+  const averageTrials=retainedCount?Math.round(usable.reduce((s,p)=>s+p.trials,0)/retainedCount):0;
+  const durations=usable.map(p=>p.minutes/60).filter(finite);
+  const averageHours=durations.length?mean(durations).toFixed(1):'N/A';
+  $('sliceCounts').textContent='Retained an average of '+averageTrials+' trials per file · Average duration: '+(durations.length?averageHours+' hours':'N/A');
   $('shortCount').textContent=' · '+fs.filter(f=>!meetsWindow(f,true)).length+' files do not cover requested settings';
  }
  function updateMode(){slice.mode=slice.trialEdge?(slice.timeEdge?'Both':'Trials'):(slice.timeEdge?'Time':'All data')}
