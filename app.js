@@ -114,7 +114,7 @@ function sidebar(){
  document.querySelectorAll('#plotSidebarOptions > .field').forEach(el=>el.style.display=analysis?'':'none');
  if(!analysis){$('analysisFilters').innerHTML=qcTab?exclusionPanel():'';if(qcTab)bindExclusions();return}
  let c=cols();for(let [id,val,set] of [['plotQuickGroup',gx,v=>{gx=v;autoGroup=false}],['plotQuickGroupSecond',gh,v=>{gh=v;autoSex=false}]]){let el=$(id);el.innerHTML=opts(uniq(['',...c,...(val?[val]:[])]),val);el.options[0].textContent=id==='plotQuickGroup'?'All recordings':'None';el.onchange=()=>{set(el.value);render()}}
-let groups=uniqueGroups(selectedFiles(),gx);$('analysisFilters').innerHTML='<details><summary>Metrics</summary>'+allNames().map((m,i)=>'<label><input type="checkbox" data-met="'+i+'" '+(picked.includes(m)?'checked':'')+'> '+esc(m)+'</label>').join('')+'</details><details><summary>Colors</summary>'+groups.map((g,i)=>'<label><input type="color" data-color="'+i+'" value="'+(colors[g]||palette[i%6])+'"> '+esc(g)+'</label>').join('')+'</details>';document.querySelectorAll('[data-met]').forEach(el=>el.onchange=()=>{let m=allNames()[el.dataset.met];picked=el.checked?[...picked,m]:picked.filter(v=>v!==m);metricPrefs[protocolMode()]=[...picked];savePreferences();dashboard()});document.querySelectorAll('[data-color]').forEach(el=>el.onchange=()=>{colors[groups[el.dataset.color]]=el.value;dashboard()})}
+let groups=uniqueGroups(selectedFiles(),gx),names=view==='Circadian'?allNames().filter(circMetricSupported):allNames();$('analysisFilters').innerHTML=(view==='Meal analysis'?'':'<details><summary>Metrics to plot</summary>'+names.map((m,i)=>'<label><input type="checkbox" data-met="'+i+'" '+(picked.includes(m)?'checked':'')+'> '+esc(m)+'</label>').join('')+'</details>')+'<details><summary>Colors</summary>'+groups.map((g,i)=>'<label><input type="color" data-color="'+i+'" value="'+(colors[g]||palette[i%6])+'"> '+esc(g)+'</label>').join('')+'</details>';document.querySelectorAll('[data-met]').forEach(el=>el.onchange=()=>{let m=names[el.dataset.met];picked=el.checked?[...picked,m]:picked.filter(v=>v!==m);metricPrefs[protocolMode()]=[...picked];savePreferences();dashboard()});document.querySelectorAll('[data-color]').forEach(el=>el.onchange=()=>{colors[groups[el.dataset.color]]=el.value;dashboard()})}
 function color(g){return colors[g]||palette[Math.max(0,uniqueGroups(selectedFiles(),gx).indexOf(g))%palette.length]}
 function barTest(samples) {
   const groups = samples.filter(v => v.length);
@@ -507,55 +507,76 @@ function correlationMatrix(fs){
 
 
 let circLightsOff=18;
-function circProfile(f,off){
- const H=3600000, rows=f.rows.filter(r=>finite(r.t));
+
+const circCountMetrics=new Set(['Total_pokes','Total_pellets','Active_Pokes','Inactive_Pokes','LeftinTimeOut','Left Poke with Pellet','Right_Poke','Left_Poke','Numberofblocks','Meal_count','Meal_pellets_within','Meal_pellets_outside']);
+const circBehaviorMetrics=new Set(['Accuracy','PeakAccuracy','Win-stay','Lose-shift','PokesPerPellet','RetrievalTime','PokeTime']);
+const circPRMetrics=new Set(['MedianBreakPoint','MaxBreakPoint','Numberofblocks','Demand_Q0_raw','Demand_alpha_raw','Demand_beta_raw','Demand_alpha_FR','Demand_beta_FR']);
+function circMetricSupported(m){return circCountMetrics.has(m)||circBehaviorMetrics.has(m)||circPRMetrics.has(m)||mealKeys.includes(m)}
+function circMetricLabel(m,phase=false){return axisLabel(m)+(circCountMetrics.has(m)?phase?' / 12 h':' / hour':'')}
+function circProfile(f,metrics){
+ const H=3600000,rows=f.rows.filter(r=>finite(r.t));
  if(!rows.length)return null;
  let first=Infinity,last=-Infinity;
  for(const r of rows){first=Math.min(first,r.t);last=Math.max(last,r.t)}
  if(finite(f.observedStart))first=f.observedStart;if(finite(f.alignedEnd))last=f.alignedEnd;
  if(last<=first)return null;
- const bins=new Map(), z=Array.from({length:24},()=>[0,0,0]);
+ const bins=new Map();
  for(let h=Math.floor(first/H);h<=Math.floor(last/H);h++){
   const exposure=(Math.min(last,(h+1)*H)-Math.max(first,h*H))/H;
-  if(exposure>0)bins.set(h,[0,0,exposure]);
+  if(exposure>0)bins.set(h,{rows:[],exposure});
  }
- for(const r of rows){const h=Math.floor(r.t/H),b=bins.get(h)||(r.t===last?bins.get(h-1):null);if(b){if(choice(r))b[0]++;if(r.e==='Pellet')b[1]++;}}
- for(const [h,b] of bins){const zt=(new Date(h*H).getUTCHours()-off+12+24)%24;for(let k=0;k<3;k++)z[zt][k]+=b[k];}
- return z.map(b=>b[2]>0?[b[0]/b[2],b[1]/b[2],b[2]]:[NaN,NaN,0]);
+ for(const r of rows){const h=Math.floor(r.t/H),b=bins.get(h)||(r.t===last?bins.get(h-1):null);if(b)b.rows.push(r)}
+ const clock=Array.from({length:24},()=>({exposure:0,sums:{},weights:{}}));
+ const needBehavior=metrics.some(m=>['PeakAccuracy','Win-stay','Lose-shift'].includes(m)),needPR=metrics.some(m=>circPRMetrics.has(m)),needMeal=metrics.some(m=>mealKeys.includes(m));
+ for(const [h,b] of bins){
+  const a=b.rows,p=a.filter(choice),target=p.filter(r=>r.rich==='Left'||r.rich==='Right'),correct=target.filter(r=>r.e===r.rich).length;
+  const count=e=>a.reduce((n,r)=>n+(r.e===e),0),pellets=count('Pellet'),v={Total_pokes:p.length,Total_pellets:pellets,Active_Pokes:target.length?correct:NaN,Inactive_Pokes:target.length?target.length-correct:NaN,Accuracy:target.length?correct/target.length:NaN,PokesPerPellet:pellets?p.length/pellets:NaN,RetrievalTime:median(a.map(r=>r.rt)),PokeTime:median(a.map(r=>r.pt).filter(x=>x>0)),LeftinTimeOut:count('LeftinTimeOut'),'Left Poke with Pellet':count('LeftWithPellet'),Right_Poke:count('Right'),Left_Poke:count('Left')};
+  if(needBehavior)Object.assign(v,behavior(a));
+  if(needPR&&isPR1(f))Object.assign(v,prMetrics(a));
+  if(needMeal&&secondsOK(f))Object.assign(v,mealData({...f,rows:a}).metrics);
+  const out=clock[((h%24)+24)%24];out.exposure+=b.exposure;
+  for(const m of metrics){
+   if(!finite(v[m]))continue;
+   const weight=circCountMetrics.has(m)?b.exposure:1;
+   out.sums[m]=(out.sums[m]||0)+v[m];out.weights[m]=(out.weights[m]||0)+weight;
+  }
+ }
+ return clock;
 }
+function circValue(b,m){return b&&b.weights[m]>0?b.sums[m]/b.weights[m]:NaN}
 function circadian(fs){
  $('metricsCSV').style.display='none';
- $('body').innerHTML='<div class="circadian-row"><div class="circ-slider"><label for="circOff">Lights off (ZT12): <output id="circOffValue">'+String(circLightsOff).padStart(2,'0')+':00</output></label><input id="circOff" type="range" min="6" max="30" step="1" value="'+(circLightsOff<6?circLightsOff+24:circLightsOff)+'"><div class="circ-ticks"><span>06:00</span><span>10:00</span><span>14:00</span><span>18:00</span><span>22:00</span><span>02:00</span><span>06:00</span></div></div><div class="actions"><button id="circCSV">Download hourly CSV</button></div></div><div class="circadian-row">'+plotDiv('circPokes')+plotDiv('circPokesPhase')+'</div><div class="circadian-row">'+plotDiv('circPellets')+plotDiv('circPelletsPhase')+'</div>';
+ const metrics=picked.filter(circMetricSupported);
+ $('body').innerHTML='<div class="circadian-row"><div class="circ-slider"><label for="circOff">Lights off (ZT12): <output id="circOffValue">'+String(circLightsOff).padStart(2,'0')+':00</output></label><input id="circOff" type="range" min="6" max="30" step="1" value="'+(circLightsOff<6?circLightsOff+24:circLightsOff)+'"><div class="circ-ticks"><span>06:00</span><span>10:00</span><span>14:00</span><span>18:00</span><span>22:00</span><span>02:00</span><span>06:00</span></div></div><div class="actions"><button id="circCSV">Download hourly CSV</button></div></div>'+metrics.map((m,i)=>'<div class="circadian-row">'+plotDiv('circMetric'+i)+plotDiv('circMetric'+i+'Phase')+'</div>').join('')+(metrics.length?'':'<p>Select time-resolved metrics in Metrics to plot.</p>');
+ const profiles=fs.map(f=>({f,clock:circProfile(f,metrics)})).filter(o=>o.clock),hours=Array.from({length:25},(_,i)=>i+6);
  let pending=0;
  $('circOff').oninput=()=>{circLightsOff=+$('circOff').value%24;$('circOffValue').textContent=String(circLightsOff).padStart(2,'0')+':00';if(!pending)pending=requestAnimationFrame(()=>{pending=0;if($('circOff'))drawCircadian()})};
  function drawCircadian(){
- const profiles=fs.map(f=>({f,z:circProfile(f,circLightsOff)})).filter(o=>o.z&&o.z.some(b=>finite(b[0]))), hours=Array.from({length:25},(_,i)=>i+6);
- $('summary').textContent=profiles.length+' of '+fs.length+' eligible recordings with timed data';
- $('circCSV').onclick=()=>save('FED3_Circadian_hourly',profiles.flatMap(({f,z})=>z.map((b,h)=>({filename:f.name,...f.meta,ZT:h,Pokes_per_hour:b[0],Pellets_per_hour:b[1],Observed_hours:b[2]}))));
- $('circCSV').disabled=!profiles.length;
- for(const [metric,id,label] of [[0,'circPokes','Total pokes/hour'],[1,'circPellets','Total pellets/hour']]){
-  const traces=[];
-  for(const g of uniqueGroups(profiles.map(o=>o.f),gx))for(const hue of uniqueGroups(profiles.filter(o=>group(o.f,gx)===g).map(o=>o.f),gh)){
-   const ps=profiles.filter(o=>group(o.f,gx)===g&&group(o.f,gh)===hue), c=color(g), name=gh?g+' | '+hue:g;
-   const stats=hours.map(h=>{const v=ps.map(o=>o.z[(h-circLightsOff+36)%24][metric]).filter(finite),m=mean(v),n=v.length;const ci=n>1?jStat.studentt.inv(.975,n-1)*Math.sqrt(v.reduce((s,x)=>s+(x-m)**2,0)/(n-1)/n):NaN;return {m,n,ci}});
-   const rgba='rgba('+[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)).join(',')+',0.15)';
-   const dash=gh?['solid','dash','dot','dashdot'][uniqueGroups(profiles.map(o=>o.f),gh).indexOf(hue)%4]:'solid';
-   traces.push({x:hours,y:stats.map(v=>finite(v.ci)?v.m-v.ci:null),mode:'lines',line:{width:0},showlegend:false,hoverinfo:'skip',legendgroup:name},{x:hours,y:stats.map(v=>finite(v.ci)?v.m+v.ci:null),mode:'lines',line:{width:0},fill:'tonexty',fillcolor:rgba,showlegend:false,hoverinfo:'skip',legendgroup:name},{x:hours,y:stats.map(v=>finite(v.m)?v.m:null),customdata:stats.map(v=>v.n),mode:'lines',name,legendgroup:name,line:{color:c,width:2,dash},text:hours.map(h=>String(h%24).padStart(2,"0")+":00"),hovertemplate:'Clock hour %{text}: %{y:.2f}<br>n=%{customdata}<extra>%{fullData.name}</extra>'});
-  }
-  circPhasePlot(id+'Phase',profiles,metric,metric===0?'Pokes / 12 h':'Pellets / 12 h');
-  plot(id,traces,'Clock time (hours)',label,{legend:{orientation:'h',x:.5,xanchor:'center',y:1.04,yanchor:'bottom'},margin:{l:75,r:30,t:65,b:60},xaxis:{title:'Clock time (hours)',range:[6,30],tickmode:'array',tickvals:[6,10,14,18,22,26,30],ticktext:['06:00','10:00','14:00','18:00','22:00','02:00','06:00'],showgrid:false,showline:true,zeroline:false},yaxis:{title:label,rangemode:'tozero',showgrid:false,showline:true,zeroline:false},shapes:[circLightsOff-24,circLightsOff,circLightsOff+24].map(h=>[Math.max(6,h),Math.min(30,h+12)]).filter(([a,b])=>b>a).map(([x0,x1])=>({type:'rect',xref:'x',yref:'paper',x0,x1,y0:0,y1:1,fillcolor:'#999999',opacity:.15,line:{width:0},layer:'below'}))});
- }
+  $('summary').textContent=profiles.length+' of '+fs.length+' eligible recordings with timed data';
+  $('circCSV').onclick=()=>save('FED3_Circadian_hourly',profiles.flatMap(({f,clock})=>Array.from({length:24},(_,zt)=>{const h=(zt+circLightsOff+12)%24,b=clock[h];return {filename:f.name,...f.meta,ZT:zt,Clock_hour:h,Observed_hours:b.exposure,...Object.fromEntries(metrics.map(m=>[m==='Total_pokes'?'Pokes_per_hour':m==='Total_pellets'?'Pellets_per_hour':m+(circCountMetrics.has(m)?'_per_hour':''),circValue(b,m)]))}})));
+  $('circCSV').disabled=!profiles.length||!metrics.length;
+  metrics.forEach((metric,i)=>{
+   const id='circMetric'+i,label=circMetricLabel(metric),traces=[];
+   for(const g of uniqueGroups(profiles.map(o=>o.f),gx))for(const hue of uniqueGroups(profiles.filter(o=>group(o.f,gx)===g).map(o=>o.f),gh)){
+    const ps=profiles.filter(o=>group(o.f,gx)===g&&group(o.f,gh)===hue),c=color(g),name=gh?g+' | '+hue:g;
+    const stats=hours.map(h=>{const v=ps.map(o=>circValue(o.clock[h%24],metric)).filter(finite),m=mean(v),n=v.length,ci=n>1?jStat.studentt.inv(.975,n-1)*Math.sqrt(v.reduce((s,x)=>s+(x-m)**2,0)/(n-1)/n):NaN;return {m,n,ci}});
+    const rgba='rgba('+[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)).join(',')+',0.15)',dash=gh?['solid','dash','dot','dashdot'][uniqueGroups(profiles.map(o=>o.f),gh).indexOf(hue)%4]:'solid';
+    traces.push({x:hours,y:stats.map(v=>finite(v.ci)?v.m-v.ci:null),mode:'lines',line:{width:0},showlegend:false,hoverinfo:'skip',legendgroup:name},{x:hours,y:stats.map(v=>finite(v.ci)?v.m+v.ci:null),mode:'lines',line:{width:0},fill:'tonexty',fillcolor:rgba,showlegend:false,hoverinfo:'skip',legendgroup:name},{x:hours,y:stats.map(v=>finite(v.m)?v.m:null),customdata:stats.map(v=>v.n),mode:'lines',name,legendgroup:name,line:{color:c,width:2,dash},text:hours.map(h=>String(h%24).padStart(2,'0')+':00'),hovertemplate:'Clock hour %{text}: %{y:.2f}<br>n=%{customdata}<extra>%{fullData.name}</extra>'});
+   }
+   circPhasePlot(id+'Phase',profiles,metric,circMetricLabel(metric,true));
+   plot(id,traces,'Clock time (hours)',label,{legend:{orientation:'h',x:.5,xanchor:'center',y:1.04,yanchor:'bottom'},margin:{l:75,r:30,t:65,b:60},xaxis:{title:'Clock time (hours)',range:[6,30],tickmode:'array',tickvals:[6,10,14,18,22,26,30],ticktext:['06:00','10:00','14:00','18:00','22:00','02:00','06:00'],showgrid:false,showline:true,zeroline:false},yaxis:{title:label,rangemode:'tozero',showgrid:false,showline:true,zeroline:false},shapes:[circLightsOff-24,circLightsOff,circLightsOff+24].map(h=>[Math.max(6,h),Math.min(30,h+12)]).filter(([a,b])=>b>a).map(([x0,x1])=>({type:'rect',xref:'x',yref:'paper',x0,x1,y0:0,y1:1,fillcolor:'#999999',opacity:.15,line:{width:0},layer:'below'}))});
+  });
  }
  drawCircadian();
 }
-
 function circPhasePlot(id,profiles,metric,label){
  const groups=uniqueGroups(profiles.map(o=>o.f),gx),hues=uniqueGroups(profiles.map(o=>o.f),gh),data=[],ticks=[],labels=[];
- const phase=(o,p)=>{const v=o.z.slice(p*12,p*12+12).filter(b=>b[2]>0&&finite(b[metric])),h=v.reduce((a,b)=>a+b[2],0);return h>0?12*v.reduce((a,b)=>a+b[metric]*b[2],0)/h:NaN};
+ const phase=(o,p)=>{let sum=0,weight=0;for(let i=0;i<12;i++){const b=o.clock[(circLightsOff+12+p*12+i)%24];sum+=b.sums[metric]||0;weight+=b.weights[metric]||0}return weight>0?sum/weight*(circCountMetrics.has(metric)?12:1):NaN};
  for(let gi=0;gi<groups.length;gi++)for(let p=0;p<2;p++){const g=groups[gi],x=gi*3+p,ps=profiles.filter(o=>group(o.f,gx)===g);ticks.push(x);labels.push(p?'Night':'Day');data.push({type:'bar',x:[x],y:[mean(ps.map(o=>phase(o,p)).filter(finite))],marker:{color:color(g)},opacity:.45,showlegend:false,hovertemplate:(p?'Night':'Day')+' '+esc(g)+': %{y:.2f}<extra></extra>'});}
  for(let gi=0;gi<groups.length;gi++){const ps=profiles.filter(o=>group(o.f,gx)===groups[gi]);for(let j=0;j<ps.length;j++){const o=ps[j],a=phase(o,0),b=phase(o,1),dx=((j*.61803399)%1-.5)*.25;if(!finite(a)&&!finite(b))continue;const symbol=['circle','x','diamond','square'][Math.max(0,hues.indexOf(group(o.f,gh)))%4];data.push({type:'scatter',mode:'lines+markers',x:[gi*3+dx,gi*3+1+dx],y:[finite(a)?a:null,finite(b)?b:null],name:esc(o.f.name),showlegend:false,line:{color:color(groups[gi]),width:1},marker:{color:color(groups[gi]),size:8,opacity:.5,symbol,line:{color:'#233448',width:1}},opacity:.65});}}
  plot(id,data,'',label,{height:370,margin:{l:60,r:12,t:45,b:85},xaxis:{tickmode:'array',tickvals:ticks,ticktext:labels,showgrid:false,zeroline:false},yaxis:{title:label,rangemode:'tozero',showgrid:false,showline:true,zeroline:false},annotations:groups.map((g,i)=>({x:i*3+.5,y:1.05,xref:'x',yref:'paper',text:esc(g),showarrow:false})),bargap:.35});
 }
+
 let mealGap=60,mealMinimum=2,mealBin=10,mealMax=1000;
 const mealKeys=['Meal_count','Meal_mean_size','Meal_mean_duration_s','Meal_pellets_within','Meal_pellets_outside','Meal_pct_within','Meal_pct_outside','Meal_mean_IPI_s','Meal_median_IPI_s'];
 function secondsOK(f){return f.secondsOK===true}
