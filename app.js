@@ -292,7 +292,7 @@ function investigationPlot(f,reason,el){
   for(const tr of traces.filter(t=>t.mode==='lines'&&t.x===x)){const xx=[],yy=[];for(let i=0;i<x.length;i++){if(i&&x[i]-x[i-1]>4){xx.push((x[i]+x[i-1])/2);yy.push(null)}xx.push(x[i]);yy.push(tr.y[i])}tr.x=xx;tr.y=yy}
  }
  const plot=document.createElement('div');el.appendChild(plot);
- Plotly.newPlot(plot,traces,{height:180,margin:{t:18,l:44,r:155,b:36},hovermode:'closest',showlegend:true,legend:{orientation:'v',x:1.25,xanchor:'left',y:1,yanchor:'top',font:{size:9}},xaxis:{title:byRow?'Recording row':'Elapsed hours',showgrid:false},yaxis:{title:'Pellets',showgrid:false,rangemode:'tozero'},yaxis2:{title:reason==='Potential pellet jam'?'Motor turns':'Poke counters',overlaying:'y',side:'right',showgrid:false,rangemode:'tozero',visible:traces.some(t=>t.yaxis==='y2')},shapes,font:{size:11}},{responsive:true,displayModeBar:true,displaylogo:false});
+ Plotly.newPlot(plot,traces,{height:180,margin:{t:18,l:44,r:155,b:36},hovermode:'closest',showlegend:true,legend:{orientation:'v',x:1.25,xanchor:'left',y:1,yanchor:'top',font:{size:9}},xaxis:{title:byRow?'Recording row':'Elapsed hours',showgrid:false},yaxis:{title:'Pellets',showgrid:false,rangemode:'tozero'},yaxis2:{title:reason==='Potential pellet jam'?'Motor turns':'Poke counters',overlaying:'y',side:'right',showgrid:false,rangemode:'tozero',visible:traces.some(t=>t.yaxis==='y2')},shapes,font:{size:11}},{responsive:true,displayModeBar:false,displaylogo:false});
 }
 function bindInvestigationPlots(){
  document.querySelectorAll('[data-investigation]').forEach(button=>button.onclick=()=>{
