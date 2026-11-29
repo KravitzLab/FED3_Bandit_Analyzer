@@ -145,41 +145,48 @@ function barTest(samples) {
 const chanceLine={type:'line',xref:'paper',x0:0,x1:1,yref:'y',y0:0.5,y1:0.5,line:{color:'#bfc3c8',width:1,dash:'dash'}};
 function axisLabel(m){return ({Demand_alpha_FR:'Alpha (FR)',MedianBreakPoint:'Median breakpoint',Meal_pct_within:'Pellets within meals (%)',Meal_pct_outside:'Pellets outside meals (%)',Total_pokes:'Total pokes',Total_pellets:'Total pellets',Accuracy:'Total Accuracy',PeakAccuracy:'Pre-reversal accuracy',Weight_Baseline:'Baseline weight',Weight_Final:'Final weight',Weight_gain:'Weight gain',Weight_gain_pct:'Weight gain (%)'})[m]||m}
 function plotMetric(id,m,fs){let groups=uniqueGroups(fs,gx),hues=uniqueGroups(fs,gh),samples=groups.map(g=>fs.filter(f=>group(f,gx)===g).map(f=>summary(f)[m]).filter(finite)),testLabel=barTest(samples),data=[{type:'bar',x:groups.map((_,i)=>i),y:samples.map(mean),marker:{color:groups.map(color)},opacity:.45,showlegend:false}];for(let [i,h] of hues.entries()){let sub=fs.filter(f=>group(f,gh)===h&&finite(summary(f)[m]));const grayKey=!!gh&&gh.toLowerCase()==='sex',symbol=['circle','x','diamond','square'][i%4];data.push({mode:'markers',x:sub.map((f,j)=>groups.indexOf(group(f,gx))+((j*0.61803399)%1-.5)*.25),y:sub.map(f=>summary(f)[m]),text:sub.map(f=>esc(f.name)),name:h,showlegend:!!gh&&!grayKey,legendgroup:h,marker:{size:9,opacity:0.5,color:sub.map(f=>color(group(f,gx))),symbol,line:{color:'#233448',width:1}}});if(grayKey&&sub.length)data.push({type:'scatter',mode:'markers',x:[null],y:[null],name:h,legendgroup:h,showlegend:true,hoverinfo:'skip',marker:{size:9,color:'#808080',symbol,line:{color:'#434343',width:1}}})}if(!fs.some(f=>finite(summary(f)[m]))){$(id).innerHTML='<p class="empty-state">No eligible values.</p>';return}plot(id,data,'',m,{height:testLabel?330:300,legend:{orientation:'h',x:.5,xanchor:'center',y:testLabel?1.15:1.02,yanchor:'bottom'},annotations:testLabel?[{xref:'paper',yref:'paper',x:0.5,y:1,xanchor:'center',yanchor:'bottom',yshift:7,text:testLabel,showarrow:false,font:{size:13,color:'#233448'}}]:[],margin:{l:55,r:12,t:testLabel?72:42,b:45},xaxis:{tickmode:'array',tickvals:groups.map((_,i)=>i),ticktext:groups.map(esc),showgrid:false,zeroline:false},yaxis:{title:axisLabel(m),automargin:true,showline:true,showgrid:false,zeroline:false,...(m.includes('Accuracy')?{range:[0,1]}:m.startsWith('Meal_pct_')?{range:[0,100]}:{})},shapes:m.includes('Accuracy')?[chanceLine]:[],bargap:.38})}
-function reversalBand(sessions) {
-  // Sample whole recordings with replacement, retaining all their reversals.
-  if (sessions.length < 2) return null;
-  const draws=2000, samples=Array.from({length:22},()=>[]);
-  let state=20261128;
-  function pick(){state=(Math.imul(1664525,state)+1013904223)>>>0;return Math.floor(state/4294967296*sessions.length)}
-  for(let rep=0;rep<draws;rep++){
-    const totals=new Float64Array(22);let count=0;
-    for(let k=0;k<sessions.length;k++){
-      const session=sessions[pick()];count+=session.n;
-      for(let j=0;j<22;j++)totals[j]+=session.sum[j];
-    }
-    for(let j=0;j<22;j++)samples[j].push(totals[j]/count);
-  }
-  function percentile(sorted,q){const pos=(draws-1)*q,i=Math.floor(pos);return sorted[i]+(pos-i)*(sorted[i+1]-sorted[i])}
-  return samples.map(v=>{v.sort((a,b)=>a-b);return [percentile(v,.025),percentile(v,.975)]});
+// Extend eligible reversals without requiring 30 uninterrupted trials on both sides.
+function extendedReversals(rows){
+ const a=trials(rows),out=[];
+ for(let j=11;j<=a.length-11;j++){
+  const before=a[j-1],after=a[j];
+  if(!after||!['Left','Right'].includes(before.rich)||!['Left','Right'].includes(after.rich)||before.rich===after.rich)continue;
+  const core=a.slice(j-11,j+11);
+  if(!core.every((r,i)=>r.concat===after.concat&&r.rich===(i<11?before.rich:after.rich)))continue;
+  const v=Array(60).fill(null);
+  for(let k=1;k<=30;k++){const r=a[j-k];if(!r||r.concat!==after.concat||r.rich!==before.rich)break;v[30-k]=+(r.e===r.rich)}
+  for(let k=0;k<30;k++){const r=a[j+k];if(!r||r.concat!==after.concat||r.rich!==after.rich)break;v[30+k]=+(r.e===r.rich)}
+  out.push(v);
+ }
+ return out;
+}
+function reversalBand(sessions){
+ if(sessions.length<2)return null;
+ const draws=2000,samples=Array.from({length:60},()=>[]);
+ let state=20261128;
+ function pick(){state=(Math.imul(1664525,state)+1013904223)>>>0;return Math.floor(state/4294967296*sessions.length)}
+ for(let rep=0;rep<draws;rep++){
+  const totals=new Float64Array(60),counts=new Uint32Array(60);
+  for(let k=0;k<sessions.length;k++){const session=sessions[pick()];for(let j=0;j<60;j++){totals[j]+=session.sum[j];counts[j]+=session.count[j]}}
+  for(let j=0;j<60;j++)if(counts[j])samples[j].push(totals[j]/counts[j]);
+ }
+ function percentile(v,q){const pos=(v.length-1)*q,i=Math.floor(pos);return v[i]+(pos-i)*(v[Math.min(i+1,v.length-1)]-v[i])}
+ return samples.map((v,j)=>{if(sessions.filter(s=>s.count[j]>0).length<2||!v.length)return [null,null];v.sort((a,b)=>a-b);return [percentile(v,.025),percentile(v,.975)]});
 }
 function revChart(fs){
-  const bands=[],curves=[];
-  for(const g of uniqueGroups(fs,gx)){
-    const sessions=fs.filter(f=>group(f,gx)===g&&f.windows.length).map(f=>({
-      n:f.windows.length,sum:f.windows.reduce((sum,w)=>sum.map((v,j)=>v+w[j]),Array(22).fill(0))
-    }));
-    if(!sessions.length)continue;
-    const interval=reversalBand(sessions),n=sessions.reduce((sum,r)=>sum+r.n,0);
-    const indices=Array.from({length:22},(_,i)=>i).filter(i=>i!==0&&i!==10&&i!==21);
-    const x=indices.map(i=>i<11?i-11:i-10),y=indices.map(j=>sessions.reduce((s,r)=>s+r.sum[j],0)/n);
-    if(interval){
-      const shade=color(g),rgb=[1,3,5].map(i=>parseInt(shade.slice(i,i+2),16));
-      bands.push({x:x.concat(x.slice().reverse()),y:indices.map(j=>interval[j][1]).concat(indices.map(j=>interval[j][0]).reverse()),
-        type:'scatter',mode:'lines',fill:'toself',fillcolor:'rgba('+rgb.join(',')+',0.18)',line:{width:0},showlegend:false,hoverinfo:'skip',legendgroup:g});
-    }
-    curves.push({x,y,mode:'lines',name:g,legendgroup:g,line:{color:color(g)}});
-  }
-  plot('reversal',[...bands,...curves],'Trial relative to switch','P(high-probability choice)',{yaxis:{title:'P(high-probability choice)',range:[0,1],showline:true,showgrid:false,zeroline:false,automargin:true},shapes:[chanceLine,{type:'line',xref:'x',x0:0,x1:0,yref:'paper',y0:0,y1:1,line:{color:'#d62728',width:1.5,dash:'dash'}}],legend:{orientation:'h',x:0.5,xanchor:'center',y:1.03,yanchor:'bottom'},margin:{l:75,r:30,t:52,b:55}});
+ const bands=[],curves=[],indices=Array.from({length:60},(_,i)=>i).filter(i=>i!==29),x=indices.map(i=>i<30?i-30:i-29);
+ for(const g of uniqueGroups(fs,gx)){
+  const sessions=fs.filter(f=>group(f,gx)===g).map(f=>{
+   const windows=extendedReversals(f.rows),sum=new Float64Array(60),count=new Uint32Array(60);
+   for(const w of windows)for(let j=0;j<60;j++)if(w[j]!==null){sum[j]+=w[j];count[j]++}
+   return {sum,count};
+  }).filter(s=>s.count.some(n=>n>0));
+  if(!sessions.length)continue;
+  const interval=reversalBand(sessions),n=indices.map(j=>sessions.reduce((s,r)=>s+r.count[j],0)),y=indices.map((j,i)=>n[i]?sessions.reduce((s,r)=>s+r.sum[j],0)/n[i]:null),c=color(g),rgba='rgba('+[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)).join(',')+',0.18)';
+  if(interval)bands.push({x,y:indices.map(j=>interval[j][0]),mode:'lines',line:{width:0},showlegend:false,hoverinfo:'skip',legendgroup:g},{x,y:indices.map(j=>interval[j][1]),mode:'lines',line:{width:0},fill:'tonexty',fillcolor:rgba,showlegend:false,hoverinfo:'skip',legendgroup:g});
+  curves.push({x,y,customdata:n,mode:'lines',name:g,legendgroup:g,line:{color:c},hovertemplate:'Trial %{x}<br>Accuracy %{y:.3f}<br>Reversals %{customdata}<extra>%{fullData.name}</extra>'});
+ }
+ plot('reversal',[...bands,...curves],'Trial relative to switch','P(high-probability choice)',{xaxis:{title:'Trial relative to switch',range:[-10,10],autorange:false,showline:true,showgrid:false,zeroline:false,automargin:true},yaxis:{title:'P(high-probability choice)',range:[0,1],autorange:false,showline:true,showgrid:false,zeroline:false,automargin:true},shapes:[chanceLine,{type:'line',xref:'x',x0:0,x1:0,yref:'paper',y0:0,y1:1,line:{color:'#d62728',width:1.5,dash:'dash'}}],legend:{orientation:'h',x:0.5,xanchor:'center',y:1.03,yanchor:'bottom'},margin:{l:75,r:30,t:52,b:55}});
 }
 function statistics(fs){let g=uniqueGroups(fs,gx);if(!g.includes(ref))ref=g[0]||'';let pairs=g.flatMap((a,i)=>g.slice(i+1).map(b=>[a,b]));let html='<div class="actions">'+field('Comparisons',sel('mode',['Reference group','Select pairs'],pairMode))+field('Reference group',sel('ref',g,ref))+'</div>';if(pairMode==='Select pairs')html+=pairs.map((p,i)=>'<label><input type="checkbox" data-pair="'+i+'" '+(comparePairs.has(JSON.stringify(p))?'checked':'')+'> '+esc(p.join(' vs '))+'</label> ').join('');statRows=[];for(let m of picked){let pts=fs.map(f=>({y:summary(f)[m],f:[group(f,gx),group(f,gh)]})).filter(r=>finite(r.y));let add=(lab,rs)=>rs.forEach(r=>statRows.push({Metric:m,Comparison:lab,...r}));add('Omnibus',modelStats(pts,[gx||'Group',gh||'Hue']));for(let [a,b] of pairs){if(pairMode==='Select pairs'){if(comparePairs.has(JSON.stringify([a,b])))add(a+' vs '+b,modelStats(pts.filter(r=>[a,b].includes(r.f[0])),[gx||'Group',gh||'Hue']));continue}if(a!==ref&&b!==ref)continue;let u=pts.filter(r=>r.f[0]===a).map(r=>r.y),v=pts.filter(r=>r.f[0]===b).map(r=>r.y);if(Math.min(u.length,v.length)<2)continue;let s=jStat.variance(u,true)/u.length,t=jStat.variance(v,true)/v.length,df=(s+t)**2/(s*s/(u.length-1)+t*t/(v.length-1)),score=(mean(u)-mean(v))/Math.sqrt(s+t);if(finite(score))add(a+' vs '+b,[{Effect:'Welch t-test',t:score,df,p:2*jStat.studentt.cdf(-Math.abs(score),df)}])}}$('statsBlock').innerHTML='<h2>Statistical comparisons</h2>'+html+'<p>One observation per included file. Omnibus tests use type II ANOVA. Reference t-tests use two-sided Welch tests. Repeated mouse IDs may violate independence. Select pairs for subset ANOVAs.</p>'+btn('Download statistics CSV','statOut')+table(statRows,true);$('mode').onchange=e=>{pairMode=e.target.value;dashboard()};$('ref').onchange=e=>{ref=e.target.value;dashboard()};document.querySelectorAll('[data-pair]').forEach(el=>el.onchange=()=>{let key=JSON.stringify(pairs[el.dataset.pair]);if(el.checked)comparePairs.add(key);else comparePairs.delete(key);dashboard()});bind('statOut',()=>save('Bandit_statistics',statRows))}
 const qcDefaults=Object.freeze({trials:0,switches:1});
