@@ -243,3 +243,10 @@ header .privacy-note .info-dot{flex:none}
 :root{--qc-purple-border:#8467ac;--qc-purple-bg:#30243f;--qc-purple-ink:#e0cdfa;--qc-amber-border:#a98548;--qc-amber-bg:#3a3020;--qc-amber-ink:#f6d99d;--qc-blue-border:#507e98;--qc-blue-bg:#203644;--qc-blue-ink:#bce5f8;--qc-pink-border:#a36579;--qc-pink-bg:#3d2935;--qc-pink-ink:#f6c6d6;--qc-red-border:#af6262;--qc-red-bg:#412929;--qc-red-ink:#ffd0d0;--qc-mixed-bg:#302a39}
 #keyTable tr.qc-excluded-row>td,#upload #keyTable tr.qc-excluded-row .key-fit input[data-field]{color:#f0edf5}
 #upload #keyTable tr.qc-excluded-row .key-fit input[data-field]{background:rgba(0,0,0,.13)}
+
+/* Compact header: theme toggle beside privacy statement, source link below. */
+header .privacy-note{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;column-gap:18px;row-gap:4px;align-items:center;justify-items:end;align-self:center}
+header .privacy-note>span{grid-column:1;grid-row:1}
+header .privacy-note>.repo-link{grid-column:1;grid-row:2}
+header .privacy-note>#themeToggle{grid-column:2;grid-row:1 / 3;align-self:center;width:32px;height:32px;margin:0}
+@media(max-width:700px){header .privacy-note{justify-items:start;text-align:left;column-gap:14px}}
