@@ -418,7 +418,7 @@ function slicer(){
   return '<div><div class="edge-options">'+['First','Last'].map(edge=>'<label><input type="radio" name="'+key+'Edge" value="'+edge+'" '+(slice[key+'Edge']===edge?'checked':'')+'> '+edge+'</label>').join('')+'</div>'+rangeControl(key+'N',label,step,max,count,step)+'</div>';
  }
  $('summary').innerHTML='<span id="sliceCounts"></span><span id="shortCount"></span><label class="slice-include"><input type="checkbox" id="includeShort" '+(!slice.requireFull?'checked':'')+'> Include short files</label>';
- $('body').innerHTML='<div style="margin:12px 0 18px;padding:12px 0;border-bottom:1px solid var(--line)"><div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap"><h3 style="margin:0">Start analysis at this time</h3><label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="noSync" '+(!syncActive()?'checked':'')+'> Don’t synchronize by time</label></div><div id="syncSliders" style="max-width:420px;margin-top:10px"><div>'+rangeControl('syncMinute','Start time',0,1380,slice.syncMinute,60)+'<div class="sync-clock-ticks" aria-hidden="true">'+[0,6,12,18,23].map(h=>'<span style="left:'+(100*h/23)+'%">'+clockLabel(h*60)+'</span>').join('')+'</div></div></div></div><div class="slice-charts slice-controls">'+windowControl('trial','Trials to analyze',trialMax,25)+windowControl('time','Hours to analyze',hourMax,12)+'</div><div class="slice-charts"><div><h3>Trials per recording</h3><div id="trialHist"></div></div><div><h3>Hours per recording</h3><div id="timeHist"></div></div></div>';
+ $('body').innerHTML='<div style="margin:12px 0 18px;padding:12px 0;border-bottom:1px solid var(--line)"><div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap"><label for="syncMinute" style="font-weight:600">Start analysis at <output id="syncMinuteValue">'+clockLabel(slice.syncMinute)+'</output></label><label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="noSync" '+(!syncActive()?'checked':'')+'> Don’t synchronize by time</label></div><div id="syncSliders" style="max-width:420px;margin-top:10px"><div><label class="range-control"><input aria-label="Start analysis time" type="range" id="syncMinute" min="0" max="1380" step="60" value="'+slice.syncMinute+'"></label><div class="sync-clock-ticks" aria-hidden="true">'+[0,6,12,18,23].map(h=>'<span style="left:'+(100*h/23)+'%">'+clockLabel(h*60)+'</span>').join('')+'</div></div></div></div><div class="slice-charts slice-controls">'+windowControl('trial','Trials to analyze',trialMax,25)+windowControl('time','Hours to analyze',hourMax,12)+'</div><div class="slice-charts"><div><h3>Trials per recording</h3><div id="trialHist"></div></div><div><h3>Hours per recording</h3><div id="timeHist"></div></div></div>';
  function refresh(){
   const aligned=syncActive();
   $('syncSliders').style.opacity=aligned?'1':'.45';
@@ -440,8 +440,14 @@ function slicer(){
   const averageTrials=retainedCount?Math.round(usable.reduce((s,p)=>s+p.trials,0)/retainedCount):0;
   const durations=usable.map(p=>p.minutes/60).filter(finite);
   const averageHours=durations.length?mean(durations).toFixed(1):'N/A';
-  $('sliceCounts').textContent='Retained an average of '+averageTrials+' trials per file · Average duration: '+(durations.length?averageHours+' hours':'N/A');
-  $('shortCount').textContent=' · '+fs.filter(f=>!meetsWindow(f,true)).length+' files do not cover requested settings';
+  $('sliceCounts').textContent=retainedCount?'Retained an average of '+averageTrials+' trials'+(durations.length?' with an average duration of '+averageHours+' hours':'')+' per file.':'No recordings retained.';
+  const short=fs.filter(f=>!meetsWindow(f,true)),notes=[];
+  const limits=[...(modeTime()?[slice.timeN+' hours']:[]),...(modeTrials()?[slice.trialN+' trials']:[])];
+  const missingStart=short.filter(f=>{const p=profile(f),start=alignedStart(f);return aligned&&(!finite(start)||p.last<start||p.first>start)});
+  const other=short.filter(f=>!missingStart.includes(f));
+  if(limits.length)notes.push(other.length+' '+(other.length===1?'file is':'files are')+' shorter than '+limits.join(' or '));
+  if(missingStart.length)notes.push(missingStart.length+' '+(missingStart.length===1?'file does':'files do')+' not cover the selected start time');
+  $('shortCount').textContent=notes.length?' · '+notes.join(' · '):'';
  }
  function updateMode(){slice.mode=slice.trialEdge?(slice.timeEdge?'Both':'Trials'):(slice.timeEdge?'Time':'All data')}
  $('noSync').onchange=e=>{slice.syncMode=e.target.checked?'None':'ClockTime';if(syncActive()){if(slice.timeEdge==='Last')slice.timeEdge='First';if(slice.trialEdge==='Last')slice.trialEdge='First'}updateMode();refresh()};
