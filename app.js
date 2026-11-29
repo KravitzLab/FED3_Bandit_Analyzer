@@ -165,7 +165,8 @@ function profile(f){
  }
  return f.profile={first,last,trials,switches,coverage:trials?100*stamped/trials:0,minutes:(last-first)/60000,unknown};
 }
-function isFR1(f){return /^FR1$/i.test(String(f.sessionType||f.meta.Session_type||'').trim())}
+function isBandit(f){return /bandit/i.test(String(f.sessionType||''))||/bandit/i.test(String(f.meta.Session_type||''))}
+function isFR1(f){return !isBandit(f)&&/^FR1$/i.test(String(f.sessionType||f.meta.Session_type||'').trim())}
 function fr1Only(fs=files){return fs.length>0&&fs.every(isFR1)}
 function failures(f){const p=profile(qcSlice(f)),r=[];if(p.trials<qc.trials)r.push('Too few trials');if(!isFR1(f)&&p.switches<qc.switches)r.push('Too few switches');return r}
 function keyExcludes(f){return /^(1(?:\.0+)?|true|yes|y|x|exclude[d]?)$/i.test(String(f.meta.Exclude??'').trim())}
@@ -535,7 +536,7 @@ function dashboard(){
  if(view==='Circadian'){circadian(fs);return}
  if(view==='Meal analysis'){mealAnalysis(fs);return}
  if(view==='Correlational analyses'){correlationMatrix(fs);return}
- const fr1=fr1Only(fs);$('body').innerHTML=(fr1?'<h2>Pellets over time</h2>'+plotDiv('fr1Pellets'):'<h2>Reversal histogram</h2>'+plotDiv('reversal'))+'<div class="dashboard-grid">'+picked.map((m,i)=>'<div class="mini-card">'+plotDiv('m'+i)+'</div>').join('')+'</div><div id="statsBlock" class="analysis-heading"></div>';
+ const fr1=fr1Only()&&fr1Only(fs);$('body').innerHTML=(fr1?'<h2>Pellets over time</h2>'+plotDiv('fr1Pellets'):'<h2>Reversal histogram</h2>'+plotDiv('reversal'))+'<div class="dashboard-grid">'+picked.map((m,i)=>'<div class="mini-card">'+plotDiv('m'+i)+'</div>').join('')+'</div><div id="statsBlock" class="analysis-heading"></div>';
  if(fr1)fr1PelletChart(fs);else revChart(fs.filter(f=>!isFR1(f)));
  picked.forEach((m,i)=>plotMetric('m'+i,m,fs));statistics(fs);
 }
