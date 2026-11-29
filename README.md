@@ -1,8 +1,8 @@
-# FED3_VibeViz
+# FED3_Viz
 
 A free, browser-based tool for analyzing FR1, PR1, and two-armed bandit behavioral data collected with FED3 devices.
 
-**[Launch FED3_VibeViz](https://kravitzlab.github.io/FED3_Bandit_Analyzer/)**
+**[Launch FED3_Viz](https://kravitzlab.github.io/FED3_VibeViz/)**
 
 ## Features
 
