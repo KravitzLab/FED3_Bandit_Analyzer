@@ -105,7 +105,7 @@ function duplicateReview(){
  });
 }
 
-let quickGroupSelection=new Set();
+let quickGroupSelection=new Set(),quickGroupAnchor=null;
 function groupFolder(f){const parts=f.name.replace(/\\/g,'/').split('/');return parts.length>1?parts[parts.length-2]:''}
 function quickGroupUI(){
  const panel=$('quickGroupBuilder');panel.hidden=!files.length||!!key.length;
@@ -119,19 +119,49 @@ function quickGroupUI(){
  $('groupSelectAll').checked=visible.length>0&&selected===visible.length;$('groupSelectAll').indeterminate=selected>0&&selected<visible.length;$('groupSelectAll').disabled=!visible.length;
  $('groupSelectionCount').textContent=quickGroupSelection.size+' selected';
  $('assignGroup').disabled=!quickGroupSelection.size||!$('groupName').value.trim();
- $('keyTable').querySelectorAll('[data-group-select]').forEach(el=>{const f=files[Number(el.dataset.groupSelect)];el.checked=quickGroupSelection.has(f.name);el.closest('tr').hidden=!f.name.toLowerCase().includes(filter)});
+ $('keyTable').querySelectorAll('[data-group-select]').forEach(el=>{const f=files[Number(el.dataset.groupSelect)];const selected=quickGroupSelection.has(f.name);el.setAttribute('aria-pressed',String(selected));el.closest('tr').classList.toggle('group-selected-row',selected);el.closest('tr').hidden=!f.name.toLowerCase().includes(filter)});
  const counts=new Map();for(const f of files){const g=String(f.meta.Group||'').trim()||'Unassigned';counts.set(g,(counts.get(g)||0)+1)}
  $('groupCounts').textContent=[...counts].map(([g,n])=>g+': '+n).join(' · ');
  $('groupNames').innerHTML=[...counts.keys()].filter(g=>g!=='Unassigned').map(g=>'<option value="'+esc(g)+'"></option>').join('');
+}
+
+function bindQuickGroupSelection(){
+ const table=$('keyTable');
+ let drag=null;
+ const visible=()=>[...table.querySelectorAll('[data-group-select]')].filter(el=>!el.closest('tr').hidden).map(el=>files[Number(el.dataset.groupSelect)].name);
+ const nameOf=el=>files[Number(el.dataset.groupSelect)]?.name;
+ const range=(a,b,base)=>{const names=visible(),i=names.indexOf(a),j=names.indexOf(b);quickGroupSelection=new Set(base);if(i>=0&&j>=0)for(const n of names.slice(Math.min(i,j),Math.max(i,j)+1))quickGroupSelection.add(n);quickGroupUI()};
+ const select=(name,shift,add)=>{if(shift&&visible().includes(quickGroupAnchor)){range(quickGroupAnchor,name,add?quickGroupSelection:[]);return}if(add){if(quickGroupSelection.has(name))quickGroupSelection.delete(name);else quickGroupSelection.add(name)}else quickGroupSelection=new Set([name]);quickGroupAnchor=name;quickGroupUI()};
+ table.onpointerdown=e=>{
+  const el=e.target.closest('[data-group-select]');if(!el||e.button!==0||e.pointerType==='touch')return;
+  const name=nameOf(el);if(!name)return;
+  e.preventDefault();el.focus({preventScroll:true});
+  const add=e.ctrlKey||e.metaKey,anchor=e.shiftKey&&visible().includes(quickGroupAnchor)?quickGroupAnchor:name,base=add?new Set(quickGroupSelection):new Set();
+  select(name,e.shiftKey,add);drag={id:e.pointerId,anchor,base,startY:e.clientY,startX:e.clientX,moved:false};
+  table.setPointerCapture(e.pointerId);
+ };
+ table.onpointermove=e=>{
+  if(!drag||drag.id!==e.pointerId)return;
+  if(Math.abs(e.clientY-drag.startY)+Math.abs(e.clientX-drag.startX)>4)drag.moved=true;
+  if(!drag.moved)return;
+  const target=document.elementFromPoint(e.clientX,e.clientY)?.closest('tr')?.querySelector('[data-group-select]');
+  if(target&&table.contains(target))range(drag.anchor,nameOf(target),drag.base);
+  const box=table.getBoundingClientRect();
+  if(e.clientY>box.bottom-25)table.scrollTop+=18;else if(e.clientY<box.top+25)table.scrollTop-=18;
+ };
+ const end=e=>{if(drag?.id===e.pointerId){drag=null;if(table.hasPointerCapture(e.pointerId))table.releasePointerCapture(e.pointerId)}};
+ table.onpointerup=end;table.onpointercancel=end;table.onlostpointercapture=()=>{drag=null};
+ table.onclick=e=>{const el=e.target.closest('[data-group-select]');if(el&&e.detail===0)select(nameOf(el),e.shiftKey,e.ctrlKey||e.metaKey);};
+ table.onkeydown=e=>{const el=e.target.closest('[data-group-select]');if(!el)return;if(e.key===' '||e.key==='Enter'){e.preventDefault();select(nameOf(el),e.shiftKey,e.ctrlKey||e.metaKey)}else if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const items=[...table.querySelectorAll('[data-group-select]')].filter(b=>!b.closest('tr').hidden),next=items[items.indexOf(el)+(e.key==='ArrowDown'?1:-1)];if(next){next.focus();select(nameOf(next),e.shiftKey,e.ctrlKey||e.metaKey)}}};
 }
 function applyQuickGroup(targets,groupFor){
  if(!targets.length)return;
  const changed=targets.some(f=>String(f.meta.Group||'').trim()&&f.meta.Group!==groupFor(f));
  if(changed&&!confirm('Replace existing group assignments for these files?'))return;
  for(const f of targets)f.meta.Group=groupFor(f);
- gx='Group';autoGroup=false;quickGroupSelection.clear();$('groupFilter').value='';savePreferences();render();rememberMetadata();
+ gx='Group';autoGroup=false;quickGroupSelection.clear();quickGroupAnchor=null;$('groupFilter').value='';savePreferences();render();rememberMetadata();
 }
-function keyView(){const warning=$('uploadWarning');warning.hidden=!uploadWarnings.length;warning.textContent=uploadWarnings.length?(uploadWarnings.length===1?'Not a FED recording: ':'Invalid FED files: ')+uploadWarnings.slice(0,3).map(w=>w.split(' — ')[0]).join(', ')+(uploadWarnings.length>3?' + '+(uploadWarnings.length-3)+' more':''):'';warning.title=uploadWarnings.join('\n');duplicateReview();$('clearBtn').disabled=!files.length;let c=cols();$('keyTable').innerHTML=files.length?'<table><thead><tr>'+(!key.length?'<th class="group-select-cell">Select</th>':'')+'<th>Filename</th><th>Key match</th>'+c.map(k=>'<th>'+esc(k)+'</th>').join('')+'</tr></thead><tbody>'+files.map((f,i)=>'<tr>'+(!key.length?'<td class="group-select-cell"><input type="checkbox" data-group-select="'+i+'" aria-label="Select '+esc(f.name)+'"></td>':'')+'<td>'+esc(f.name)+'</td><td>'+esc(f.status)+'</td>'+c.map((k,j)=>'<td><div class="key-fit"><span aria-hidden="true">'+esc(f.meta[k])+'</span><input type="text" data-field="'+esc(k)+'" aria-label="'+esc(k+' '+f.name)+'" data-i="'+i+'" data-j="'+j+'" value="'+esc(f.meta[k])+'"></div></td>').join('')+'</tr>').join('')+'</tbody></table>':'<p style="padding:15px">Choose FED3 recordings or load the synthetic sample to build your metadata key.</p>';$('keyTable').querySelectorAll('tbody tr').forEach((row,i)=>keyRowShade(files[i],row));$('keyQCReport').innerHTML=qcReport();$('keyTable').oninput=e=>{if(e.target.matches('.key-fit input'))e.target.previousElementSibling.textContent=e.target.value};$('keyTable').querySelectorAll('input[data-field]').forEach(el=>el.onchange=()=>{files[el.dataset.i].meta[c[el.dataset.j]]=el.value.trim();if(c[el.dataset.j]==='Exclude'){overrides.delete(files[el.dataset.i].name);duplicateReviewExclusions.delete(files[el.dataset.i].name);duplicateReview();keyRowShade(files[el.dataset.i],el.closest('tr'));$('keyQCReport').innerHTML=qcReport()}focusTask='';if(c[el.dataset.j]==='Session_type')render();if(c[el.dataset.j]==='Group')quickGroupUI();rememberMetadata()});$('keyUploadStatus').hidden=!keyMsg;$('keyUploadStatus').textContent=keyMsg;$('keyUploadStatus').title=keyMsg;$('message').textContent=files.length?(demoMode?'Synthetic sample · ':'')+files.length+' recordings loaded':'';$('message').className='upload-success';$('keyMessage').hidden=!logs.length;$('keyMessage').textContent=logs.join(' • ');$('loadSampleData').disabled=!!files.length;updateDatasetButtons();quickGroupUI();$('keyTable').querySelectorAll('[data-group-select]').forEach(el=>el.onchange=()=>{const name=files[Number(el.dataset.groupSelect)].name;if(el.checked)quickGroupSelection.add(name);else quickGroupSelection.delete(name);quickGroupUI()})}
+function keyView(){const warning=$('uploadWarning');warning.hidden=!uploadWarnings.length;warning.textContent=uploadWarnings.length?(uploadWarnings.length===1?'Not a FED recording: ':'Invalid FED files: ')+uploadWarnings.slice(0,3).map(w=>w.split(' — ')[0]).join(', ')+(uploadWarnings.length>3?' + '+(uploadWarnings.length-3)+' more':''):'';warning.title=uploadWarnings.join('\n');duplicateReview();$('clearBtn').disabled=!files.length;let c=cols();$('keyTable').innerHTML=files.length?'<table><thead><tr><th>Filename</th><th>Key match</th>'+c.map(k=>'<th>'+esc(k)+'</th>').join('')+'</tr></thead><tbody>'+files.map((f,i)=>'<tr><td>'+(!key.length?'<button type="button" class="group-file-select" data-group-select="'+i+'" aria-pressed="false" title="Click or drag to select files">'+esc(f.name)+'</button>':esc(f.name))+'</td><td>'+esc(f.status)+'</td>'+c.map((k,j)=>'<td><div class="key-fit"><span aria-hidden="true">'+esc(f.meta[k])+'</span><input type="text" data-field="'+esc(k)+'" aria-label="'+esc(k+' '+f.name)+'" data-i="'+i+'" data-j="'+j+'" value="'+esc(f.meta[k])+'"></div></td>').join('')+'</tr>').join('')+'</tbody></table>':'<p style="padding:15px">Choose FED3 recordings or load the synthetic sample to build your metadata key.</p>';$('keyTable').querySelectorAll('tbody tr').forEach((row,i)=>keyRowShade(files[i],row));$('keyQCReport').innerHTML=qcReport();$('keyTable').oninput=e=>{if(e.target.matches('.key-fit input'))e.target.previousElementSibling.textContent=e.target.value};$('keyTable').querySelectorAll('input[data-field]').forEach(el=>el.onchange=()=>{files[el.dataset.i].meta[c[el.dataset.j]]=el.value.trim();if(c[el.dataset.j]==='Exclude'){overrides.delete(files[el.dataset.i].name);duplicateReviewExclusions.delete(files[el.dataset.i].name);duplicateReview();keyRowShade(files[el.dataset.i],el.closest('tr'));$('keyQCReport').innerHTML=qcReport()}focusTask='';if(c[el.dataset.j]==='Session_type')render();if(c[el.dataset.j]==='Group')quickGroupUI();rememberMetadata()});$('keyUploadStatus').hidden=!keyMsg;$('keyUploadStatus').textContent=keyMsg;$('keyUploadStatus').title=keyMsg;$('message').textContent=files.length?(demoMode?'Synthetic sample · ':'')+files.length+' recordings loaded':'';$('message').className='upload-success';$('keyMessage').hidden=!logs.length;$('keyMessage').textContent=logs.join(' • ');$('loadSampleData').disabled=!!files.length;updateDatasetButtons();quickGroupUI();bindQuickGroupSelection()}
 async function readKey(file){try{let rows;if(/\.csv$/i.test(file.name))rows=Papa.parse(await file.text(),{header:true,skipEmptyLines:'greedy'}).data;else{let w=XLSX.read(await file.arrayBuffer());rows=w.SheetNames.flatMap(n=>XLSX.utils.sheet_to_json(w.Sheets[n],{raw:false}))}let next=rows.map(keyRow).map(({match_status,...r})=>r).filter(k=>k.filename||k.id||k.Mouse_ID);if(!next.length)throw Error('A filename, File, id or Mouse_ID column is required.');key=next;overrides.clear();for(const name of duplicateReviewExclusions)overrides.set(name,true);files.forEach(f=>{f.meta={...f.baseMeta};match(f)});focusTask='';keyMsg=file.name;render();rememberMetadata()}catch(e){keyMsg=e.message;render()}}
 function switchTab(n){page=n;render()}
 function defaultGroup(fs){const levels=k=>new Set(fs.map(f=>String(f.meta[k]??'').trim()).filter(Boolean));return levels('Group').size<=1&&levels('Genotype').size===2?'Genotype':'Group'}
@@ -853,6 +883,7 @@ $('groupFilter').oninput=quickGroupUI;$('groupName').oninput=quickGroupUI;
 $('groupSelectAll').onchange=e=>{const query=$('groupFilter').value.trim().toLowerCase();for(const f of files.filter(f=>f.name.toLowerCase().includes(query))){if(e.target.checked)quickGroupSelection.add(f.name);else quickGroupSelection.delete(f.name)}quickGroupUI()};
 bind('assignGroup',()=>{const name=$('groupName').value.trim();if(name)applyQuickGroup(files.filter(f=>quickGroupSelection.has(f.name)),()=>name)});
 bind('groupByFolder',()=>applyQuickGroup(files.filter(f=>groupFolder(f)),groupFolder));
+bind('clearGroupSelection',()=>{quickGroupSelection.clear();quickGroupAnchor=null;quickGroupUI()});
 bind('loadLastDataset',loadLastDataset);bind('forgetLastDataset',forgetLastDataset);
 readDatasetState().then(state=>{datasetAvailable=!!state;if(state)datasetNotice(describeLastDataset(state));updateDatasetButtons()}).catch(()=>{datasetNotice('Local dataset storage unavailable.');updateDatasetButtons()});
 
