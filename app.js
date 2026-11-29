@@ -736,7 +736,7 @@ function dashboard(){
  if(view==='Circadian'){circadian(fs);return}
  if(view==='Meal analysis'){mealAnalysis(fs);return}
  if(view==='Correlational analyses'){correlationMatrix(fs);return}
- const pr=pr1Only()&&pr1Only(fs),fr1=fr1Only()&&fr1Only(fs);$('body').innerHTML=(pr?'<h2>Normalized demand curve</h2>'+plotDiv('prDemand'):fr1?'<h2>Pellets over time</h2>'+plotDiv('fr1Pellets'):'<h2>Reversal histogram</h2>'+plotDiv('reversal'))+'<div class="dashboard-grid">'+picked.map((m,i)=>'<div class="mini-card">'+plotDiv('m'+i)+'</div>').join('')+'</div><div id="statsBlock" class="analysis-heading"></div>';
+ const pr=pr1Only()&&pr1Only(fs),fr1=fr1Only()&&fr1Only(fs);$('body').innerHTML=(pr?'<h2>Normalized demand curve</h2>'+plotDiv('prDemand'):fr1?'<h2>Pellets over time</h2>'+plotDiv('fr1Pellets'):'<h2>Reversal histogram</h2>'+plotDiv('reversal'))+'<div class="dashboard-grid'+(pr?' pr-demand-metrics':'')+'">'+picked.map((m,i)=>'<div class="mini-card">'+plotDiv('m'+i)+'</div>').join('')+'</div><div id="statsBlock" class="analysis-heading"></div>';
  if(pr)prDemandChart(fs);else if(fr1)fr1PelletChart(fs);else revChart(fs.filter(f=>!isFR1(f)&&!isPR1(f)));
  picked.forEach((m,i)=>plotMetric('m'+i,m,fs));statistics(fs);
 }
