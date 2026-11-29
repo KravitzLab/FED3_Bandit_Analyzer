@@ -410,24 +410,19 @@ function slicer(){
  const fs=files.filter(f=>!(overrides.get(f.name)??keyExcludes(f))),ps=fs.map(profile),all=files.map(profile);
  const nt=maximum(all.map(p=>p.trials),1),hours=maximum(all.map(p=>p.minutes/60),0.01);
  const trialMax=Math.max(300,slice.trialN??300,25*Math.ceil(nt/25)),hourMax=Math.max(36,slice.timeN??36,12*Math.ceil(hours/12));
- const firsts=all.map(p=>p.first).filter(finite),lasts=all.map(p=>p.last).filter(finite);
- const minDay=firsts.length?Math.floor(firsts.reduce((a,b)=>Math.min(a,b),Infinity)/SYNC_DAY):0,maxDay=lasts.length?Math.floor(lasts.reduce((a,b)=>Math.max(a,b),-Infinity)/SYNC_DAY):minDay;
- if(!finite(slice.syncDay)||slice.syncDay<minDay||slice.syncDay>maxDay)slice.syncDay=minDay;
+ const firsts=all.map(p=>p.first).filter(finite);
  function windowControl(key,label,max,step){
   const count=slice[key+'N']??max;
   return '<div><div class="edge-options">'+['First','Last'].map(edge=>'<label><input type="radio" name="'+key+'Edge" value="'+edge+'" '+(slice[key+'Edge']===edge?'checked':'')+'> '+edge+'</label>').join('')+'</div>'+rangeControl(key+'N',label,step,max,count,step)+'</div>';
  }
  $('summary').innerHTML='<span id="sliceCounts"></span><span id="shortCount"></span><label class="slice-include"><input type="checkbox" id="includeShort" '+(!slice.requireFull?'checked':'')+'> Include short files</label>';
- $('body').innerHTML='<div style="margin:12px 0 18px;padding:12px 0;border-bottom:1px solid var(--line)"><h3 style="margin:0 0 10px">Synchronize recordings by</h3><div class="edge-options" style="flex-wrap:wrap;gap:20px">'+['ClockTime','None','DateTime'].map(m=>'<label style="display:inline-flex;align-items:center;gap:6px"><input type="radio" name="syncMode" value="'+m+'" '+(slice.syncMode===m?'checked':'')+'> '+m+'</label>').join('')+'</div><p id="syncHelp" style="margin:8px 0 0"></p><div id="syncSliders" style="max-width:420px;margin-top:10px"><div id="syncDateRow">'+rangeControl('syncDay','Start date',minDay,maxDay,slice.syncDay,1)+'<div class="circ-ticks" style="margin-top:-8px;margin-bottom:14px"><span>'+dateLabel(minDay)+'</span><span>'+dateLabel(maxDay)+'</span></div></div><div>'+rangeControl('syncMinute','Start time',0,1380,slice.syncMinute,60)+'<div class="sync-clock-ticks" aria-hidden="true">'+[0,6,12,18,23].map(h=>'<span style="left:'+(100*h/23)+'%">'+clockLabel(h*60)+'</span>').join('')+'</div></div></div></div><div class="slice-charts slice-controls">'+windowControl('trial','Trials to analyze',trialMax,25)+windowControl('time','Hours to analyze',hourMax,12)+'</div><div class="slice-charts"><div><h3>Trials per recording</h3><div id="trialHist"></div></div><div><h3>Hours per recording</h3><div id="timeHist"></div></div></div>';
+ $('body').innerHTML='<div style="margin:12px 0 18px;padding:12px 0;border-bottom:1px solid var(--line)"><div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap"><h3 style="margin:0">Start analysis at this time</h3><label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="noSync" '+(!syncActive()?'checked':'')+'> Don’t synchronize by time</label></div><div id="syncSliders" style="max-width:420px;margin-top:10px"><div>'+rangeControl('syncMinute','Start time',0,1380,slice.syncMinute,60)+'<div class="sync-clock-ticks" aria-hidden="true">'+[0,6,12,18,23].map(h=>'<span style="left:'+(100*h/23)+'%">'+clockLabel(h*60)+'</span>').join('')+'</div></div></div></div><div class="slice-charts slice-controls">'+windowControl('trial','Trials to analyze',trialMax,25)+windowControl('time','Hours to analyze',hourMax,12)+'</div><div class="slice-charts"><div><h3>Trials per recording</h3><div id="trialHist"></div></div><div><h3>Hours per recording</h3><div id="timeHist"></div></div></div>';
  function refresh(){
   const aligned=syncActive();
-  $('syncSliders').style.display=aligned?'':'none';
-  $('syncDateRow').style.display=slice.syncMode==='DateTime'?'':'none';
-  $('syncDay').disabled=!firsts.length||minDay===maxDay;
-  $('syncMinute').disabled=!firsts.length;
-  $('syncDayValue').textContent=dateLabel(slice.syncDay);
+  $('syncSliders').style.opacity=aligned?'1':'.45';
+  $('noSync').checked=!aligned;
+  $('syncMinute').disabled=!aligned||!firsts.length;
   $('syncMinuteValue').textContent=clockLabel(slice.syncMinute);
-  $('syncHelp').textContent=slice.syncMode==='None'?'Don’t synchronize by time':slice.syncMode==='ClockTime'?'Start analysis at this time':'Use the same calendar date and clock time for every recording.';
   for(const k of ['trial','time']){
     const off=k==='trial'?!modeTrials():!modeTime();
     $(k+'N').disabled=off;
@@ -447,9 +442,7 @@ function slicer(){
   $('shortCount').textContent=' · '+fs.filter(f=>!meetsWindow(f,true)).length+' files do not cover requested settings';
  }
  function updateMode(){slice.mode=slice.trialEdge?(slice.timeEdge?'Both':'Trials'):(slice.timeEdge?'Time':'All data')}
- document.querySelectorAll('[name=syncMode]').forEach(el=>el.onchange=()=>{slice.syncMode=el.value;if(syncActive()){if(slice.timeEdge==='Last')slice.timeEdge='First';if(slice.trialEdge==='Last')slice.trialEdge='First'}updateMode();refresh()});
- $('syncDay').oninput=e=>{slice.syncDay=+e.target.value;$('syncDayValue').textContent=dateLabel(slice.syncDay)};
- $('syncDay').onchange=refresh;
+ $('noSync').onchange=e=>{slice.syncMode=e.target.checked?'None':'ClockTime';if(syncActive()){if(slice.timeEdge==='Last')slice.timeEdge='First';if(slice.trialEdge==='Last')slice.trialEdge='First'}updateMode();refresh()};
  $('syncMinute').oninput=e=>{slice.syncMinute=+e.target.value;$('syncMinuteValue').textContent=clockLabel(slice.syncMinute)};
  $('syncMinute').onchange=refresh;
  $('includeShort').onchange=e=>{slice.requireFull=!e.target.checked;refresh()};
