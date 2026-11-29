@@ -340,7 +340,7 @@ function inspect(){
 const modeTrials=()=>['Trials','Both'].includes(slice.mode),modeTime=()=>['Time','Both'].includes(slice.mode);
 // Use the first occurrence of the selected clock time at or after recording start.
 const SYNC_DAY=86400000,SYNC_MIN=60000;
-function syncActive(){return slice.syncMode!=='Elapsed time'}
+function syncActive(){return slice.syncMode!=='None'}
 function clockLabel(minute){return String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0')}
 function dateLabel(day){return finite(day)?new Date(day*SYNC_DAY).toISOString().slice(0,10):'No timestamp data'}
 function alignedStart(f){
@@ -418,7 +418,7 @@ function slicer(){
   return '<div><div class="edge-options">'+['First','Last'].map(edge=>'<label><input type="radio" name="'+key+'Edge" value="'+edge+'" '+(slice[key+'Edge']===edge?'checked':'')+'> '+edge+'</label>').join('')+'</div>'+rangeControl(key+'N',label,step,max,count,step)+'</div>';
  }
  $('summary').innerHTML='<span id="sliceCounts"></span><span id="shortCount"></span><label class="slice-include"><input type="checkbox" id="includeShort" '+(!slice.requireFull?'checked':'')+'> Include short files</label>';
- $('body').innerHTML='<div style="margin:12px 0 18px;padding:12px 0;border-bottom:1px solid var(--line)"><h3 style="margin:0 0 10px">Synchronize recordings by</h3><div class="edge-options" style="flex-wrap:wrap;gap:20px">'+['ClockTime','Elapsed time','DateTime'].map(m=>'<label style="display:inline-flex;align-items:center;gap:6px"><input type="radio" name="syncMode" value="'+m+'" '+(slice.syncMode===m?'checked':'')+'> '+m+'</label>').join('')+'</div><p id="syncHelp" style="margin:8px 0 0"></p><div id="syncSliders" style="max-width:650px;margin-top:14px"><div id="syncDateRow">'+rangeControl('syncDay','Start date',minDay,maxDay,slice.syncDay,1)+'<div class="circ-ticks" style="margin-top:-8px;margin-bottom:14px"><span>'+dateLabel(minDay)+'</span><span>'+dateLabel(maxDay)+'</span></div></div><div>'+rangeControl('syncMinute','Start time',0,1380,slice.syncMinute,60)+'<div class="circ-ticks" style="margin-top:-8px"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:00</span></div></div></div></div><div class="slice-charts slice-controls">'+windowControl('trial','Trials to analyze',trialMax,25)+windowControl('time','Hours to analyze',hourMax,12)+'</div><div class="slice-charts"><div><h3>Trials per recording</h3><div id="trialHist"></div></div><div><h3>Hours per recording</h3><div id="timeHist"></div></div></div>';
+ $('body').innerHTML='<div style="margin:12px 0 18px;padding:12px 0;border-bottom:1px solid var(--line)"><h3 style="margin:0 0 10px">Synchronize recordings by</h3><div class="edge-options" style="flex-wrap:wrap;gap:20px">'+['ClockTime','None','DateTime'].map(m=>'<label style="display:inline-flex;align-items:center;gap:6px"><input type="radio" name="syncMode" value="'+m+'" '+(slice.syncMode===m?'checked':'')+'> '+m+'</label>').join('')+'</div><p id="syncHelp" style="margin:8px 0 0"></p><div id="syncSliders" style="max-width:650px;margin-top:14px"><div id="syncDateRow">'+rangeControl('syncDay','Start date',minDay,maxDay,slice.syncDay,1)+'<div class="circ-ticks" style="margin-top:-8px;margin-bottom:14px"><span>'+dateLabel(minDay)+'</span><span>'+dateLabel(maxDay)+'</span></div></div><div>'+rangeControl('syncMinute','Start time',0,1380,slice.syncMinute,60)+'<div class="circ-ticks" style="margin-top:-8px"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:00</span></div></div></div></div><div class="slice-charts slice-controls">'+windowControl('trial','Trials to analyze',trialMax,25)+windowControl('time','Hours to analyze',hourMax,12)+'</div><div class="slice-charts"><div><h3>Trials per recording</h3><div id="trialHist"></div></div><div><h3>Hours per recording</h3><div id="timeHist"></div></div></div>';
  function refresh(){
   const aligned=syncActive();
   $('syncSliders').style.display=aligned?'':'none';
@@ -427,7 +427,7 @@ function slicer(){
   $('syncMinute').disabled=!firsts.length;
   $('syncDayValue').textContent=dateLabel(slice.syncDay);
   $('syncMinuteValue').textContent=clockLabel(slice.syncMinute);
-  $('syncHelp').textContent=slice.syncMode==='Elapsed time'?'Use each recording’s own start (or end for Last).':slice.syncMode==='ClockTime'?'Use the first occurrence of the selected clock time at or after each recording starts.':'Use the same calendar date and clock time for every recording.';
+  $('syncHelp').textContent=slice.syncMode==='None'?'Don’t synchronize by time':slice.syncMode==='ClockTime'?'Start analysis at this time':'Use the same calendar date and clock time for every recording.';
   for(const k of ['trial','time']){
     const off=k==='trial'?!modeTrials():!modeTime();
     $(k+'N').disabled=off;
