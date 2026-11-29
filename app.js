@@ -191,7 +191,7 @@ function revChart(fs){
 function statistics(fs){let g=uniqueGroups(fs,gx);if(!g.includes(ref))ref=g[0]||'';let pairs=g.flatMap((a,i)=>g.slice(i+1).map(b=>[a,b]));let html='<div class="actions">'+field('Comparisons',sel('mode',['Reference group','Select pairs'],pairMode))+field('Reference group',sel('ref',g,ref))+'</div>';if(pairMode==='Select pairs')html+=pairs.map((p,i)=>'<label><input type="checkbox" data-pair="'+i+'" '+(comparePairs.has(JSON.stringify(p))?'checked':'')+'> '+esc(p.join(' vs '))+'</label> ').join('');statRows=[];for(let m of picked){let pts=fs.map(f=>({y:summary(f)[m],f:[group(f,gx),group(f,gh)]})).filter(r=>finite(r.y));let add=(lab,rs)=>rs.forEach(r=>statRows.push({Metric:m,Comparison:lab,...r}));add('Omnibus',modelStats(pts,[gx||'Group',gh||'Hue']));for(let [a,b] of pairs){if(pairMode==='Select pairs'){if(comparePairs.has(JSON.stringify([a,b])))add(a+' vs '+b,modelStats(pts.filter(r=>[a,b].includes(r.f[0])),[gx||'Group',gh||'Hue']));continue}if(a!==ref&&b!==ref)continue;let u=pts.filter(r=>r.f[0]===a).map(r=>r.y),v=pts.filter(r=>r.f[0]===b).map(r=>r.y);if(Math.min(u.length,v.length)<2)continue;let s=jStat.variance(u,true)/u.length,t=jStat.variance(v,true)/v.length,df=(s+t)**2/(s*s/(u.length-1)+t*t/(v.length-1)),score=(mean(u)-mean(v))/Math.sqrt(s+t);if(finite(score))add(a+' vs '+b,[{Effect:'Welch t-test',t:score,df,p:2*jStat.studentt.cdf(-Math.abs(score),df)}])}}$('statsBlock').innerHTML='<h2>Statistical comparisons</h2>'+html+'<p>One observation per included file. Omnibus tests use type II ANOVA. Reference t-tests use two-sided Welch tests. Repeated mouse IDs may violate independence. Select pairs for subset ANOVAs.</p>'+btn('Download statistics CSV','statOut')+table(statRows,true);$('mode').onchange=e=>{pairMode=e.target.value;dashboard()};$('ref').onchange=e=>{ref=e.target.value;dashboard()};document.querySelectorAll('[data-pair]').forEach(el=>el.onchange=()=>{let key=JSON.stringify(pairs[el.dataset.pair]);if(el.checked)comparePairs.add(key);else comparePairs.delete(key);dashboard()});bind('statOut',()=>save('Bandit_statistics',statRows))}
 const qcDefaults=Object.freeze({trials:0,switches:1});
 const qc={...qcDefaults};
-const slice={mode:'All data',requireFull:true,trialEdge:null,trialN:300,timeEdge:null,timeN:36};
+const slice={mode:'All data',requireFull:true,trialEdge:null,trialN:300,timeEdge:null,timeN:36,syncClock:false,syncTime:'22:00'};
 const overrides=new Map(),duplicateReviewExclusions=new Set();
 function subject(f){return f.meta.id||f.meta.Mouse_ID||f.name.split(/[\\/]/).pop()}
 function profile(f){
@@ -337,39 +337,55 @@ function inspect(){
  });update();
 }
 const modeTrials=()=>['Trials','Both'].includes(slice.mode),modeTime=()=>['Time','Both'].includes(slice.mode);
+// Use the first occurrence of the selected clock time at or after recording start.
+function alignedStart(f){
+ const first=profile(f).first;if(!finite(first))return NaN;
+ const [h,m]=slice.syncTime.split(':').map(Number),D=86400000;
+ let t=Math.floor(first/D)*D+(h*60+m)*60000;
+ if(t<first)t+=D;
+ return t;
+}
+function alignedRows(f){
+ if(!slice.syncClock)return f.rows;
+ const t=alignedStart(f);return f.rows.filter(r=>finite(r.t)&&r.t>=t);
+}
 function sliceRows(f){
- if(slice.mode==='All data')return f.rows;
- const p=profile(f),trialN=slice.trialN??p.trials,minutes=(slice.timeN??Infinity)*60;
+ if(slice.mode==='All data'&&!slice.syncClock)return f.rows;
+ const rows=alignedRows(f),p=profile(f),trialCount=rows.filter(choice).length,trialN=slice.trialN??trialCount,minutes=(slice.timeN??Infinity)*60;
+ const start=slice.syncClock?alignedStart(f):p.first;
  let n=0;
- return f.rows.filter(r=>{
+ return rows.filter(r=>{
    if(choice(r))n++;
-   if(modeTrials()&&trialN<p.trials&&(slice.trialEdge==='First'?n>trialN:n<=p.trials-trialN))return false;
+   if(modeTrials()&&trialN<trialCount&&(slice.trialEdge==='First'?n>trialN:n<=trialCount-trialN))return false;
    if(!modeTime())return true;
-   const elapsed=(slice.timeEdge==='First'?r.t-p.first:p.last-r.t)/60000;
+   const elapsed=(slice.timeEdge==='First'?r.t-start:p.last-r.t)/60000;
    return finite(elapsed)&&elapsed>=0&&elapsed<=minutes;
  });
 }
 const qcSliceCache=new WeakMap();
 function qcSlice(f){
- if(slice.mode==='All data')return f;
- const key=JSON.stringify([slice.mode,slice.trialN,slice.trialEdge,slice.timeN,slice.timeEdge]);
+ if(slice.mode==='All data'&&!slice.syncClock)return f;
+ const key=JSON.stringify([slice.mode,slice.trialN,slice.trialEdge,slice.timeN,slice.timeEdge,slice.syncClock,slice.syncTime]);
  const cached=qcSliceCache.get(f);if(cached&&cached.key===key&&cached.source===f.rows)return cached.value;
  const rows=sliceRows(f),value={...f,rows,profile:null,secondsOK:rows.some(r=>finite(r.t)&&r.t%60000!==0)&&!rows.some(r=>!finite(r.t))};
  qcSliceCache.set(f,{key,source:f.rows,value});return value;
 }
 function sliceFile(f){
  const rows=sliceRows(f);
- if(rows.length===f.rows.length)return f;
+ if(rows.length===f.rows.length&&!slice.syncClock)return f;
  let out={...f,rows,profile:null,secondsOK:rows.some(r=>finite(r.t)&&r.t%60000!==0)&&!rows.some(r=>!finite(r.t))};calc(out);
  // Report observed choices and deliveries inside the window, including the first retained event.
  let pokes=rows.filter(choice).length,pellets=rows.filter(r=>r.e==='Pellet').length;
  out.m.Total_pokes=pokes;out.m.Total_pellets=pellets;out.m.PokesPerPellet=pellets?pokes/pellets:NaN;
+ if(slice.syncClock){out.alignedStart=alignedStart(f);out.alignedEnd=modeTime()&&slice.timeEdge==='First'?Math.min(profile(f).last,out.alignedStart+slice.timeN*3600000):profile(f).last;}
  return out;
 }
 function meetsWindow(f,checkLength=false){
+ const p=profile(f),start=slice.syncClock?alignedStart(f):p.first;
+ if(slice.syncClock&&(!finite(start)||p.last<start))return false;
  if((!slice.requireFull&&!checkLength)||slice.mode==='All data')return true;
- const p=profile(f);
- return (!modeTrials()||p.trials>=slice.trialN)&&(!modeTime()||(finite(p.minutes)&&p.minutes>=60*slice.timeN));
+ const trials=slice.syncClock?alignedRows(f).filter(choice).length:p.trials,minutes=(p.last-start)/60000;
+ return (!modeTrials()||trials>=slice.trialN)&&(!modeTime()||(finite(minutes)&&minutes>=60*slice.timeN));
 }
 function analyzed(){return active().filter(f=>meetsWindow(f)).map(sliceFile).filter(f=>profile(f).trials>0)}
 function hist(id,full,retained,units,range,max){
@@ -388,17 +404,19 @@ function slicer(){
   return '<div><div class="edge-options">'+['First','Last'].map(edge=>'<label><input type="radio" name="'+key+'Edge" value="'+edge+'" '+(slice[key+'Edge']===edge?'checked':'')+'> '+edge+'</label>').join('')+'</div>'+rangeControl(key+'N',label,step,max,count,step)+'</div>';
  }
  $('summary').innerHTML='<span id="sliceCounts"></span><span id="shortCount"></span><label class="slice-include"><input type="checkbox" id="includeShort" '+(!slice.requireFull?'checked':'')+'> Include short files</label>';
- $('body').innerHTML='<div class="slice-charts slice-controls">'+windowControl('trial','Trials to analyze',trialMax,25)+windowControl('time','Hours to analyze',hourMax,12)+'</div><div class="slice-charts"><div><h3>Trials per recording</h3><div id="trialHist"></div></div><div><h3>Hours per recording</h3><div id="timeHist"></div></div></div>';
+ $('body').innerHTML='<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:14px 0"><label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="syncClock" '+(slice.syncClock?'checked':'')+'> Synchronize circadian time</label><label for="syncTime">Start at</label><input type="time" id="syncTime" value="'+esc(slice.syncTime)+'" step="60"><span class="muted" style="font-size:12px">First occurrence at or after recording start</span></div><div class="slice-charts slice-controls">'+windowControl('trial','Trials to analyze',trialMax,25)+windowControl('time','Hours to analyze',hourMax,12)+'</div><div class="slice-charts"><div><h3>Trials per recording</h3><div id="trialHist"></div></div><div><h3>Hours per recording</h3><div id="timeHist"></div></div></div>';
  function refresh(){
   for(const k of ['trial','time']){
     const off=k==='trial'?!modeTrials():!modeTime();
     $(k+'N').disabled=off;
     document.querySelectorAll('[name='+k+'Edge]').forEach(el=>el.checked=slice[k+'Edge']===el.value);
   }
-  $('includeShort').disabled=slice.mode==='All data';
+  $('includeShort').disabled=slice.mode==='All data'&&!slice.syncClock;
+  $('syncTime').disabled=!slice.syncClock;
+  document.querySelectorAll('[name=timeEdge]').forEach(el=>el.disabled=slice.syncClock&&el.value==='Last');
   if(modeTrials()&&slice.trialN===null)slice.trialN=trialMax;if(modeTime()&&slice.timeN===null)slice.timeN=hourMax;
   const eligible=fs.filter(f=>meetsWindow(f));
-  const retained=eligible.map(f=>slice.mode==='All data'?profile(f):profile({rows:sliceRows(f)}));
+  const retained=eligible.map(f=>slice.mode==='All data'&&!slice.syncClock?profile(f):profile({rows:sliceRows(f)}));
   hist('trialHist',ps.map(p=>p.trials),retained.map(p=>p.trials),'Trials',modeTrials()?[0,Math.min(slice.trialN??trialMax,nt)]:null,nt);
   hist('timeHist',ps.map(p=>p.minutes/60),retained.map(p=>p.trials?p.minutes/60:0),'Hours',modeTime()?[0,Math.min(slice.timeN??hourMax,hours)]:null,hours);
   const retainedCount=retained.filter(p=>p.trials>0).length;
@@ -406,6 +424,8 @@ function slicer(){
   $('sliceCounts').textContent=retainedCount+' of '+fs.length+' eligible recordings · Retained an average of '+averageTrials+' trials per file';
   $('shortCount').textContent=' · '+fs.filter(f=>!meetsWindow(f,true)).length+' files are shorter than requested settings';
  }
+ $('syncClock').onchange=e=>{slice.syncClock=e.target.checked;if(slice.syncClock&&slice.timeEdge==='Last'){slice.timeEdge='First';slice.mode=slice.trialEdge?'Both':'Time'}refresh()};
+ $('syncTime').onchange=e=>{if(/^([01]\\d|2[0-3]):[0-5]\\d$/.test(e.target.value)){slice.syncTime=e.target.value;refresh()}};
  $('includeShort').onchange=e=>{slice.requireFull=!e.target.checked;refresh()};
  for(const k of ['trial','time']){
    $(k+'N').oninput=e=>{slice[k+'N']=+e.target.value;$(k+'NValue').textContent=e.target.value;refresh()};
@@ -552,7 +572,7 @@ function fr1PelletChart(fs){
  for(const g of uniqueGroups(fs,gx)){
   const sessions=fs.filter(f=>group(f,gx)===g).map(f=>{
    const rows=f.rows.filter(r=>finite(r.t));if(!rows.length)return null;
-   const start=rows.reduce((m,r)=>Math.min(m,r.t),Infinity),end=rows.reduce((m,r)=>Math.max(m,r.t),-Infinity);
+   const start=finite(f.alignedStart)?f.alignedStart:rows.reduce((m,r)=>Math.min(m,r.t),Infinity),end=finite(f.alignedEnd)&&!modeTrials()?f.alignedEnd:rows.reduce((m,r)=>Math.max(m,r.t),-Infinity);
    return {duration:(end-start)/H,pellets:rows.filter(r=>r.e==='Pellet').map(r=>(r.t-start)/H).sort((a,b)=>a-b),i:0};
   }).filter(Boolean);
   if(!sessions.length)continue;
@@ -601,4 +621,4 @@ function dashboard(){
  picked.forEach((m,i)=>plotMetric('m'+i,m,fs));statistics(fs);
 }
 async function exportPlots(format,singleReversal=false){let plots=singleReversal?[$('reversal')]:[...$('body').querySelectorAll('.js-plotly-plot')];if(!plots.length)return;busy=true;let status=$('summary'),old=status.textContent;try{if(singleReversal&&format!=='pdf'){await Plotly.downloadImage(plots[0],{format,filename:'FED3_Reversal_Histogram',width:900,height:480,scale:format==='png'?2:1});return}let zip=singleReversal?null:new JSZip(),doc=null;for(let [i,p] of plots.entries()){status.textContent='Exporting plot '+(i+1)+' of '+plots.length;let svg=format!=='png',url=await Plotly.toImage(p,{format:svg?'svg':'png',width:900,height:480,scale:svg?1:2}),blob=await (await fetch(url)).blob(),name=(p.id.startsWith('corr_')?p.id.split('_').slice(1).map(k=>axisLabel(picked.filter(m=>allNames().includes(m))[+k])).join(' vs '):p.id==='mealIPI'?'Interpellet Interval Histogram':p.id==='mealWithin'?'Pellets Within Meals':p.id==='mealOutside'?'Pellets Outside Meals':p.id==='circPokesPhase'?'Day Night Pokes':p.id==='circPelletsPhase'?'Day Night Pellets':p.id==='circPokes'?'Circadian Pokes':p.id==='circPellets'?'Circadian Pellets':p.id==='prDemand'?'PR1 Demand Curve':p.id==='fr1Pellets'?'FR1 Pellets Over Time':p.id==='reversal'?'Reversal Histogram':picked[+p.id.slice(1)]).replace(/[^\w -]/g,'_');if(format==='pdf'){doc=new jspdf.jsPDF({orientation:'landscape',unit:'pt',format:[900,480]});let el=new DOMParser().parseFromString(await blob.text(),'image/svg+xml').documentElement;await doc.svg(el,{x:0,y:20,width:900,height:450});doc.setFontSize(13);doc.text(name,16,16);if(!singleReversal)zip.file(name+'.pdf',doc.output('arraybuffer'))}else zip.file(name+'.'+format,await blob.arrayBuffer())}if(singleReversal&&doc)doc.save('FED3_Reversal_Histogram.pdf');else{let a=document.createElement('a');a.href=URL.createObjectURL(await zip.generateAsync({type:'blob'}));a.download='FED3_VibeViz_'+format+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}status.textContent=old}catch(e){status.textContent='Export failed: '+e.message}finally{busy=false}}
-document.querySelectorAll('.top-nav button').forEach(b=>b.onclick=()=>{if(b.dataset.tab==='Upload')switchTab(0);else{view=b.dataset.tab;switchTab(1)}});$('fileInput').onchange=async e=>{let list=[...e.target.files];e.target.value='';await load(list)};$('keyInput').onchange=async e=>{let f=e.target.files[0];e.target.value='';if(f)await readKey(f)};bind('loadSampleData',demo);bind('clearBtn',()=>{if(!files.length||!confirm('Clear all loaded recordings, key edits and exclusions?'))return;files=[];key=[];logs=[];overrides.clear();duplicateReviewExclusions.clear();Object.assign(qc,qcDefaults);picked=[...defaultMetrics];Object.assign(slice,{mode:'All data',requireFull:true,trialEdge:null,trialN:300,timeEdge:null,timeN:36});demoMode=false;keyMsg='';focusTask='';gx='Group';gh='';autoGroup=true;autoSex=false;idx=0;render()});bind('exportKey',()=>save('FED3_VibeViz_key',files.map(exportKeyRow)));bind('addColumn',()=>{let k=$('newColumn').value.trim();if(!k||!files.length||cols().includes(k)||['filename','match_status','__proto__','constructor'].includes(k))return;files.forEach(f=>f.meta[k]='');$('newColumn').value='';render()});bind('resetKey',()=>{if(!files.length||!confirm('Reset metadata edits and remove the imported key?'))return;key=[];keyMsg='';overrides.clear();duplicateReviewExclusions.clear();files.forEach(f=>{f.meta={...f.baseMeta};f.status='No key'});focusTask='';gx='Group';gh='';autoGroup=true;autoSex=false;render()});$('uploadSidebarOptions').ondragover=e=>e.preventDefault();$('uploadSidebarOptions').ondrop=e=>{e.preventDefault();load([...e.dataTransfer.files])};bind('metricsCSV',()=>save('FED3_VibeViz_metrics',analyzed().filter(f=>view!=='Meal analysis'||secondsOK(f)).map(f=>({...summary(f),Meal_gap_s:secondsOK(f)?mealGap:'',Meal_minimum_pellets:secondsOK(f)?mealMinimum:'',Slice_mode:slice.mode,Require_full_window:slice.requireFull&&slice.mode!=='All data',Trial_edge:modeTrials()?slice.trialEdge:'',Trial_limit:modeTrials()?(slice.trialN??'All'):'',Time_edge:modeTime()?slice.timeEdge:'',Hours_limit:modeTime()?(slice.timeN??'All'):''}))));for(let [id,f] of [['pngZip','png'],['pdf','pdf']])bind(id,()=>{if(!busy)exportPlots(f)});render();
+document.querySelectorAll('.top-nav button').forEach(b=>b.onclick=()=>{if(b.dataset.tab==='Upload')switchTab(0);else{view=b.dataset.tab;switchTab(1)}});$('fileInput').onchange=async e=>{let list=[...e.target.files];e.target.value='';await load(list)};$('keyInput').onchange=async e=>{let f=e.target.files[0];e.target.value='';if(f)await readKey(f)};bind('loadSampleData',demo);bind('clearBtn',()=>{if(!files.length||!confirm('Clear all loaded recordings, key edits and exclusions?'))return;files=[];key=[];logs=[];overrides.clear();duplicateReviewExclusions.clear();Object.assign(qc,qcDefaults);picked=[...defaultMetrics];Object.assign(slice,{mode:'All data',requireFull:true,trialEdge:null,trialN:300,timeEdge:null,timeN:36,syncClock:false,syncTime:'22:00'});demoMode=false;keyMsg='';focusTask='';gx='Group';gh='';autoGroup=true;autoSex=false;idx=0;render()});bind('exportKey',()=>save('FED3_VibeViz_key',files.map(exportKeyRow)));bind('addColumn',()=>{let k=$('newColumn').value.trim();if(!k||!files.length||cols().includes(k)||['filename','match_status','__proto__','constructor'].includes(k))return;files.forEach(f=>f.meta[k]='');$('newColumn').value='';render()});bind('resetKey',()=>{if(!files.length||!confirm('Reset metadata edits and remove the imported key?'))return;key=[];keyMsg='';overrides.clear();duplicateReviewExclusions.clear();files.forEach(f=>{f.meta={...f.baseMeta};f.status='No key'});focusTask='';gx='Group';gh='';autoGroup=true;autoSex=false;render()});$('uploadSidebarOptions').ondragover=e=>e.preventDefault();$('uploadSidebarOptions').ondrop=e=>{e.preventDefault();load([...e.dataTransfer.files])};bind('metricsCSV',()=>save('FED3_VibeViz_metrics',analyzed().filter(f=>view!=='Meal analysis'||secondsOK(f)).map(f=>({...summary(f),Meal_gap_s:secondsOK(f)?mealGap:'',Meal_minimum_pellets:secondsOK(f)?mealMinimum:'',Slice_mode:slice.mode,Circadian_sync:slice.syncClock,Circadian_start_time:slice.syncClock?slice.syncTime:'',Aligned_start:finite(f.alignedStart)?new Date(f.alignedStart).toISOString().slice(0,19):'',Require_full_window:slice.requireFull&&slice.mode!=='All data',Trial_edge:modeTrials()?slice.trialEdge:'',Trial_limit:modeTrials()?(slice.trialN??'All'):'',Time_edge:modeTime()?slice.timeEdge:'',Hours_limit:modeTime()?(slice.timeN??'All'):''}))));for(let [id,f] of [['pngZip','png'],['pdf','pdf']])bind(id,()=>{if(!busy)exportPlots(f)});render();
