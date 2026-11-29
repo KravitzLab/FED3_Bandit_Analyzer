@@ -209,7 +209,7 @@ function keyView(){const warning=$('uploadWarning');warning.hidden=!uploadWarnin
 async function readKey(file){try{let rows;if(/\.csv$/i.test(file.name))rows=Papa.parse(await file.text(),{header:true,skipEmptyLines:'greedy'}).data;else{let w=XLSX.read(await file.arrayBuffer());rows=w.SheetNames.flatMap(n=>XLSX.utils.sheet_to_json(w.Sheets[n],{raw:false}))}let next=rows.map(keyRow).map(({match_status,...r})=>r).filter(k=>k.filename||k.id||k.Mouse_ID);if(!next.length)throw Error('A filename, File, id or Mouse_ID column is required.');key=next;overrides.clear();for(const name of duplicateReviewExclusions)overrides.set(name,true);files.forEach(f=>{f.meta={...f.baseMeta};match(f);calc(f)});focusTask='';keyMsg=file.name;render();rememberMetadata()}catch(e){keyMsg=e.message;render()}}
 function switchTab(n){page=n;render()}
 function defaultGroup(fs){const levels=k=>new Set(fs.map(f=>String(f.meta[k]??'').trim()).filter(Boolean));return levels('Group').size<=1&&levels('Genotype').size===2?'Genotype':'Group'}
-function render(){reconcileProtocols();const label=$('analyzingSource'),names=loadedSources.length?loadedSources:files.map(f=>f.name);label.textContent=files.length?'Analyzing '+(demoMode?'synthetic sample':names.length===1?names[0]:names[0]+' + '+(names.length-1)+' more'):'';label.title=files.length&&!demoMode?names.join('\n'):'';label.hidden=!files.length;if(autoGroup&&selectedFiles().length)gx=defaultGroup(selectedFiles());document.querySelector('.layout').classList.toggle('slicer-layout',!!page&&view==='Data Slicer');document.querySelectorAll('.top-nav button').forEach(el=>{let selected=el.dataset.tab===(page?view:'Upload');el.classList.toggle('active',selected);if(selected)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current')});$('upload').classList.toggle('active',page===0);$('plots').classList.toggle('active',page===1);$('uploadSidebarOptions').style.display=page?'none':'flex';$('plotSidebarOptions').style.display=page?'block':'none';if(!page){keyView();if(key.length&&files.length)$('keyUploadStatus').textContent=files.filter(f=>f.status==='Matched').length+'/'+files.length+' matched';return}sidebar();dashboard()}
+function render(){$('saveSession').disabled=!files.length||datasetBusy;reconcileProtocols();const label=$('analyzingSource'),names=loadedSources.length?loadedSources:files.map(f=>f.name);label.textContent=files.length?'Analyzing '+(demoMode?'synthetic sample':names.length===1?names[0]:names[0]+' + '+(names.length-1)+' more'):'';label.title=files.length&&!demoMode?names.join('\n'):'';label.hidden=!files.length;if(autoGroup&&selectedFiles().length)gx=defaultGroup(selectedFiles());document.querySelector('.layout').classList.toggle('slicer-layout',!!page&&view==='Data Slicer');document.querySelectorAll('.top-nav button[data-tab]').forEach(el=>{let selected=el.dataset.tab===(page?view:'Upload');el.classList.toggle('active',selected);if(selected)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current')});$('upload').classList.toggle('active',page===0);$('plots').classList.toggle('active',page===1);$('uploadSidebarOptions').style.display=page?'none':'flex';$('plotSidebarOptions').style.display=page?'block':'none';if(!page){keyView();if(key.length&&files.length)$('keyUploadStatus').textContent=files.filter(f=>f.status==='Matched').length+'/'+files.length+' matched';return}sidebar();dashboard()}
 function sidebar(){
  const analysis=view==='Analysis'||view==='Correlational analyses'||view==='Circadian'||view==='Meal analysis',qcTab=view==='Quality Control';
  document.querySelectorAll('#plotSidebarOptions > .field').forEach(el=>el.style.display=analysis?'':'none');
@@ -801,7 +801,7 @@ function dashboard(){
  picked.forEach((m,i)=>plotMetric('m'+i,m,fs));statistics(fs);
 }
 async function exportPlots(format,singleReversal=false){let plots=singleReversal?[$('reversal')]:[...$('body').querySelectorAll('.js-plotly-plot')];if(!plots.length)return;busy=true;let status=$('summary'),old=status.textContent;try{if(singleReversal&&format!=='pdf'){await Plotly.downloadImage(plots[0],{format,filename:'FED3_Reversal_Histogram',width:900,height:480,scale:format==='png'?2:1});return}let zip=singleReversal?null:new JSZip(),doc=null;for(let [i,p] of plots.entries()){status.textContent='Exporting plot '+(i+1)+' of '+plots.length;let svg=false,url=await Plotly.toImage(p,{format:'png',width:900,height:480,scale:2}),blob=await (await fetch(url)).blob(),name=(p.id.startsWith('corr_')?p.id.split('_').slice(1).map(k=>axisLabel(picked.filter(m=>allNames().includes(m))[+k])).join(' vs '):p.id==='mealIPI'?'Interpellet Interval Histogram':p.id==='mealWithin'?'Pellets Within Meals':p.id==='mealOutside'?'Pellets Outside Meals':p.id.startsWith('circMetric')?axisLabel(picked.filter(circMetricSupported)[Number(p.id.match(/^circMetric(\d+)/)[1])])+(p.id.endsWith('Phase')?' Day Night':' Circadian'):p.id==='circPokesPhase'?'Day Night Pokes':p.id==='circPelletsPhase'?'Day Night Pellets':p.id==='circPokes'?'Circadian Pokes':p.id==='circPellets'?'Circadian Pellets':p.id==='prDemand'?'PR1 Demand Curve':p.id==='fr1Pellets'?'FR1 Pellets Over Time':p.id==='reversal'?'Reversal Histogram':picked[+p.id.slice(1)]).replace(/[^\w -]/g,'_');if(format==='pdf'){doc=new jspdf.jsPDF({orientation:'landscape',unit:'pt',format:[900,480]});doc.addImage(url,'PNG',0,20,900,450);doc.setFontSize(13);doc.text(name,16,16);if(!singleReversal)zip.file(name+'.pdf',doc.output('arraybuffer'))}else zip.file(name+'.'+format,await blob.arrayBuffer())}if(singleReversal&&doc)doc.save('FED3_Reversal_Histogram.pdf');else{let a=document.createElement('a');a.href=URL.createObjectURL(await zip.generateAsync({type:'blob'}));a.download='FEDViz_'+format+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}status.textContent=old}catch(e){status.textContent='Export failed: '+e.message}finally{busy=false}}
-document.querySelectorAll('.top-nav button').forEach(b=>b.onclick=()=>{if(b.dataset.tab==='Upload')switchTab(0);else{view=b.dataset.tab;switchTab(1)}});$('fileInput').onchange=async e=>{let list=[...e.target.files];e.target.value='';await load(list)};$('keyInput').onchange=async e=>{let f=e.target.files[0];e.target.value='';if(f)await readKey(f)};bind('loadSampleData',demo);bind('clearBtn',()=>{if(!files.length||!confirm('Clear loaded recordings? The last dataset remains saved locally.'))return;currentDatasetId=null;selectedProtocol='';protocolSignature='';quickGroupSelection.clear();$('groupFilter').value='';$('groupName').value='';files=[];loadedSources=[];key=[];logs=[];uploadWarnings=[];overrides.clear();duplicateReviewExclusions.clear();demoMode=false;keyMsg='';focusTask='';idx=0;render()});bind('exportKey',()=>save('FEDViz_key',files.map(exportKeyRow)));bind('addColumn',()=>{let k=$('newColumn').value.trim();if(!k||!files.length||cols().includes(k)||['filename','match_status','__proto__','constructor'].includes(k))return;files.forEach(f=>f.meta[k]='');$('newColumn').value='';render();rememberMetadata()});bind('resetKey',()=>{if(!files.length||!confirm('Reset metadata edits and remove the imported key?'))return;key=[];keyMsg='';overrides.clear();duplicateReviewExclusions.clear();files.forEach(f=>{f.meta={...f.baseMeta};f.status='No key';calc(f)});focusTask='';render();rememberMetadata()});$('uploadSidebarOptions').ondragover=e=>e.preventDefault();$('uploadSidebarOptions').ondrop=e=>{e.preventDefault();load([...e.dataTransfer.files])};bind('metricsCSV',()=>save('FEDViz_metrics',analyzed().filter(f=>view!=='Meal analysis'||secondsOK(f)).map(f=>({...summary(f),Meal_gap_s:secondsOK(f)?mealGap:'',Meal_minimum_pellets:secondsOK(f)?mealMinimum:'',Slice_mode:slice.mode,Synchronization_mode:slice.syncMode,Circadian_sync:syncActive(),Circadian_start_time:syncActive()?clockLabel(slice.syncMinute):'',Synchronization_date:slice.syncMode==='DateTime'?dateLabel(slice.syncDay):'',Aligned_start:finite(f.alignedStart)?new Date(f.alignedStart).toISOString().slice(0,19):'',Require_full_window:slice.requireFull&&slice.mode!=='All data',Trial_edge:modeTrials()?slice.trialEdge:'',Trial_limit:modeTrials()?(slice.trialN??'All'):'',Time_edge:modeTime()?slice.timeEdge:'',Hours_limit:modeTime()?(slice.timeN??'All'):''}))));for(let [id,f] of [['pngZip','png'],['pdf','pdf']])bind(id,()=>{if(!busy)exportPlots(f)});
+document.querySelectorAll('.top-nav button[data-tab]').forEach(b=>b.onclick=()=>{if(b.dataset.tab==='Upload')switchTab(0);else{view=b.dataset.tab;switchTab(1)}});$('fileInput').onchange=async e=>{let list=[...e.target.files];e.target.value='';await load(list)};$('keyInput').onchange=async e=>{let f=e.target.files[0];e.target.value='';if(f)await readKey(f)};bind('loadSampleData',demo);bind('clearBtn',()=>{if(!files.length||!confirm('Clear loaded recordings? The last dataset remains saved locally.'))return;currentDatasetId=null;selectedProtocol='';protocolSignature='';quickGroupSelection.clear();$('groupFilter').value='';$('groupName').value='';files=[];loadedSources=[];key=[];logs=[];uploadWarnings=[];overrides.clear();duplicateReviewExclusions.clear();demoMode=false;keyMsg='';focusTask='';idx=0;render()});bind('exportKey',()=>save('FEDViz_key',files.map(exportKeyRow)));bind('addColumn',()=>{let k=$('newColumn').value.trim();if(!k||!files.length||cols().includes(k)||['filename','match_status','__proto__','constructor'].includes(k))return;files.forEach(f=>f.meta[k]='');$('newColumn').value='';render();rememberMetadata()});bind('resetKey',()=>{if(!files.length||!confirm('Reset metadata edits and remove the imported key?'))return;key=[];keyMsg='';overrides.clear();duplicateReviewExclusions.clear();files.forEach(f=>{f.meta={...f.baseMeta};f.status='No key';calc(f)});focusTask='';render();rememberMetadata()});$('uploadSidebarOptions').ondragover=e=>e.preventDefault();$('uploadSidebarOptions').ondrop=e=>{e.preventDefault();load([...e.dataTransfer.files])};bind('metricsCSV',()=>save('FEDViz_metrics',analyzed().filter(f=>view!=='Meal analysis'||secondsOK(f)).map(f=>({...summary(f),Meal_gap_s:secondsOK(f)?mealGap:'',Meal_minimum_pellets:secondsOK(f)?mealMinimum:'',Slice_mode:slice.mode,Synchronization_mode:slice.syncMode,Circadian_sync:syncActive(),Circadian_start_time:syncActive()?clockLabel(slice.syncMinute):'',Synchronization_date:slice.syncMode==='DateTime'?dateLabel(slice.syncDay):'',Aligned_start:finite(f.alignedStart)?new Date(f.alignedStart).toISOString().slice(0,19):'',Require_full_window:slice.requireFull&&slice.mode!=='All data',Trial_edge:modeTrials()?slice.trialEdge:'',Trial_limit:modeTrials()?(slice.trialN??'All'):'',Time_edge:modeTime()?slice.timeEdge:'',Hours_limit:modeTime()?(slice.timeN??'All'):''}))));for(let [id,f] of [['pngZip','png'],['pdf','pdf']])bind(id,()=>{if(!busy)exportPlots(f)});
 
 const PREF_KEY='fedviz-settings-v1';
 function recordingProtocol(f){
@@ -833,25 +833,24 @@ function reconcileProtocols(){
 
 function protocolDefaults(mode){return mode==='PR1'?['Total_pokes','Total_pellets','Demand_alpha_FR','MedianBreakPoint']:defaultMetrics.filter(m=>mode!=='FR1'||m!=='PeakAccuracy')}
 function applyProtocolPreferences(){const mode=protocolMode();picked=Array.isArray(metricPrefs[mode])?[...metricPrefs[mode]]:protocolDefaults(mode);qc.switches=nonSwitchingOnly()?0:banditSwitchMin}
-function savePreferences(){
- try{localStorage.setItem(PREF_KEY,JSON.stringify({slice:{...slice,syncDay:null},trials:qc.trials,banditSwitchMin,gx,gh,autoGroup,metricPrefs,colors,mealGap,mealMinimum,mealBin,mealMax,circLightsOff,pairMode}))}catch(e){}
-}
-function restorePreferences(){
+function preferenceSnapshot(){return {slice:{...slice},trials:qc.trials,banditSwitchMin,gx,gh,autoGroup,autoSex,metricPrefs,colors,mealGap,mealMinimum,mealBin,mealMax,circLightsOff,pairMode,ref,comparePairs:[...comparePairs]}}
+function savePreferences(){try{localStorage.setItem(PREF_KEY,JSON.stringify(preferenceSnapshot()))}catch(e){}}
+function restorePreferences(snapshot){
  try{
-  const p=JSON.parse(localStorage.getItem(PREF_KEY)||'null');if(!p||typeof p!=='object')return;
+  const p=snapshot??JSON.parse(localStorage.getItem(PREF_KEY)||'null');if(!p||typeof p!=='object')return;
   const v=p.slice||{},bounded=(x,min,max,def)=>Number.isFinite(x)?Math.min(max,Math.max(min,x)):def;
-  slice.syncMode=v.syncMode==='None'?'None':'ClockTime';slice.syncMinute=Math.round(bounded(v.syncMinute,0,1380,1080)/60)*60;
+  slice.syncMode=v.syncMode==='None'?'None':v.syncMode==='DateTime'&&finite(v.syncDay)?'DateTime':'ClockTime';slice.syncDay=finite(v.syncDay)?v.syncDay:null;slice.syncMinute=Math.round(bounded(v.syncMinute,0,1380,1080)/60)*60;
   slice.requireFull=v.requireFull!==false;
   for(const k of ['trial','time'])slice[k+'Edge']=['First','Last'].includes(v[k+'Edge'])?v[k+'Edge']:null;
   if(syncActive())for(const k of ['trial','time'])if(slice[k+'Edge']==='Last')slice[k+'Edge']='First';
   slice.mode=slice.trialEdge?(slice.timeEdge?'Both':'Trials'):(slice.timeEdge?'Time':'All data');
   slice.trialN=Math.round(bounded(v.trialN,25,100000000,300)/25)*25;slice.timeN=Math.round(bounded(v.timeN,12,1000000,36)/12)*12;
   qc.trials=Math.round(bounded(p.trials,0,100000000,0));banditSwitchMin=Math.round(bounded(p.banditSwitchMin,0,1000000,1));qc.switches=banditSwitchMin;
-  if(typeof p.gx==='string')gx=p.gx;if(typeof p.gh==='string')gh=p.gh;autoGroup=p.autoGroup!==false;
+  if(typeof p.gx==='string')gx=p.gx;if(typeof p.gh==='string')gh=p.gh;autoGroup=p.autoGroup!==false;autoSex=p.autoSex===true;
   for(const mode of ['Bandit','FR1','PR1'])if(Array.isArray(p.metricPrefs?.[mode]))metricPrefs[mode]=p.metricPrefs[mode].filter(x=>typeof x==='string');
   for(const [k,v] of Object.entries(p.colors||{}))if(!['__proto__','constructor','prototype'].includes(k)&&/^#[0-9a-f]{6}$/i.test(v))colors[k]=v;
   mealGap=Math.round(bounded(p.mealGap,30,600,60)/30)*30;mealMinimum=Math.round(bounded(p.mealMinimum,1,10,2));mealBin=bounded(p.mealBin,1,50,10);mealMax=bounded(p.mealMax,.1,100000,1000);circLightsOff=Math.round(bounded(p.circLightsOff,0,23,18));
-  pairMode=p.pairMode==='Select pairs'?'Select pairs':'Reference group';
+  pairMode=p.pairMode==='Select pairs'?'Select pairs':'Reference group';ref=typeof p.ref==='string'?p.ref:'';comparePairs=new Set(Array.isArray(p.comparePairs)?p.comparePairs.filter(x=>typeof x==='string'):[]);
  }catch(e){}
 }
 function resetPreferences(){
@@ -956,6 +955,56 @@ bind('groupByFolder',()=>applyQuickGroup(files.filter(f=>groupFolder(f)),groupFo
 bind('clearGroupSelection',()=>{quickGroupSelection.clear();quickGroupAnchor=null;quickGroupUI()});
 bind('loadLastDataset',loadLastDataset);bind('forgetLastDataset',forgetLastDataset);
 readDatasetState().then(state=>{datasetAvailable=!!state;if(state)datasetNotice(describeLastDataset(state));updateDatasetButtons()}).catch(()=>{datasetNotice('Local dataset storage unavailable.');updateDatasetButtons()});
+
+
+const VIZ_FORMAT='FEDViz-session',VIZ_SCHEMA=1;
+function sessionSnapshot(){
+ return {format:VIZ_FORMAT,schema:VIZ_SCHEMA,appVersion:'1.16.0',created:new Date().toISOString(),preferences:preferenceSnapshot(),theme:document.documentElement.dataset.theme,view,page,picked:[...picked],demoMode,logs:[...logs],uploadWarnings:[...uploadWarnings],state:metadataSnapshot(null),recordings:files.map(f=>({name:f.name,rows:f.rows,baseMeta:{...f.baseMeta},sessionType:f.sessionType,secondsOK:f.secondsOK,contentFingerprint:f.contentFingerprint}))};
+}
+function saveVizSession(){
+ if(!files.length)return;
+ try{
+  const blob=new Blob([JSON.stringify(sessionSnapshot())],{type:'application/json'}),url=URL.createObjectURL(blob),link=document.createElement('a');
+  link.href=url;link.download='FEDViz_'+new Date().toISOString().slice(0,10)+'.viz';link.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
+ }catch(e){alert('Could not save session: '+e.message)}
+}
+function decodeVizSession(d){
+ if(!d||d.format!==VIZ_FORMAT||d.schema!==VIZ_SCHEMA||!Array.isArray(d.recordings)||!d.recordings.length||!d.state||!Array.isArray(d.state.meta)||!d.preferences)throw Error('Not a supported FEDViz session file.');
+ const names=new Set(),meta=new Map(d.state.meta.map(m=>[m.name,m]));
+ const numericFields=['t','pr','pl','lc','rc','pc','bpc','rt','pt','mt'];
+ const restored=d.recordings.map(r=>{
+  if(!r||typeof r.name!=='string'||names.has(r.name)||!Array.isArray(r.rows)||!r.rows.length||!r.baseMeta||typeof r.baseMeta!=='object')throw Error('Invalid recording in session.');
+  names.add(r.name);
+  const m=meta.get(r.name),rows=r.rows.map(o=>{
+   if(!o||typeof o.e!=='string')throw Error('Invalid event row.');
+   const row={...o};for(const k of numericFields)row[k]=finite(o[k])?o[k]:NaN;return row;
+  });
+  const f={name:r.name,rows,baseMeta:{...r.baseMeta},meta:{...(m?.meta||r.baseMeta)},status:m?.status||'No key',sessionType:r.sessionType||'',secondsOK:r.secondsOK===true,contentFingerprint:r.contentFingerprint};calc(f);return f;
+ });
+ return restored;
+}
+async function loadVizSession(file){
+ if(!file||datasetBusy)return;
+ try{
+  const d=JSON.parse(await file.text()),restored=decodeVizSession(d);
+  if(files.length&&!confirm('Replace current recordings and settings with this saved session?'))return;
+  const state=d.state;
+  files=restored;key=Array.isArray(state.key)?state.key:[];keyMsg=typeof state.keyMsg==='string'?state.keyMsg:'';loadedSources=Array.isArray(state.sources)?state.sources.filter(x=>typeof x==='string'):[];logs=Array.isArray(d.logs)?d.logs.filter(x=>typeof x==='string'):[];uploadWarnings=Array.isArray(d.uploadWarnings)?d.uploadWarnings.filter(x=>typeof x==='string'):[];demoMode=d.demoMode===true;focusTask='';idx=0;currentDatasetId=null;
+  overrides.clear();for(const pair of Array.isArray(state.overrides)?state.overrides:[])if(Array.isArray(pair)&&typeof pair[0]==='string'&&typeof pair[1]==='boolean')overrides.set(pair[0],pair[1]);
+  duplicateReviewExclusions.clear();for(const name of Array.isArray(state.duplicateExclusions)?state.duplicateExclusions:[])if(typeof name==='string')duplicateReviewExclusions.add(name);
+  quickGroupSelection.clear();quickGroupAnchor=null;$('groupFilter').value='';$('groupName').value='';
+  metricPrefs={};for(const k of Object.keys(colors))delete colors[k];
+  restorePreferences(d.preferences);
+  selectedProtocol=typeof state.selectedProtocol==='string'?state.selectedProtocol:'';protocolSignature=[...protocolCounts().keys()].sort().join('|');applyProtocolPreferences();
+  if(Array.isArray(d.picked))picked=d.picked.filter(m=>typeof m==='string'&&allNames().includes(m));
+  view=['Data Slicer','Quality Control','Analysis','Circadian','Meal analysis','Correlational analyses'].includes(d.view)?d.view:'Data Slicer';page=d.page===1?1:0;
+  if(['light','dark'].includes(d.theme)&&document.documentElement.dataset.theme!==d.theme)$('themeToggle').click();
+  savePreferences();render();await rememberDataset();
+ }catch(e){alert('Could not load session: '+e.message)}
+}
+bind('saveSession',saveVizSession);
+bind('loadSession',()=>$('vizInput').click());
+$('vizInput').onchange=async e=>{const f=e.target.files[0];e.target.value='';await loadVizSession(f)};
 
 restorePreferences();
 bind('resetSettings',resetPreferences);
