@@ -77,12 +77,20 @@ function demo(){
   let rows=['DateTime,Event,Prob_left,Prob_right,High_prob_poke,Pellet_Count,Left_Poke_Count,Right_Poke_Count,Session_Type,Poke_Time,Retrieval_Time'],l=0,r=0,p=0,seed=135+s,qL=.5,qR=.5,alpha=s<4?.30+.025*s:.12+.015*(s-4),beta=5.5,lapse=.05;
   let rand=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296);
   const n=380+Math.floor(rand()*41),times=[];
-  // Mice are nocturnal: roughly 75% of trials in the dark phase, with clustered bouts.
-  for(let i=0;i<n;i++){
+  // Roughly half of trials occur in rapid bouts; remaining trials are dispersed.
+  // Both types of activity preferentially occur during the dark phase.
+  const burstTrials=Math.round(n/2);
+  function boutStart(length){
    const day=Math.floor(rand()*2),dark=rand()<.75;
-   const hour=day*24+(dark?0:12)+rand()*12;
-   times.push(Math.floor(hour*3600000/1000)*1000+1000);
+   return (day*24+(dark?0:12))*3600000+1000+Math.floor(rand()*(43200000-length-2000)/1000)*1000;
   }
+  for(let i=0;i<burstTrials;){
+   const count=Math.min(burstTrials-i,5+Math.floor(rand()*8)),offsets=[0];
+   for(let j=1;j<count;j++)offsets.push(offsets[j-1]+(5+Math.floor(rand()*16))*1000);
+   const t=boutStart(offsets[offsets.length-1]);
+   offsets.forEach(dt=>times.push(t+dt));i+=count;
+  }
+  for(let i=burstTrials;i<n;i++)times.push(boutStart(0));
   times.sort((a,b)=>a-b);
   // Keep event timestamps strictly increasing and within the 48-hour session.
   for(let i=1;i<times.length;i++)times[i]=Math.max(times[i],times[i-1]+5000);
