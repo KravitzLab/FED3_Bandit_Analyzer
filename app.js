@@ -336,7 +336,7 @@ function inspect(){
  const a=qcSlice(f).rows.filter(choice),x=a.map((_,k)=>k+1),y=[];let left=0;
  a.forEach((r,k)=>{left+=r.e==='Left';if(k>=10)left-=a[k-10].e==='Left';y.push(k>=9?left/10:null)});
  const traces=[{x,y:a.map(r=>finite(r.pl)?r.pl/100:null),mode:'lines',name:'Programmed P(left reward)',line:{color:'#8795a4',width:1.2}},{x,y,mode:'lines',name:'P(left choice), 10 trials',line:{color:color(group(f,gx)),width:1.6}}];
- Plotly.newPlot('trace'+i,traces,{height:132,margin:{t:4,l:30,r:8,b:30},showlegend:false,xaxis:{title:{text:'Trial',font:{size:10}},showgrid:false},yaxis:{range:[-.05,1.05],tickvals:[0,.5,1],showgrid:false},font:{size:10}},{responsive:true,displayModeBar:false});
+ Plotly.newPlot('trace'+i,traces,{height:98,margin:{t:3,l:25,r:5,b:23},showlegend:false,xaxis:{title:{text:'Trial',font:{size:9}},showgrid:false},yaxis:{range:[-.05,1.05],tickvals:[0,.5,1],showgrid:false},font:{size:9}},{responsive:true,displayModeBar:false});
  });update();
 }
 const modeTrials=()=>['Trials','Both'].includes(slice.mode),modeTime=()=>['Time','Both'].includes(slice.mode);
