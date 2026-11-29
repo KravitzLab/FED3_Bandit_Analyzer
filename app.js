@@ -127,19 +127,22 @@ function duplicateGroups(){
  }
  return [...byContent.values()].filter(group=>group.length>1);
 }
+let duplicateReviewCollapsed=false,duplicateReviewSignature="";
 function duplicateReview(){
  const panel=$('duplicateReview'),groups=duplicateGroups();
  panel.hidden=!groups.length;
- if(!groups.length){panel.innerHTML='';return}
+ if(!groups.length){panel.innerHTML='';duplicateReviewCollapsed=false;duplicateReviewSignature='';return}
+ const signature=JSON.stringify(groups.map(g=>g.map(f=>f.name)));if(signature!==duplicateReviewSignature){duplicateReviewCollapsed=false;duplicateReviewSignature=signature}
  const included=f=>!(overrides.get(f.name)??keyExcludes(f));
  const pending=groups.filter(group=>group.filter(included).length>1).length;
- panel.innerHTML='<h3 id="duplicateTitle">Possible duplicate recordings ('+groups.length+' '+(groups.length===1?'group':'groups')+')</h3>'
-  +'<p>These files have identical CSV content. Check the original exports or recording log. If they are copies of the same recording, exclude the extra copies below. Matching files are not excluded automatically.</p>'
-  +'<p role="status">'+(pending?pending+' '+(pending===1?'group still has':'groups still have')+' multiple copies included.':'No group has multiple copies included.')+'</p>'
+ panel.innerHTML='<div class="duplicate-heading"><h3 id="duplicateTitle">Possible duplicate recordings ('+groups.length+' '+(groups.length===1?'group':'groups')+')</h3><button type="button" id="toggleDuplicateReview" aria-controls="duplicateDetails" aria-expanded="'+(!duplicateReviewCollapsed)+'">'+(duplicateReviewCollapsed?'Expand':'Minimize')+'</button></div>'
+  +'<p role="status" class="duplicate-status">'+(pending?pending+' '+(pending===1?'group still has':'groups still have')+' multiple copies included.':'No group has multiple copies included.')+'</p>'
+  +'<div id="duplicateDetails" '+(duplicateReviewCollapsed?'hidden':'')+'><p>These files have identical CSV content. Check the original exports or recording log. If they are copies of the same recording, exclude the extra copies below. Matching files are not excluded automatically.</p>'
   +groups.map((group,i)=>'<fieldset><legend>Matching files '+(i+1)+'</legend>'+group.map(f=>{
     const id=files.indexOf(f);
     return '<label><input type="checkbox" data-duplicate-exclude="'+id+'" '+(included(f)?'':'checked')+'> Exclude this copy: <strong>'+esc(f.name)+'</strong></label>';
-   }).join('')+'</fieldset>').join('');
+   }).join('')+'</fieldset>').join('')+'</div>';
+ $('toggleDuplicateReview').onclick=()=>{duplicateReviewCollapsed=!duplicateReviewCollapsed;$('duplicateDetails').hidden=duplicateReviewCollapsed;$('toggleDuplicateReview').textContent=duplicateReviewCollapsed?'Expand':'Minimize';$('toggleDuplicateReview').setAttribute('aria-expanded',String(!duplicateReviewCollapsed))};
  panel.querySelectorAll('[data-duplicate-exclude]').forEach(el=>el.onchange=()=>{
    const id=+el.dataset.duplicateExclude,f=files[id];
    setExclude(f,el.checked,true);
@@ -960,7 +963,7 @@ readDatasetState().then(state=>{datasetAvailable=!!state;if(state)datasetNotice(
 
 const VIZ_FORMAT='FEDViz-session',VIZ_SCHEMA=1;
 function sessionSnapshot(){
- return {format:VIZ_FORMAT,schema:VIZ_SCHEMA,appVersion:'1.16.3',created:new Date().toISOString(),preferences:preferenceSnapshot(),theme:document.documentElement.dataset.theme,view,page,picked:[...picked],demoMode,logs:[...logs],uploadWarnings:[...uploadWarnings],state:metadataSnapshot(null),recordings:files.map(f=>({name:f.name,rows:f.rows,baseMeta:{...f.baseMeta},sessionType:f.sessionType,secondsOK:f.secondsOK,contentFingerprint:f.contentFingerprint}))};
+ return {format:VIZ_FORMAT,schema:VIZ_SCHEMA,appVersion:'1.16.4',created:new Date().toISOString(),preferences:preferenceSnapshot(),theme:document.documentElement.dataset.theme,view,page,picked:[...picked],demoMode,logs:[...logs],uploadWarnings:[...uploadWarnings],state:metadataSnapshot(null),recordings:files.map(f=>({name:f.name,rows:f.rows,baseMeta:{...f.baseMeta},sessionType:f.sessionType,secondsOK:f.secondsOK,contentFingerprint:f.contentFingerprint}))};
 }
 async function saveVizSession(){
  if(!files.length)return;
