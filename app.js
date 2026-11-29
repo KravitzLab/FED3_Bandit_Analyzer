@@ -70,7 +70,39 @@ let uploadWarnings=[];
 async function load(list){if(datasetBusy)return;if(demoMode){alert('Clear the synthetic sample before loading recordings.');return}let pending=[],sources=[];uploadWarnings=[];async function add(name,txt){try{if([...files,...pending].some(f=>f.name===name))throw Error('already loaded');let f=parse(name,txt);f.contentFingerprint=await recordingFingerprint(txt);if(files.some(other=>other.name===name))throw Error('already loaded');match(f);pending.push(f)}catch(e){logs.push(name+' · '+e.message);if(e.message!=='already loaded')uploadWarnings.push(name+' — '+e.message)}}for(let file of list){try{const before=pending.length;if(/\.zip$/i.test(file.name)){let z=await JSZip.loadAsync(file),csv=Object.values(z.files).filter(item=>!item.dir&&/\.csv$/i.test(item.name)&&!item.name.includes('__MACOSX'));if(!csv.length)throw Error('No CSV recordings found in ZIP');for(let item of csv)await add(item.name,await item.async('string'))}else if(/\.csv$/i.test(file.name))await add(file.name,await file.text());else throw Error('Unsupported recording file; choose a FED CSV or ZIP');if(pending.length>before)sources.push(file.webkitRelativePath||file.name)}catch(e){logs.push(file.name+' · '+e.message);uploadWarnings.push(file.name+' — '+e.message)}}files.push(...pending);loadedSources.push(...sources);render();if(pending.length)await rememberDataset()}
 const group=(f,col)=>col?col.split(' ⊕ ').map(c=>String(f.meta[c]||'Unassigned')).join(' | '):'All',palette=['#3975ae','#bf5956','#478d76','#8b6bab','#b78332','#587b85'],uniqueGroups=(fs,c)=>uniq(fs.map(f=>group(f,c))).sort((a,b)=>Number(/^(wt|ctrl|control)$/i.test(b))-Number(/^(wt|ctrl|control)$/i.test(a))||a.localeCompare(b)),section=(title,html)=>'<section><h2>'+esc(title)+'</h2>'+html+'</section>',btn=(label,id)=>'<button id="'+id+'">'+esc(label)+'</button>',plotDiv=id=>'<div class="plot" id="'+id+'"></div>',active=()=>selectedFiles().filter(f=>!excludedFile(f)),summary=f=>({filename:f.name,...f.meta,...f.m,...mealMetrics(f),Weight:num(f.meta.Weight5_Friday),...(f.rl||{}),...Object.fromEntries(metadataMetrics().map(k=>[k,metadataNumber(f.meta[k])]))});
 function plot(id,data,x,y,extra={}){if(!data.some(t=>(t.x||t.y||[]).length)){ $(id).innerHTML='<p>No eligible observations for this view.</p>';return}Plotly.newPlot(id,data,{height:370,margin:{l:75,r:30,t:25,b:85},font:{family:'Inter, Arial',color:'#21364c'},colorway:palette,legend:{orientation:'h',y:-.24},xaxis:{title:x,showline:true,showgrid:false,zeroline:false,automargin:true},yaxis:{title:y,showline:true,showgrid:false,zeroline:false,automargin:true},...extra},{responsive:true,displaylogo:false,toImageButtonOptions:{format:'png',scale:3,filename:'FED3_'+id},modeBarButtonsToAdd:[{name:'Download SVG',icon:Plotly.Icons.disk,click:gd=>Plotly.downloadImage(gd,{format:'svg',filename:'FED3_'+id})}]})}
-function demo(){if(files.length)return;demoMode=true;for(let s=0;s<8;s++){let rows=['DateTime,Event,Prob_left,Prob_right,High_prob_poke,Pellet_Count,Left_Poke_Count,Right_Poke_Count,Session_Type,Poke_Time,Retrieval_Time'],l=0,r=0,p=0,seed=135+s,qL=.5,qR=.5,alpha=s<4?.30+.025*s:.12+.015*(s-4),beta=5.5,lapse=.05;let rand=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296);for(let i=0;i<650;i++){let rich=Math.floor(p/20)%2?'Right':'Left',probL=lapse/2+(1-lapse)/(1+Math.exp(-beta*(qL-qR))),e=rand()<probL?'Left':'Right',ts=new Date(Date.UTC(2025,0,1,6)+i*100000).toISOString().slice(0,19);if(e==='Left')l++;else r++;let row=(ev,pt,rt)=>rows.push([ts,ev,rich==='Left'?80:20,rich==='Left'?20:80,rich,p,l,r,'Bandit80',pt,rt].join(','));row(e,(rand()+.02).toFixed(2),'');const reward=+(rand()<(e===rich?.8:.2));if(e==='Left')qL+=alpha*(reward-qL);else qR+=alpha*(reward-qR);if(reward){p++;row('Pellet','',(rand()*3).toFixed(2))}}let f=parse('Demo'+(s+1)+'_'+(s%2?'m':'f')+'_Demo_'+(s<4?'WT':'Het')+'_session.csv',rows.join('\n'));f.meta={id:'Demo'+(s+1),Group:s<4?'Ctrl':'OW',Mouse_ID:'Demo'+(s+1),Genotype:s<4?'Ctrl':'OW',Sex:s%2?'M':'F',Session_type:'Bandit'};f.baseMeta={...f.meta};files.push(f)}applyProtocolPreferences();render()}
+function demo(){
+ if(files.length)return;demoMode=true;
+ const start=Date.UTC(2025,0,1,18),duration=48*3600000;
+ for(let s=0;s<8;s++){
+  let rows=['DateTime,Event,Prob_left,Prob_right,High_prob_poke,Pellet_Count,Left_Poke_Count,Right_Poke_Count,Session_Type,Poke_Time,Retrieval_Time'],l=0,r=0,p=0,seed=135+s,qL=.5,qR=.5,alpha=s<4?.30+.025*s:.12+.015*(s-4),beta=5.5,lapse=.05;
+  let rand=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296);
+  const n=380+Math.floor(rand()*41),times=[];
+  // Mice are nocturnal: roughly 75% of trials in the dark phase, with clustered bouts.
+  for(let i=0;i<n;i++){
+   const day=Math.floor(rand()*2),dark=rand()<.75;
+   const hour=day*24+(dark?0:12)+rand()*12;
+   times.push(Math.floor(hour*3600000/1000)*1000+1000);
+  }
+  times.sort((a,b)=>a-b);
+  // Keep event timestamps strictly increasing and within the 48-hour session.
+  for(let i=1;i<times.length;i++)times[i]=Math.max(times[i],times[i-1]+5000);
+  const stamp=t=>new Date(start+t).toISOString().slice(0,19);
+  const row=(t,ev,rich,pt='',rt='')=>rows.push([stamp(t),ev,rich==='Left'?80:20,rich==='Left'?20:80,rich,p,l,r,'Bandit80',pt,rt].join(','));
+  row(0,'Startup','Left');
+  for(const t of times){
+   const rich=Math.floor(p/20)%2?'Right':'Left',probL=lapse/2+(1-lapse)/(1+Math.exp(-beta*(qL-qR))),e=rand()<probL?'Left':'Right';
+   if(e==='Left')l++;else r++;
+   row(t,e,rich,(.02+rand()*.55).toFixed(2));
+   const reward=+(rand()<(e===rich?.8:.2));
+   if(e==='Left')qL+=alpha*(reward-qL);else qR+=alpha*(reward-qR);
+   if(reward){p++;row(t+1000,'Pellet',rich,'',(.1+rand()*3).toFixed(2))}
+  }
+  row(duration,'Status',Math.floor(p/20)%2?'Right':'Left');
+  let f=parse('Demo'+(s+1)+'_'+(s%2?'m':'f')+'_Demo_'+(s<4?'WT':'Het')+'_session.csv',rows.join('\n'));
+  f.meta={id:'Demo'+(s+1),Group:s<4?'Ctrl':'OW',Mouse_ID:'Demo'+(s+1),Genotype:s<4?'Ctrl':'OW',Sex:s%2?'M':'F',Session_type:'Bandit'};f.baseMeta={...f.meta};files.push(f);
+ }
+ applyProtocolPreferences();render();
+}
 function modelStats(rows,names){rows=rows.filter(r=>finite(r.y));let levels=names.map((_,i)=>uniq(rows.map(r=>r.f[i])));let terms=[];for(let m=1;m<(1<<names.length);m++){let factors=names.map((_,i)=>i).filter(i=>m>>i&1);if(factors.some(i=>levels[i].length<2))continue;let cols=[rows.map(()=>1)];for(let i of factors)cols=cols.flatMap(v=>levels[i].slice(1).map(g=>v.map((a,j)=>a*+(rows[j].f[i]===g))));terms.push({m,cols,label:factors.map(i=>names[i]).join(' × ')})}
 function fit(ts){let Q=[],v=rows.map(r=>r.y);for(let col of [rows.map(()=>1),...ts.flatMap(t=>t.cols)]){let u=col.slice();for(let q of Q){let proj=numeric.dot(q,u);u=u.map((a,i)=>a-proj*q[i])}let len=numeric.norm2(u);if(len<1e-8)continue;u=u.map(a=>a/len);Q.push(u);let proj=numeric.dot(v,u);v=v.map((a,i)=>a-proj*u[i])}return {s:numeric.dot(v,v),rank:Q.length}}
 if(rows.length<3||!terms.length)return [];let full=fit(terms),df=rows.length-full.rank;if(df<=0||1+terms.reduce((n,t)=>n+t.cols.length,0)!==full.rank)return [];return terms.map(t=>{let sub=terms.filter(a=>(a.m&t.m)!==t.m),lo=fit(sub),hi=fit([...sub,t]),ss=Math.max(0,lo.s-hi.s),d=hi.rank-lo.rank,F=ss/d/(full.s/df);return {Effect:t.label,df:d,df_error:df,F,p:finite(F)?1-jStat.centralF.cdf(F,d,df):F===Infinity?0:NaN,partial_eta2:ss/(ss+full.s)}})}
