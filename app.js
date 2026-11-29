@@ -710,11 +710,12 @@ function prDemandChart(fs){
    const yAlpha=mean(fits.map(m=>100/(1+(alpha/m.Demand_alpha_FR)**m.Demand_beta_FR)));
    shapes.push({type:'line',xref:'x',yref:'y',x0:alpha,x1:alpha,y0:0,y1:yAlpha,line:{color:c,width:1.5,dash:'dash'}});
    data.push({x:[alpha],y:[yAlpha],mode:'markers',showlegend:false,legendgroup:g,marker:{color:c,size:7},hovertemplate:esc(g)+'<br>Mean α_FR = '+alpha.toFixed(2)+'<br>Mean β_FR = '+beta.toFixed(2)+'<extra></extra>'});
-   annotations.push({xref:'x',yref:'y',x:Math.log10(alpha),y:yAlpha,text:'α<sub>FR</sub> = '+alpha.toFixed(2),showarrow:false,xanchor:alpha>50?'right':'left',xshift:alpha>50?-8:8,yshift:10+(annotations.length%3)*15,font:{size:11,color:c}});
   }
+  annotations.push({xref:'paper',yref:'paper',x:0.025,y:0.035,text:esc(g)+': α<sub>FR</sub> = '+alpha.toFixed(2),showarrow:false,xanchor:'left',yanchor:'bottom',align:'left',font:{size:11,color:c}});
   data.push({x,y:stats.map(v=>finite(v.sem)?v.m-v.sem:null),mode:'lines',line:{width:0},showlegend:false,hoverinfo:'skip',legendgroup:g},{x,y:stats.map(v=>finite(v.sem)?v.m+v.sem:null),mode:'lines',line:{width:0},fill:'tonexty',fillcolor:rgba,showlegend:false,hoverinfo:'skip',legendgroup:g},{x,y:stats.map(v=>v.m),mode:'lines',name:g+' (n='+fits.length+')',legendgroup:g,line:{color:c,width:2.8},hovertemplate:'FR %{x:.2f}<br>Consumption %{y:.2f}%<br>Mean alpha '+alpha.toFixed(2)+'; beta '+beta.toFixed(3)+'<extra>%{fullData.name}</extra>'});
  }
- plot('prDemand',data,'Food Price (FR)','Normalized consumption (%)',{legend:{orientation:'h',y:1.1},margin:{l:75,r:30,t:45,b:65},xaxis:{title:'Food Price (FR)',type:'log',range:[0,2],tickvals:[1,2,3,5,10,15,20,30,40,50,75,100],showgrid:true,gridcolor:'#e4edf4',gridwidth:1},shapes,annotations,yaxis:{title:'Normalized consumption (%)',range:[0,105],showgrid:false}});
+ annotations.forEach((a,i)=>a.yshift=(annotations.length-1-i)*15);
+ plot('prDemand',data,'Food Price (FR)','Normalized consumption (%)',{legend:{orientation:'h',y:1.1},margin:{l:75,r:30,t:45,b:65},xaxis:{title:'Food Price (FR)',type:'log',range:[0,2],tickvals:[1,2,3,5,10,15,20,30,40,50,75,100],showgrid:true,gridcolor:'rgba(128,128,128,0.13)',gridwidth:1},shapes,annotations,yaxis:{title:'Normalized consumption (%)',range:[0,105],showgrid:false}});
 }
 function dashboard(){
  const analysis=view==='Analysis'||view==='Correlational analyses'||view==='Circadian'||view==='Meal analysis';if(analysis)$('summary').textContent='';else updateSummary();
