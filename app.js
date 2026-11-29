@@ -62,7 +62,7 @@ async function recordingFingerprint(raw){
 }
 let loadedSources=[];
 let uploadWarnings=[];
-async function load(list){let pending=[],sources=[];uploadWarnings=[];async function add(name,txt){try{if([...files,...pending].some(f=>f.name===name))throw Error('already loaded');let f=parse(name,txt);f.contentFingerprint=await recordingFingerprint(txt);if(files.some(other=>other.name===name))throw Error('already loaded');match(f);pending.push(f)}catch(e){logs.push(name+' · '+e.message);if(e.message!=='already loaded')uploadWarnings.push(name+' — '+e.message)}}for(let file of list){try{const before=pending.length;if(/\.zip$/i.test(file.name)){let z=await JSZip.loadAsync(file),csv=Object.values(z.files).filter(item=>!item.dir&&/\.csv$/i.test(item.name)&&!item.name.includes('__MACOSX'));if(!csv.length)throw Error('No CSV recordings found in ZIP');for(let item of csv)await add(item.name,await item.async('string'))}else if(/\.csv$/i.test(file.name))await add(file.name,await file.text());else throw Error('Unsupported recording file; choose a FED CSV or ZIP');if(pending.length>before)sources.push(file.webkitRelativePath||file.name)}catch(e){logs.push(file.name+' · '+e.message);uploadWarnings.push(file.name+' — '+e.message)}}const previous=files.length?protocolMode():null;files.push(...pending);loadedSources.push(...sources);if(pending.length&&previous!==protocolMode())applyProtocolPreferences();render()}
+async function load(list){if(datasetBusy)return;if(demoMode){alert('Clear the synthetic sample before loading recordings.');return}let pending=[],sources=[];uploadWarnings=[];async function add(name,txt){try{if([...files,...pending].some(f=>f.name===name))throw Error('already loaded');let f=parse(name,txt);f.contentFingerprint=await recordingFingerprint(txt);if(files.some(other=>other.name===name))throw Error('already loaded');match(f);pending.push(f)}catch(e){logs.push(name+' · '+e.message);if(e.message!=='already loaded')uploadWarnings.push(name+' — '+e.message)}}for(let file of list){try{const before=pending.length;if(/\.zip$/i.test(file.name)){let z=await JSZip.loadAsync(file),csv=Object.values(z.files).filter(item=>!item.dir&&/\.csv$/i.test(item.name)&&!item.name.includes('__MACOSX'));if(!csv.length)throw Error('No CSV recordings found in ZIP');for(let item of csv)await add(item.name,await item.async('string'))}else if(/\.csv$/i.test(file.name))await add(file.name,await file.text());else throw Error('Unsupported recording file; choose a FED CSV or ZIP');if(pending.length>before)sources.push(file.webkitRelativePath||file.name)}catch(e){logs.push(file.name+' · '+e.message);uploadWarnings.push(file.name+' — '+e.message)}}const previous=files.length?protocolMode():null;files.push(...pending);loadedSources.push(...sources);if(pending.length&&previous!==protocolMode())applyProtocolPreferences();render();if(pending.length)await rememberDataset()}
 const group=(f,col)=>col?col.split(' ⊕ ').map(c=>String(f.meta[c]||'Unassigned')).join(' | '):'All',palette=['#3975ae','#bf5956','#478d76','#8b6bab','#b78332','#587b85'],uniqueGroups=(fs,c)=>uniq(fs.map(f=>group(f,c))).sort((a,b)=>Number(/^(wt|ctrl|control)$/i.test(b))-Number(/^(wt|ctrl|control)$/i.test(a))||a.localeCompare(b)),section=(title,html)=>'<section><h2>'+esc(title)+'</h2>'+html+'</section>',btn=(label,id)=>'<button id="'+id+'">'+esc(label)+'</button>',plotDiv=id=>'<div class="plot" id="'+id+'"></div>',active=()=>files.filter(f=>!excludedFile(f)),summary=f=>({filename:f.name,...f.meta,...f.m,...mealMetrics(f),Weight:num(f.meta.Weight5_Friday),...(f.rl||{}),...Object.fromEntries(metadataMetrics().map(k=>[k,metadataNumber(f.meta[k])]))});
 function plot(id,data,x,y,extra={}){if(!data.some(t=>(t.x||t.y||[]).length)){ $(id).innerHTML='<p>No eligible observations for this view.</p>';return}Plotly.newPlot(id,data,{height:370,margin:{l:75,r:30,t:25,b:85},font:{family:'Inter, Arial',color:'#21364c'},colorway:palette,legend:{orientation:'h',y:-.24},xaxis:{title:x,showline:true,showgrid:false,zeroline:false,automargin:true},yaxis:{title:y,showline:true,showgrid:false,zeroline:false,automargin:true},...extra},{responsive:true,displaylogo:false,toImageButtonOptions:{format:'png',scale:3,filename:'FED3_'+id},modeBarButtonsToAdd:[{name:'Download SVG',icon:Plotly.Icons.disk,click:gd=>Plotly.downloadImage(gd,{format:'svg',filename:'FED3_'+id})}]})}
 function demo(){if(files.length)return;demoMode=true;for(let s=0;s<8;s++){let rows=['DateTime,Event,Prob_left,Prob_right,High_prob_poke,Pellet_Count,Left_Poke_Count,Right_Poke_Count,Session_Type,Poke_Time,Retrieval_Time'],l=0,r=0,p=0,seed=135+s,qL=.5,qR=.5,alpha=s<4?.30+.025*s:.12+.015*(s-4),beta=5.5,lapse=.05;let rand=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296);for(let i=0;i<650;i++){let rich=Math.floor(p/20)%2?'Right':'Left',probL=lapse/2+(1-lapse)/(1+Math.exp(-beta*(qL-qR))),e=rand()<probL?'Left':'Right',ts=new Date(Date.UTC(2025,0,1,6)+i*100000).toISOString().slice(0,19);if(e==='Left')l++;else r++;let row=(ev,pt,rt)=>rows.push([ts,ev,rich==='Left'?80:20,rich==='Left'?20:80,rich,p,l,r,'Bandit80',pt,rt].join(','));row(e,(rand()+.02).toFixed(2),'');const reward=+(rand()<(e===rich?.8:.2));if(e==='Left')qL+=alpha*(reward-qL);else qR+=alpha*(reward-qR);if(reward){p++;row('Pellet','',(rand()*3).toFixed(2))}}let f=parse('Demo'+(s+1)+'_'+(s%2?'m':'f')+'_Demo_'+(s<4?'WT':'Het')+'_session.csv',rows.join('\n'));f.meta={id:'Demo'+(s+1),Group:s<4?'Ctrl':'OW',Mouse_ID:'Demo'+(s+1),Genotype:s<4?'Ctrl':'OW',Sex:s%2?'M':'F',Session_type:'Bandit'};f.baseMeta={...f.meta};files.push(f)}applyProtocolPreferences();render()}
@@ -99,12 +99,12 @@ function duplicateReview(){
    const id=+el.dataset.duplicateExclude,f=files[id];
    setExclude(f,el.checked,true);
    if(el.checked)duplicateReviewExclusions.add(f.name);
-   keyView();
+   rememberMetadata();keyView();
    panel.querySelector('[data-duplicate-exclude="'+id+'"]')?.focus();
  });
 }
-function keyView(){const warning=$('uploadWarning');warning.hidden=!uploadWarnings.length;warning.textContent=uploadWarnings.length?(uploadWarnings.length===1?'Not a FED recording: ':'Invalid FED files: ')+uploadWarnings.slice(0,3).map(w=>w.split(' — ')[0]).join(', ')+(uploadWarnings.length>3?' + '+(uploadWarnings.length-3)+' more':''):'';warning.title=uploadWarnings.join('\n');duplicateReview();$('clearBtn').disabled=!files.length;let c=cols();$('keyTable').innerHTML=files.length?'<table><thead><tr><th>Filename</th><th>Key match</th>'+c.map(k=>'<th>'+esc(k)+'</th>').join('')+'</tr></thead><tbody>'+files.map((f,i)=>'<tr><td>'+esc(f.name)+'</td><td>'+esc(f.status)+'</td>'+c.map((k,j)=>'<td><div class="key-fit"><span aria-hidden="true">'+esc(f.meta[k])+'</span><input type="text" data-field="'+esc(k)+'" aria-label="'+esc(k+' '+f.name)+'" data-i="'+i+'" data-j="'+j+'" value="'+esc(f.meta[k])+'"></div></td>').join('')+'</tr>').join('')+'</tbody></table>':'<p style="padding:15px">Choose FED3 recordings or load the synthetic sample to build your metadata key.</p>';$('keyTable').querySelectorAll('tbody tr').forEach((row,i)=>keyRowShade(files[i],row));$('keyQCReport').innerHTML=qcReport();$('keyTable').oninput=e=>{if(e.target.matches('.key-fit input'))e.target.previousElementSibling.textContent=e.target.value};$('keyTable').querySelectorAll('input').forEach(el=>el.onchange=()=>{files[el.dataset.i].meta[c[el.dataset.j]]=el.value.trim();if(c[el.dataset.j]==='Exclude'){overrides.delete(files[el.dataset.i].name);duplicateReviewExclusions.delete(files[el.dataset.i].name);duplicateReview();keyRowShade(files[el.dataset.i],el.closest('tr'));$('keyQCReport').innerHTML=qcReport()}focusTask=''});$('keyUploadStatus').hidden=!keyMsg;$('keyUploadStatus').textContent=keyMsg;$('message').textContent=files.length?(demoMode?'Synthetic sample · ':'')+files.length+' recordings loaded':'';$('message').className='upload-success';$('keyMessage').hidden=!logs.length;$('keyMessage').textContent=logs.join(' • ');$('loadSampleData').disabled=!!files.length}
-async function readKey(file){try{let rows;if(/\.csv$/i.test(file.name))rows=Papa.parse(await file.text(),{header:true,skipEmptyLines:'greedy'}).data;else{let w=XLSX.read(await file.arrayBuffer());rows=w.SheetNames.flatMap(n=>XLSX.utils.sheet_to_json(w.Sheets[n],{raw:false}))}let next=rows.map(keyRow).map(({match_status,...r})=>r).filter(k=>k.filename||k.id||k.Mouse_ID);if(!next.length)throw Error('A filename, File, id or Mouse_ID column is required.');key=next;overrides.clear();for(const name of duplicateReviewExclusions)overrides.set(name,true);files.forEach(f=>{f.meta={...f.baseMeta};match(f)});focusTask='';keyMsg=file.name;render()}catch(e){keyMsg=e.message;render()}}
+function keyView(){const warning=$('uploadWarning');warning.hidden=!uploadWarnings.length;warning.textContent=uploadWarnings.length?(uploadWarnings.length===1?'Not a FED recording: ':'Invalid FED files: ')+uploadWarnings.slice(0,3).map(w=>w.split(' — ')[0]).join(', ')+(uploadWarnings.length>3?' + '+(uploadWarnings.length-3)+' more':''):'';warning.title=uploadWarnings.join('\n');duplicateReview();$('clearBtn').disabled=!files.length;let c=cols();$('keyTable').innerHTML=files.length?'<table><thead><tr><th>Filename</th><th>Key match</th>'+c.map(k=>'<th>'+esc(k)+'</th>').join('')+'</tr></thead><tbody>'+files.map((f,i)=>'<tr><td>'+esc(f.name)+'</td><td>'+esc(f.status)+'</td>'+c.map((k,j)=>'<td><div class="key-fit"><span aria-hidden="true">'+esc(f.meta[k])+'</span><input type="text" data-field="'+esc(k)+'" aria-label="'+esc(k+' '+f.name)+'" data-i="'+i+'" data-j="'+j+'" value="'+esc(f.meta[k])+'"></div></td>').join('')+'</tr>').join('')+'</tbody></table>':'<p style="padding:15px">Choose FED3 recordings or load the synthetic sample to build your metadata key.</p>';$('keyTable').querySelectorAll('tbody tr').forEach((row,i)=>keyRowShade(files[i],row));$('keyQCReport').innerHTML=qcReport();$('keyTable').oninput=e=>{if(e.target.matches('.key-fit input'))e.target.previousElementSibling.textContent=e.target.value};$('keyTable').querySelectorAll('input').forEach(el=>el.onchange=()=>{files[el.dataset.i].meta[c[el.dataset.j]]=el.value.trim();if(c[el.dataset.j]==='Exclude'){overrides.delete(files[el.dataset.i].name);duplicateReviewExclusions.delete(files[el.dataset.i].name);duplicateReview();keyRowShade(files[el.dataset.i],el.closest('tr'));$('keyQCReport').innerHTML=qcReport()}focusTask='';rememberMetadata()});$('keyUploadStatus').hidden=!keyMsg;$('keyUploadStatus').textContent=keyMsg;$('message').textContent=files.length?(demoMode?'Synthetic sample · ':'')+files.length+' recordings loaded':'';$('message').className='upload-success';$('keyMessage').hidden=!logs.length;$('keyMessage').textContent=logs.join(' • ');$('loadSampleData').disabled=!!files.length;updateDatasetButtons()}
+async function readKey(file){try{let rows;if(/\.csv$/i.test(file.name))rows=Papa.parse(await file.text(),{header:true,skipEmptyLines:'greedy'}).data;else{let w=XLSX.read(await file.arrayBuffer());rows=w.SheetNames.flatMap(n=>XLSX.utils.sheet_to_json(w.Sheets[n],{raw:false}))}let next=rows.map(keyRow).map(({match_status,...r})=>r).filter(k=>k.filename||k.id||k.Mouse_ID);if(!next.length)throw Error('A filename, File, id or Mouse_ID column is required.');key=next;overrides.clear();for(const name of duplicateReviewExclusions)overrides.set(name,true);files.forEach(f=>{f.meta={...f.baseMeta};match(f)});focusTask='';keyMsg=file.name;render();rememberMetadata()}catch(e){keyMsg=e.message;render()}}
 function switchTab(n){page=n;render()}
 function defaultGroup(fs){const levels=k=>new Set(fs.map(f=>String(f.meta[k]??'').trim()).filter(Boolean));return levels('Group').size<=1&&levels('Genotype').size===2?'Genotype':'Group'}
 function render(){const label=$('analyzingSource'),names=loadedSources.length?loadedSources:files.map(f=>f.name);label.textContent=files.length?'Analyzing '+(demoMode?'synthetic sample':names.length===1?names[0]:names[0]+' + '+(names.length-1)+' more'):'';label.title=files.length&&!demoMode?names.join('\n'):'';label.hidden=!files.length;if(autoGroup&&files.length)gx=defaultGroup(files);document.querySelector('.layout').classList.toggle('slicer-layout',!!page&&view==='Data Slicer');document.querySelectorAll('.top-nav button').forEach(el=>{let selected=el.dataset.tab===(page?view:'Upload');el.classList.toggle('active',selected);if(selected)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current')});$('upload').classList.toggle('active',page===0);$('plots').classList.toggle('active',page===1);$('uploadSidebarOptions').style.display=page?'none':'flex';$('plotSidebarOptions').style.display=page?'block':'none';if(!page){keyView();if(key.length&&files.length)$('keyUploadStatus').textContent=keyMsg+' · '+files.filter(f=>f.status==='Matched').length+'/'+files.length+' matched';return}sidebar();dashboard()}
@@ -221,7 +221,7 @@ function failures(f){const p=profile(qcSlice(f)),r=[];if(p.trials<qc.trials)r.pu
 function keyExcludes(f){return /^(1(?:\.0+)?|true|yes|y|x|exclude[d]?)$/i.test(String(f.meta.Exclude??'').trim())}
 function excludedFile(f){return failures(f).length>0||(overrides.get(f.name)??keyExcludes(f))}
 function reasons(f){let r=failures(f);if(keyExcludes(f)&&overrides.get(f.name)!==false)r.unshift('Key');if(overrides.get(f.name)===true)r.push('Manually excluded');return r}
-function setExclude(f,value,fromDuplicateReview=false){if(!fromDuplicateReview&&failures(f).length)return;duplicateReviewExclusions.delete(f.name);const auto=keyExcludes(f);if(value===auto)overrides.delete(f.name);else overrides.set(f.name,value)}
+function setExclude(f,value,fromDuplicateReview=false){if(!fromDuplicateReview&&failures(f).length)return;duplicateReviewExclusions.delete(f.name);const auto=keyExcludes(f);if(value===auto)overrides.delete(f.name);else overrides.set(f.name,value);rememberMetadata()}
 function exclusionPanel(){
  return '<details open id="excludePanel"><summary id="excludeLink"></summary><div class="compact-excludes">'+files.map((f,i)=>'<label title="'+esc(f.name)+'"><input type="checkbox" data-review="'+i+'"> '+esc(subject(f))+'</label>').join('')+'</div></details>';
 }
@@ -651,7 +651,7 @@ function dashboard(){
  picked.forEach((m,i)=>plotMetric('m'+i,m,fs));statistics(fs);
 }
 async function exportPlots(format,singleReversal=false){let plots=singleReversal?[$('reversal')]:[...$('body').querySelectorAll('.js-plotly-plot')];if(!plots.length)return;busy=true;let status=$('summary'),old=status.textContent;try{if(singleReversal&&format!=='pdf'){await Plotly.downloadImage(plots[0],{format,filename:'FED3_Reversal_Histogram',width:900,height:480,scale:format==='png'?2:1});return}let zip=singleReversal?null:new JSZip(),doc=null;for(let [i,p] of plots.entries()){status.textContent='Exporting plot '+(i+1)+' of '+plots.length;let svg=format!=='png',url=await Plotly.toImage(p,{format:svg?'svg':'png',width:900,height:480,scale:svg?1:2}),blob=await (await fetch(url)).blob(),name=(p.id.startsWith('corr_')?p.id.split('_').slice(1).map(k=>axisLabel(picked.filter(m=>allNames().includes(m))[+k])).join(' vs '):p.id==='mealIPI'?'Interpellet Interval Histogram':p.id==='mealWithin'?'Pellets Within Meals':p.id==='mealOutside'?'Pellets Outside Meals':p.id==='circPokesPhase'?'Day Night Pokes':p.id==='circPelletsPhase'?'Day Night Pellets':p.id==='circPokes'?'Circadian Pokes':p.id==='circPellets'?'Circadian Pellets':p.id==='prDemand'?'PR1 Demand Curve':p.id==='fr1Pellets'?'FR1 Pellets Over Time':p.id==='reversal'?'Reversal Histogram':picked[+p.id.slice(1)]).replace(/[^\w -]/g,'_');if(format==='pdf'){doc=new jspdf.jsPDF({orientation:'landscape',unit:'pt',format:[900,480]});let el=new DOMParser().parseFromString(await blob.text(),'image/svg+xml').documentElement;await doc.svg(el,{x:0,y:20,width:900,height:450});doc.setFontSize(13);doc.text(name,16,16);if(!singleReversal)zip.file(name+'.pdf',doc.output('arraybuffer'))}else zip.file(name+'.'+format,await blob.arrayBuffer())}if(singleReversal&&doc)doc.save('FED3_Reversal_Histogram.pdf');else{let a=document.createElement('a');a.href=URL.createObjectURL(await zip.generateAsync({type:'blob'}));a.download='FEDViz_'+format+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}status.textContent=old}catch(e){status.textContent='Export failed: '+e.message}finally{busy=false}}
-document.querySelectorAll('.top-nav button').forEach(b=>b.onclick=()=>{if(b.dataset.tab==='Upload')switchTab(0);else{view=b.dataset.tab;switchTab(1)}});$('fileInput').onchange=async e=>{let list=[...e.target.files];e.target.value='';await load(list)};$('keyInput').onchange=async e=>{let f=e.target.files[0];e.target.value='';if(f)await readKey(f)};bind('loadSampleData',demo);bind('clearBtn',()=>{if(!files.length||!confirm('Clear all loaded recordings, key edits and exclusions?'))return;files=[];loadedSources=[];key=[];logs=[];uploadWarnings=[];overrides.clear();duplicateReviewExclusions.clear();demoMode=false;keyMsg='';focusTask='';idx=0;render()});bind('exportKey',()=>save('FEDViz_key',files.map(exportKeyRow)));bind('addColumn',()=>{let k=$('newColumn').value.trim();if(!k||!files.length||cols().includes(k)||['filename','match_status','__proto__','constructor'].includes(k))return;files.forEach(f=>f.meta[k]='');$('newColumn').value='';render()});bind('resetKey',()=>{if(!files.length||!confirm('Reset metadata edits and remove the imported key?'))return;key=[];keyMsg='';overrides.clear();duplicateReviewExclusions.clear();files.forEach(f=>{f.meta={...f.baseMeta};f.status='No key'});focusTask='';render()});$('uploadSidebarOptions').ondragover=e=>e.preventDefault();$('uploadSidebarOptions').ondrop=e=>{e.preventDefault();load([...e.dataTransfer.files])};bind('metricsCSV',()=>save('FEDViz_metrics',analyzed().filter(f=>view!=='Meal analysis'||secondsOK(f)).map(f=>({...summary(f),Meal_gap_s:secondsOK(f)?mealGap:'',Meal_minimum_pellets:secondsOK(f)?mealMinimum:'',Slice_mode:slice.mode,Synchronization_mode:slice.syncMode,Circadian_sync:syncActive(),Circadian_start_time:syncActive()?clockLabel(slice.syncMinute):'',Synchronization_date:slice.syncMode==='DateTime'?dateLabel(slice.syncDay):'',Aligned_start:finite(f.alignedStart)?new Date(f.alignedStart).toISOString().slice(0,19):'',Require_full_window:slice.requireFull&&slice.mode!=='All data',Trial_edge:modeTrials()?slice.trialEdge:'',Trial_limit:modeTrials()?(slice.trialN??'All'):'',Time_edge:modeTime()?slice.timeEdge:'',Hours_limit:modeTime()?(slice.timeN??'All'):''}))));for(let [id,f] of [['pngZip','png'],['pdf','pdf']])bind(id,()=>{if(!busy)exportPlots(f)});
+document.querySelectorAll('.top-nav button').forEach(b=>b.onclick=()=>{if(b.dataset.tab==='Upload')switchTab(0);else{view=b.dataset.tab;switchTab(1)}});$('fileInput').onchange=async e=>{let list=[...e.target.files];e.target.value='';await load(list)};$('keyInput').onchange=async e=>{let f=e.target.files[0];e.target.value='';if(f)await readKey(f)};bind('loadSampleData',demo);bind('clearBtn',()=>{if(!files.length||!confirm('Clear loaded recordings? The last dataset remains saved locally.'))return;currentDatasetId=null;files=[];loadedSources=[];key=[];logs=[];uploadWarnings=[];overrides.clear();duplicateReviewExclusions.clear();demoMode=false;keyMsg='';focusTask='';idx=0;render()});bind('exportKey',()=>save('FEDViz_key',files.map(exportKeyRow)));bind('addColumn',()=>{let k=$('newColumn').value.trim();if(!k||!files.length||cols().includes(k)||['filename','match_status','__proto__','constructor'].includes(k))return;files.forEach(f=>f.meta[k]='');$('newColumn').value='';render();rememberMetadata()});bind('resetKey',()=>{if(!files.length||!confirm('Reset metadata edits and remove the imported key?'))return;key=[];keyMsg='';overrides.clear();duplicateReviewExclusions.clear();files.forEach(f=>{f.meta={...f.baseMeta};f.status='No key'});focusTask='';render();rememberMetadata()});$('uploadSidebarOptions').ondragover=e=>e.preventDefault();$('uploadSidebarOptions').ondrop=e=>{e.preventDefault();load([...e.dataTransfer.files])};bind('metricsCSV',()=>save('FEDViz_metrics',analyzed().filter(f=>view!=='Meal analysis'||secondsOK(f)).map(f=>({...summary(f),Meal_gap_s:secondsOK(f)?mealGap:'',Meal_minimum_pellets:secondsOK(f)?mealMinimum:'',Slice_mode:slice.mode,Synchronization_mode:slice.syncMode,Circadian_sync:syncActive(),Circadian_start_time:syncActive()?clockLabel(slice.syncMinute):'',Synchronization_date:slice.syncMode==='DateTime'?dateLabel(slice.syncDay):'',Aligned_start:finite(f.alignedStart)?new Date(f.alignedStart).toISOString().slice(0,19):'',Require_full_window:slice.requireFull&&slice.mode!=='All data',Trial_edge:modeTrials()?slice.trialEdge:'',Trial_limit:modeTrials()?(slice.trialN??'All'):'',Time_edge:modeTime()?slice.timeEdge:'',Hours_limit:modeTime()?(slice.timeN??'All'):''}))));for(let [id,f] of [['pngZip','png'],['pdf','pdf']])bind(id,()=>{if(!busy)exportPlots(f)});
 
 const PREF_KEY='fedviz-settings-v1';
 function protocolMode(){return pr1Only()?'PR1':fr1Only()?'FR1':'Bandit'}
@@ -686,9 +686,93 @@ function resetPreferences(){
  if(document.documentElement.dataset.theme==='light')$('themeToggle').click();
  render();
 }
+
+const DATASET_DB='fedviz-last-dataset-v1';
+let currentDatasetId=null,datasetAvailable=false,datasetBusy=false,datasetQueue=Promise.resolve(),datasetDB=null;
+function openDatasetDB(){
+ if(!datasetDB)datasetDB=new Promise((resolve,reject)=>{
+  if(!window.indexedDB){reject(Error('Browser storage unavailable'));return}
+  const req=indexedDB.open(DATASET_DB,1);
+  req.onupgradeneeded=()=>{req.result.createObjectStore('cache')};
+  req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('Browser storage blocked'));
+ }).catch(e=>{datasetDB=null;throw e});
+ return datasetDB;
+}
+async function datasetTransaction(mode,action){
+ const db=await openDatasetDB();
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction('cache',mode),store=tx.objectStore('cache');let result;
+  tx.oncomplete=()=>resolve(result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('Storage transaction cancelled'));
+  try{action(store,v=>{result=v})}catch(e){try{tx.abort()}catch{}reject(e)}
+ });
+}
+function readDatasetState(){return datasetTransaction('readonly',(store,done)=>{const r=store.get('state');r.onsuccess=()=>done(r.result)})}
+function updateDatasetButtons(){
+ const load=$('loadLastDataset'),forget=$('forgetLastDataset');
+ if(!load||!forget)return;
+ load.disabled=datasetBusy||!!files.length||!datasetAvailable;
+ forget.hidden=!datasetAvailable;forget.disabled=datasetBusy;
+}
+function datasetNotice(message){$('datasetCacheStatus').textContent=message}
+function metadataSnapshot(id){
+ return {id,key:key.map(k=>({...k})),keyMsg,meta:files.map(f=>({name:f.name,meta:{...f.meta},status:f.status})),overrides:[...overrides],duplicateExclusions:[...duplicateReviewExclusions],sources:[...loadedSources],count:files.length};
+}
+function enqueueDataset(action){
+ const run=datasetQueue.then(action);datasetQueue=run.catch(()=>{});return run;
+}
+async function rememberDataset(){
+ if(!files.length||demoMode)return;
+ const id=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+ const recordings=files.map(f=>({name:f.name,rows:f.rows,baseMeta:{...f.baseMeta},sessionType:f.sessionType,secondsOK:f.secondsOK,contentFingerprint:f.contentFingerprint}));
+ currentDatasetId=id;
+ const state=metadataSnapshot(id);
+ try{
+  await enqueueDataset(()=>datasetTransaction('readwrite',store=>{store.put({id,recordings},'recordings');store.put(state,'state')}));
+  datasetAvailable=true;datasetNotice('Last dataset saved on this browser.');
+ }catch(e){if(currentDatasetId===id)currentDatasetId=null;datasetNotice('Could not save dataset locally (storage unavailable or full).');try{datasetAvailable=!!(await readDatasetState())}catch{}}
+ updateDatasetButtons();
+}
+function rememberMetadata(){
+ if(!currentDatasetId||!files.length||demoMode)return;
+ const state=metadataSnapshot(currentDatasetId);
+ enqueueDataset(()=>datasetTransaction('readwrite',store=>{const r=store.get('state');r.onsuccess=()=>{if(r.result?.id===state.id)store.put(state,'state')}})).catch(()=>datasetNotice('Could not save updated metadata locally.'));
+}
+async function loadLastDataset(){
+ if(files.length||datasetBusy||!datasetAvailable)return;
+ datasetBusy=true;updateDatasetButtons();$('fileInput').disabled=true;$('keyInput').disabled=true;$('loadSampleData').disabled=true;datasetNotice('Loading saved dataset…');
+ try{
+  await datasetQueue;
+  const saved=await datasetTransaction('readonly',(store,done)=>{
+   const a=store.get('recordings'),b=store.get('state');let n=0;
+   const finish=()=>{if(++n===2)done({data:a.result,state:b.result})};a.onsuccess=finish;b.onsuccess=finish;
+  });
+  const {data,state}=saved||{};
+  if(!data||!state||data.id!==state.id||!Array.isArray(data.recordings)||!data.recordings.length)throw Error('No saved dataset');
+  const byName=new Map(state.meta.map(m=>[m.name,m]));
+  const restored=data.recordings.map(r=>{
+   const m=byName.get(r.name);
+   const f={...r,meta:{...(m?.meta||r.baseMeta)},status:m?.status||'No key'};calc(f);return f;
+  });
+  files=restored;key=state.key||[];keyMsg=state.keyMsg||'';loadedSources=state.sources||[];logs=[];uploadWarnings=[];demoMode=false;focusTask='';idx=0;
+  overrides.clear();for(const [name,value] of state.overrides||[])overrides.set(name,value);
+  duplicateReviewExclusions.clear();for(const name of state.duplicateExclusions||[])duplicateReviewExclusions.add(name);
+  currentDatasetId=state.id;applyProtocolPreferences();page=0;render();datasetNotice('Last dataset restored.');
+ }catch(e){datasetNotice('Could not restore saved dataset. Please choose the original files.')}
+ finally{datasetBusy=false;$('fileInput').disabled=false;$('keyInput').disabled=false;$('loadSampleData').disabled=!!files.length;updateDatasetButtons()}
+}
+async function forgetLastDataset(){
+ if(datasetBusy||!confirm('Remove the saved dataset from this browser? Currently loaded recordings will remain open.'))return;
+ datasetBusy=true;updateDatasetButtons();
+ try{await enqueueDataset(()=>datasetTransaction('readwrite',store=>store.clear()));currentDatasetId=null;datasetAvailable=false;datasetNotice('Saved dataset removed.')}
+ catch(e){datasetNotice('Could not remove saved dataset.')}
+ finally{datasetBusy=false;updateDatasetButtons()}
+}
+bind('loadLastDataset',loadLastDataset);bind('forgetLastDataset',forgetLastDataset);
+readDatasetState().then(state=>{datasetAvailable=!!state;if(state)datasetNotice(state.count+' recordings saved locally.');updateDatasetButtons()}).catch(()=>{datasetNotice('Local dataset storage unavailable.');updateDatasetButtons()});
+
 restorePreferences();
 bind('resetSettings',resetPreferences);
-// Save after control handlers have updated state; never persist subject exclusions or raw data.
+// Save analysis preferences separately from the last-dataset cache.
 for(const event of ['change','input','click'])document.addEventListener(event,e=>{
  if(e.target instanceof HTMLInputElement||e.target instanceof HTMLSelectElement){if(e.target.type!=='file')queueMicrotask(savePreferences)}
 });
