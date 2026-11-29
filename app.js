@@ -469,7 +469,7 @@ function slicer(){
 function updateSummary(){const el=$('summary');if(view==='Quality Control'){const detail=qcReport();el.innerHTML='<h3 style="margin:0">'+files.filter(excludedFile).length+' of '+files.length+' recordings excluded</h3>'+(detail?'<span class="qc-reasons">'+detail+'</span>':'')}else el.textContent=active().length+' of '+files.length+' recordings included'}
 function updateExcludeLink(){
  if(!$('excludeLink'))return;
- $('excludeLink').textContent='Exclude subjects ('+files.filter(excludedFile).length+')';
+ $('excludeLink').textContent='Excluded ('+files.filter(excludedFile).length+')';
  document.querySelectorAll('[data-review]').forEach(el=>{const f=files[el.dataset.review],failed=failures(f);el.checked=excludedFile(f);el.disabled=failed.length>0;el.parentElement.title=failed.length?f.name+' · '+failed.join(', '):f.name});
 }
 function correlationFit(x,y){
