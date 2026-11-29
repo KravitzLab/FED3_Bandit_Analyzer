@@ -134,9 +134,7 @@ function duplicateReview(){
  if(!groups.length){panel.innerHTML='';duplicateReviewCollapsed=false;duplicateReviewSignature='';return}
  const signature=JSON.stringify(groups.map(g=>g.map(f=>f.name)));if(signature!==duplicateReviewSignature){duplicateReviewCollapsed=false;duplicateReviewSignature=signature}
  const included=f=>!(overrides.get(f.name)??keyExcludes(f));
- const pending=groups.filter(group=>group.filter(included).length>1).length;
- panel.innerHTML='<div class="duplicate-heading"><h3 id="duplicateTitle">Possible duplicate recordings ('+groups.length+' '+(groups.length===1?'group':'groups')+')</h3><button type="button" id="toggleDuplicateReview" aria-controls="duplicateDetails" aria-expanded="'+(!duplicateReviewCollapsed)+'">'+(duplicateReviewCollapsed?'Expand':'Minimize')+'</button></div>'
-  +'<p role="status" class="duplicate-status">'+(pending?pending+' '+(pending===1?'group still has':'groups still have')+' multiple copies included.':'No group has multiple copies included.')+'</p>'
+ panel.innerHTML='<div class="duplicate-heading"><h3 id="duplicateTitle">Warning: Possible duplicate recordings.</h3><button type="button" id="toggleDuplicateReview" aria-controls="duplicateDetails" aria-expanded="'+(!duplicateReviewCollapsed)+'">'+(duplicateReviewCollapsed?'Expand':'Minimize')+'</button></div>'
   +'<div id="duplicateDetails" '+(duplicateReviewCollapsed?'hidden':'')+'><p>These files have identical CSV content. Check the original exports or recording log. If they are copies of the same recording, exclude the extra copies below. Matching files are not excluded automatically.</p>'
   +groups.map((group,i)=>'<fieldset><legend>Matching files '+(i+1)+'</legend>'+group.map(f=>{
     const id=files.indexOf(f);
@@ -210,14 +208,38 @@ function applyQuickGroup(targets,groupFor){
 }
 function uploadView(){duplicateReview();const warning=$('uploadWarning');warning.hidden=!uploadWarnings.length;warning.textContent=uploadWarnings.length?(uploadWarnings.length===1?'Not a FED recording: ':'Invalid FED files: ')+uploadWarnings.slice(0,3).map(w=>w.split(' — ')[0]).join(', ')+(uploadWarnings.length>3?' + '+(uploadWarnings.length-3)+' more':''):'';warning.title=uploadWarnings.join('\n');
  $('clearBtn').disabled=!files.length;$('message').textContent=files.length?(demoMode?'Synthetic sample · ':'')+files.length+' recordings loaded':'';$('message').className='upload-success';$('keyMessage').hidden=!logs.length;$('keyMessage').textContent=logs.join(' • ');$('loadSampleData').disabled=!!files.length;
+ uploadPelletPreview();
  $('uploadList').innerHTML=files.length?'<table><thead><tr><th>Filename</th><th>Session type</th><th>Trials</th><th>Hours</th></tr></thead><tbody>'+files.map(f=>{const p=profile(f);return '<tr><td>'+esc(f.name)+'</td><td>'+esc(f.meta.Session_type||f.sessionType||'Unknown')+'</td><td>'+p.trials+'</td><td>'+(finite(p.minutes)?(p.minutes/60).toFixed(1):'—')+'</td></tr>'}).join('')+'</tbody></table>':'<p>Load FED recordings or try the synthetic sample to begin.</p>';
  updateDatasetButtons();
+}
+// Preview unfiltered, unsynchronized device counters on their recorded clock.
+function uploadPelletPreview(){
+ const el=$('uploadPelletPreview');el.hidden=!files.length;
+ if(!files.length){if(el._fullLayout)Plotly.purge(el);el.innerHTML='';return}
+ const traces=files.map((f,i)=>{
+  let x=[],y=[],previous=null,prevSegment=null,prevTime=NaN;
+  const valid=f.rows.filter(r=>finite(r.t)),hasCounter=valid.some(r=>finite(r.pc));
+  let count=0;
+  for(const r of valid){
+   if(!hasCounter&&r.e==='Pellet')count++;
+   const value=hasCounter?r.pc:count;
+   if(!finite(value))continue;
+   const split=previous!==null&&(r.concat!==prevSegment||r.t<prevTime);
+   if(split){x.push(null);y.push(null)}
+   const stamp=new Date(r.t).toISOString().slice(0,23).replace('T',' ');
+   if(previous!==value||split||!x.length||r===valid[valid.length-1]){x.push(stamp);y.push(value)}
+   previous=value;prevSegment=r.concat;prevTime=r.t;
+  }
+  return {type:'scatter',mode:'lines',name:esc(f.name)+(hasCounter?'':' (Pellet events)'),x,y,connectgaps:false,line:{width:1.2,shape:'hv',color:palette[i%palette.length]},opacity:.75,hovertemplate:'%{fullData.name}<br>%{x|%Y-%m-%d %H:%M:%S}<br>Pellets: %{y}<extra></extra>'};
+ }).filter(t=>t.x.length);
+ if(!traces.length){if(el._fullLayout)Plotly.purge(el);el.innerHTML='<p>No readable timestamps for the pellet preview.</p>';return}
+ Plotly.react(el,traces,{height:320,margin:{l:60,r:16,t:12,b:55},font:{family:'Inter, Arial',size:11,color:'#21364c'},showlegend:false,hovermode:'closest',xaxis:{type:'date',title:'Date / time',showgrid:false,automargin:true},yaxis:{title:'Cumulative pellet count',rangemode:'tozero',showgrid:false,automargin:true}},{responsive:true,displaylogo:false,displayModeBar:false});
 }
 function keyView(){$('clearBtn').disabled=!files.length;let c=cols();$('keyTable').innerHTML=files.length?'<table><thead><tr><th>Filename</th>'+(key.length?'<th>Key match</th>':'')+c.map(k=>'<th>'+esc(k)+'</th>').join('')+'</tr></thead><tbody>'+files.map((f,i)=>'<tr><td>'+(!key.length?'<button type="button" class="group-file-select" data-group-select="'+i+'" aria-pressed="false" title="Click or drag to select files">'+esc(f.name)+'</button>':esc(f.name))+'</td>'+(key.length?'<td>'+esc(f.status)+'</td>':'')+c.map((k,j)=>'<td><div class="key-fit"><span aria-hidden="true">'+esc(f.meta[k])+'</span><input type="text" data-field="'+esc(k)+'" aria-label="'+esc(k+' '+f.name)+'" data-i="'+i+'" data-j="'+j+'" value="'+esc(f.meta[k])+'"></div></td>').join('')+'</tr>').join('')+'</tbody></table>':'<p style="padding:15px">Choose FED3 recordings or load the synthetic sample to build your metadata key.</p>';$('keyTable').querySelectorAll('tbody tr').forEach((row,i)=>keyRowShade(files[i],row));$('keyQCReport').innerHTML=qcReport();$('keyTable').oninput=e=>{if(e.target.matches('.key-fit input'))e.target.previousElementSibling.textContent=e.target.value};$('keyTable').querySelectorAll('input[data-field]').forEach(el=>el.onchange=()=>{files[el.dataset.i].meta[c[el.dataset.j]]=el.value.trim();if(c[el.dataset.j]==='Exclude'){overrides.delete(files[el.dataset.i].name);duplicateReviewExclusions.delete(files[el.dataset.i].name);keyRowShade(files[el.dataset.i],el.closest('tr'));$('keyQCReport').innerHTML=qcReport()}focusTask='';if(c[el.dataset.j]==='Session_type'){calc(files[el.dataset.i]);render();}if(c[el.dataset.j]==='Group')quickGroupUI();rememberMetadata()});$('keyUploadStatus').hidden=!keyMsg;$('keyUploadStatus').textContent=keyMsg;$('keyUploadStatus').title=keyMsg;$('message').textContent=files.length?(demoMode?'Synthetic sample · ':'')+files.length+' recordings loaded':'';$('message').className='upload-success';$('keyMessage').hidden=!logs.length;$('keyMessage').textContent=logs.join(' • ');$('loadSampleData').disabled=!!files.length;updateDatasetButtons();quickGroupUI();bindQuickGroupSelection()}
 async function readKey(file){try{let rows;if(/\.csv$/i.test(file.name))rows=Papa.parse(await file.text(),{header:true,skipEmptyLines:'greedy'}).data;else{let w=XLSX.read(await file.arrayBuffer());rows=w.SheetNames.flatMap(n=>XLSX.utils.sheet_to_json(w.Sheets[n],{raw:false}))}let next=rows.map(keyRow).map(({match_status,...r})=>r).filter(k=>k.filename||k.id||k.Mouse_ID);if(!next.length)throw Error('A filename, File, id or Mouse_ID column is required.');key=next;overrides.clear();for(const name of duplicateReviewExclusions)overrides.set(name,true);files.forEach(f=>{f.meta={...f.baseMeta};match(f);calc(f)});focusTask='';keyMsg=file.name;render();rememberMetadata()}catch(e){keyMsg=e.message;render()}}
 function switchTab(n){page=n;render()}
 function defaultGroup(fs){const levels=k=>new Set(fs.map(f=>String(f.meta[k]??'').trim()).filter(Boolean));return levels('Group').size<=1&&levels('Genotype').size===2?'Genotype':'Group'}
-function render(){$('saveSession').disabled=!files.length||datasetBusy;reconcileProtocols();const label=$('analyzingSource'),names=loadedSources.length?loadedSources:files.map(f=>f.name);label.textContent=files.length?'Analyzing '+(demoMode?'synthetic sample':names.length===1?names[0]:names[0]+' + '+(names.length-1)+' more'):'';label.title=files.length&&!demoMode?names.join('\n'):'';label.hidden=!files.length;if(autoGroup&&selectedFiles().length)gx=defaultGroup(selectedFiles());document.querySelector('.layout').classList.toggle('slicer-layout',page===1&&view==='Data Selection');document.querySelectorAll('.top-nav button[data-tab]').forEach(el=>{let selected=el.dataset.tab===(page===2?'Key':page===1?view:'Upload');el.classList.toggle('active',selected);if(selected)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current')});$('upload').classList.toggle('active',page===0);$('keyPanel').classList.toggle('active',page===2);$('plots').classList.toggle('active',page===1);$('uploadSidebarOptions').style.display=page===0?'flex':'none';$('keySidebarOptions').style.display=page===2?'flex':'none';$('plotSidebarOptions').style.display=page===1?'block':'none';if(page===0){uploadView();return}if(page===2){keyView();if(key.length&&files.length)$('keyUploadStatus').textContent=files.filter(f=>f.status==='Matched').length+'/'+files.length+' matched';return}sidebar();dashboard()}
+function render(){$('saveSession').disabled=!files.length||datasetBusy;reconcileProtocols();if(autoGroup&&selectedFiles().length)gx=defaultGroup(selectedFiles());document.querySelector('.layout').classList.toggle('slicer-layout',page===1&&view==='Data Selection');document.querySelectorAll('.top-nav button[data-tab]').forEach(el=>{let selected=el.dataset.tab===(page===2?'Key':page===1?view:'Upload');el.classList.toggle('active',selected);if(selected)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current')});$('upload').classList.toggle('active',page===0);$('keyPanel').classList.toggle('active',page===2);$('plots').classList.toggle('active',page===1);$('uploadSidebarOptions').style.display=page===0?'flex':'none';$('keySidebarOptions').style.display=page===2?'flex':'none';$('plotSidebarOptions').style.display=page===1?'block':'none';if(page===0){uploadView();return}if(page===2){keyView();if(key.length&&files.length)$('keyUploadStatus').textContent=files.filter(f=>f.status==='Matched').length+'/'+files.length+' matched';return}sidebar();dashboard()}
 function sidebar(){
  const analysis=view==='Analysis'||view==='Correlational analyses'||view==='Circadian'||view==='Meal analysis',qcTab=view==='Quality Control';
  document.querySelectorAll('#plotSidebarOptions > .field').forEach(el=>el.style.display=analysis?'':'none');
@@ -968,7 +990,7 @@ readDatasetState().then(state=>{datasetAvailable=!!state;if(state)datasetNotice(
 
 const VIZ_FORMAT='FEDViz-session',VIZ_SCHEMA=1;
 function sessionSnapshot(){
- return {format:VIZ_FORMAT,schema:VIZ_SCHEMA,appVersion:'1.17.2',created:new Date().toISOString(),preferences:preferenceSnapshot(),theme:document.documentElement.dataset.theme,view,page,picked:[...picked],demoMode,logs:[...logs],uploadWarnings:[...uploadWarnings],state:metadataSnapshot(null),recordings:files.map(f=>({name:f.name,rows:f.rows,baseMeta:{...f.baseMeta},sessionType:f.sessionType,secondsOK:f.secondsOK,contentFingerprint:f.contentFingerprint}))};
+ return {format:VIZ_FORMAT,schema:VIZ_SCHEMA,appVersion:'1.17.3',created:new Date().toISOString(),preferences:preferenceSnapshot(),theme:document.documentElement.dataset.theme,view,page,picked:[...picked],demoMode,logs:[...logs],uploadWarnings:[...uploadWarnings],state:metadataSnapshot(null),recordings:files.map(f=>({name:f.name,rows:f.rows,baseMeta:{...f.baseMeta},sessionType:f.sessionType,secondsOK:f.secondsOK,contentFingerprint:f.contentFingerprint}))};
 }
 async function saveVizSession(){
  if(!files.length)return;
