@@ -609,7 +609,8 @@ function circadian(fs){
  let pending=0;
  $('circOff').oninput=()=>{circLightsOff=+$('circOff').value%24;$('circOffValue').textContent=String(circLightsOff).padStart(2,'0')+':00';if(!pending)pending=requestAnimationFrame(()=>{pending=0;if($('circOff'))drawCircadian()})};
  function drawCircadian(){
-  $('summary').textContent=profiles.length+' of '+fs.length+' eligible recordings with timed data';
+  const full=profiles.filter(({clock})=>clock.reduce((sum,b)=>sum+b.exposure,0)>=24-1e-9).length,short=fs.length-full;
+  $('summary').innerHTML=short?'<span class="circadian-duration-warning">Warning: '+short+' of '+fs.length+' files contain less than 24 hours of data or lack usable timestamps.</span>':full+' of '+fs.length+' files contain at least 24 hours of data.';
   $('circCSV').onclick=()=>save('FED3_Circadian_hourly',profiles.flatMap(({f,clock})=>Array.from({length:24},(_,zt)=>{const h=(zt+circLightsOff+12)%24,b=clock[h];return {filename:f.name,...f.meta,ZT:zt,Clock_hour:h,Observed_hours:b.exposure,...Object.fromEntries(metrics.map(m=>[m==='Total_pokes'?'Pokes_per_hour':m==='Total_pellets'?'Pellets_per_hour':m+(circCountMetrics.has(m)?'_per_hour':''),circValue(b,m)]))}})));
   $('circCSV').disabled=!profiles.length||!metrics.length;
   metrics.forEach((metric,i)=>{
