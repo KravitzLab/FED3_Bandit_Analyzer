@@ -454,7 +454,7 @@ function slicer(){
   }
   if(limits.length&&(shortCount||!noStart))notes.push(shortCount+' '+(shortCount===1?'file is':'files are')+' shorter than '+limits.join(' or '));
   if(noStart)notes.push(noStart+' '+(noStart===1?'file does':'files do')+' not cover the selected start time');
-  $('shortCount').textContent=notes.length?' · '+notes.join(' · '):'';
+  $('shortCount').textContent=notes.length?notes.join(' · '):'';
  }
  function updateMode(){slice.mode=slice.trialEdge?(slice.timeEdge?'Both':'Trials'):(slice.timeEdge?'Time':'All data')}
  $('noSync').onchange=e=>{slice.syncMode=e.target.checked?'None':'ClockTime';if(syncActive()){if(slice.timeEdge==='Last')slice.timeEdge='First';if(slice.trialEdge==='Last')slice.trialEdge='First'}updateMode();refresh()};
