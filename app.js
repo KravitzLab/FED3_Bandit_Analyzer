@@ -711,13 +711,14 @@ function updateDatasetButtons(){
  const load=$('loadLastDataset'),forget=$('forgetLastDataset');
  if(!load||!forget)return;
  load.disabled=datasetBusy||!!files.length||!datasetAvailable;
- load.hidden=!!files.length; $('loadSampleData').hidden=!!files.length;
- $('alternateLoaders').hidden=!!files.length;
+ load.hidden=false; $('loadSampleData').hidden=false;
+ $('alternateLoaders').hidden=false;
  forget.hidden=!datasetAvailable;forget.disabled=datasetBusy;
  $('clearBtn').hidden=!files.length;
  $('uploadActionsDivider').hidden=!files.length&&!datasetAvailable;
 }
-function datasetNotice(message){const el=$('datasetCacheStatus');el.textContent=message==='Last dataset restored.'?'Saved dataset loaded':message==='Last dataset saved on this browser.'?'Saved locally':message;}
+function datasetNotice(message){const el=$('datasetCacheStatus');el.textContent=message;el.title=message;}
+function describeLastDataset(state){const sources=state.sources?.length?state.sources:state.meta?.map(m=>m.name)||[];const names=sources.map(n=>String(n).split(/[\\/]/).pop());const name=names[0]||'Dataset';return 'Last used: '+name+(names.length>1?' + '+(names.length-1)+' more':'')+', '+state.count+' '+(state.count===1?'file':'files')+'.';}
 function metadataSnapshot(id){
  return {id,key:key.map(k=>({...k})),keyMsg,meta:files.map(f=>({name:f.name,meta:{...f.meta},status:f.status})),overrides:[...overrides],duplicateExclusions:[...duplicateReviewExclusions],sources:[...loadedSources],count:files.length};
 }
@@ -732,7 +733,7 @@ async function rememberDataset(){
  const state=metadataSnapshot(id);
  try{
   await enqueueDataset(()=>datasetTransaction('readwrite',store=>{store.put({id,recordings},'recordings');store.put(state,'state')}));
-  datasetAvailable=true;datasetNotice('Last dataset saved on this browser.');
+  datasetAvailable=true;datasetNotice(describeLastDataset(state));
  }catch(e){if(currentDatasetId===id)currentDatasetId=null;datasetNotice('Could not save dataset locally (storage unavailable or full).');try{datasetAvailable=!!(await readDatasetState())}catch{}}
  updateDatasetButtons();
 }
@@ -760,7 +761,7 @@ async function loadLastDataset(){
   files=restored;key=state.key||[];keyMsg=state.keyMsg||'';loadedSources=state.sources||[];logs=[];uploadWarnings=[];demoMode=false;focusTask='';idx=0;
   overrides.clear();for(const [name,value] of state.overrides||[])overrides.set(name,value);
   duplicateReviewExclusions.clear();for(const name of state.duplicateExclusions||[])duplicateReviewExclusions.add(name);
-  currentDatasetId=state.id;applyProtocolPreferences();page=0;render();datasetNotice('Last dataset restored.');
+  currentDatasetId=state.id;applyProtocolPreferences();page=0;render();datasetNotice(describeLastDataset(state));
  }catch(e){datasetNotice('Could not restore saved dataset. Please choose the original files.')}
  finally{datasetBusy=false;$('fileInput').disabled=false;$('keyInput').disabled=false;$('loadSampleData').disabled=!!files.length;updateDatasetButtons()}
 }
@@ -772,7 +773,7 @@ async function forgetLastDataset(){
  finally{datasetBusy=false;updateDatasetButtons()}
 }
 bind('loadLastDataset',loadLastDataset);bind('forgetLastDataset',forgetLastDataset);
-readDatasetState().then(state=>{datasetAvailable=!!state;if(state)datasetNotice(state.count+' recordings saved locally.');updateDatasetButtons()}).catch(()=>{datasetNotice('Local dataset storage unavailable.');updateDatasetButtons()});
+readDatasetState().then(state=>{datasetAvailable=!!state;if(state)datasetNotice(describeLastDataset(state));updateDatasetButtons()}).catch(()=>{datasetNotice('Local dataset storage unavailable.');updateDatasetButtons()});
 
 restorePreferences();
 bind('resetSettings',resetPreferences);
