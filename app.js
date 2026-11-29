@@ -440,13 +440,20 @@ function slicer(){
   const averageTrials=retainedCount?Math.round(usable.reduce((s,p)=>s+p.trials,0)/retainedCount):0;
   const durations=usable.map(p=>p.minutes/60).filter(finite);
   const averageHours=durations.length?mean(durations).toFixed(1):'N/A';
-  $('sliceCounts').textContent=retainedCount?'Retained an average of '+averageTrials+' trials'+(durations.length?' with an average duration of '+averageHours+' hours':'')+' per file.':'No recordings retained.';
-  const short=fs.filter(f=>!meetsWindow(f,true)),notes=[];
-  const limits=[...(modeTime()?[slice.timeN+' hours']:[]),...(modeTrials()?[slice.trialN+' trials']:[])];
-  const missingStart=short.filter(f=>{const p=profile(f),start=alignedStart(f);return aligned&&(!finite(start)||p.last<start||p.first>start)});
-  const other=short.filter(f=>!missingStart.includes(f));
-  if(limits.length)notes.push(other.length+' '+(other.length===1?'file is':'files are')+' shorter than '+limits.join(' or '));
-  if(missingStart.length)notes.push(missingStart.length+' '+(missingStart.length===1?'file does':'files do')+' not cover the selected start time');
+  $('sliceCounts').textContent=retainedCount?'Including an average of '+averageTrials+' trials'+(durations.length?' at '+averageHours+' hours':'')+' per file.':'No recordings retained.';
+  const notes=[],limits=[...(modeTime()?[slice.timeN+' hours']:[]),...(modeTrials()?[slice.trialN+' trials']:[])];
+  let shortCount=0,noStart=0;
+  for(const f of fs){
+   if(meetsWindow(f,true))continue;
+   const p=profile(f),start=alignedStart(f),valid=finite(start)&&finite(p.last);
+   const minutes=valid?Math.max(0,(p.last-Math.max(start,p.first))/60000):NaN;
+   const trials=aligned?alignedRows(f).filter(choice).length:p.trials;
+   const tooShort=(modeTime()&&valid&&minutes<60*slice.timeN)||(modeTrials()&&trials<slice.trialN);
+   if(tooShort)shortCount++;
+   else noStart++;
+  }
+  if(limits.length&&(shortCount||!noStart))notes.push(shortCount+' '+(shortCount===1?'file is':'files are')+' shorter than '+limits.join(' or '));
+  if(noStart)notes.push(noStart+' '+(noStart===1?'file does':'files do')+' not cover the selected start time');
   $('shortCount').textContent=notes.length?' · '+notes.join(' · '):'';
  }
  function updateMode(){slice.mode=slice.trialEdge?(slice.timeEdge?'Both':'Trials'):(slice.timeEdge?'Time':'All data')}
