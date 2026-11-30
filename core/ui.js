@@ -1,0 +1,146 @@
+// FEDViz — core/ui.js
+function metadataNumber(v){if(v==null)return NaN;const t=String(v).trim();if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(t))return NaN;const n=Number(t);return finite(n)?n:NaN}
+const excluded=new Set(),colors={},defaultMetrics=['Total_pokes','Total_pellets','Accuracy','PeakAccuracy'],metadataMetrics=()=>{const rows=selectedFiles().map(f=>f.meta), reserved=new Set(['id','mouseid','filename','file','matchstatus','exclude','group','genotype','sex','sessiontype','strain','deviceid']), builtIn=new Set(selectedFiles().flatMap(f=>Object.keys({...f.m,Weight:0,...(f.rl||{})})));return uniq(rows.flatMap(Object.keys)).filter(k=>{if(reserved.has(norm(k))||builtIn.has(k))return false;const values=rows.map(r=>r[k]).filter(v=>v!=null&&String(v).trim()!==''&&!/^(na|n\/a|nan|null|none|missing|[-—])$/i.test(String(v).trim()));return values.length>0&&values.filter(v=>finite(metadataNumber(v))).length/values.length>=0.8})},allNames=()=>uniq([...selectedFiles().flatMap(f=>Object.keys({...f.m,Weight:0})),...metadataMetrics(),...mealKeys]).filter(m=>!/_Day$|_Night$/.test(m)&&(!nonSwitchingOnly()||!m.startsWith('PeakAccuracy')));let autoGroup=true,autoSex=false,picked=[...defaultMetrics],metricPrefs={},banditSwitchMin=1,view='Data Selection',keyMsg='',advancedX=[],advancedH=[],pairMode='Reference group',comparePairs=new Set(),statRows=[],revRows=[],busy=false;
+function bind(id,fn){$(id).onclick=fn}
+function labelOf(f){return f.meta.Mouse_ID||f.name}
+function keyRowShade(f,row){const rs=excludedFile(f)?reasons(f):[];row.classList.toggle("qc-excluded-row",rs.length>0);row.style.removeProperty("--qc-bg");row.style.removeProperty("--qc-border");row.removeAttribute("title");if(!rs.length)return;const ps=rs.map(r=>qcColors[r]||["#cbd5e1","#f8fafc","#64748b"]);row.style.setProperty("--qc-bg",ps.length===1?ps[0][1]:"var(--qc-mixed-bg,#faf9fc)");row.style.setProperty("--qc-border",ps[0][0]);row.title="Excluded: "+rs.join(", ");}
+function duplicateGroups(){
+ const byContent=new Map();
+ for(const f of files)if(f.contentFingerprint){
+  if(!byContent.has(f.contentFingerprint))byContent.set(f.contentFingerprint,[]);
+  byContent.get(f.contentFingerprint).push(f);
+ }
+ return [...byContent.values()].filter(group=>group.length>1);
+}
+let duplicateReviewCollapsed=false,duplicateReviewSignature="";
+function duplicateReview(){
+ const panel=$('duplicateReview'),groups=duplicateGroups();
+ panel.hidden=!groups.length;
+ if(!groups.length){panel.innerHTML='';duplicateReviewCollapsed=false;duplicateReviewSignature='';return}
+ const signature=JSON.stringify(groups.map(g=>g.map(f=>f.name)));if(signature!==duplicateReviewSignature){duplicateReviewCollapsed=false;duplicateReviewSignature=signature}
+ const included=f=>!(overrides.get(f.name)??keyExcludes(f));
+ panel.innerHTML='<div class="duplicate-heading"><h3 id="duplicateTitle">Warning: Possible duplicate recordings.</h3><button type="button" id="toggleDuplicateReview" aria-controls="duplicateDetails" aria-expanded="'+(!duplicateReviewCollapsed)+'">'+(duplicateReviewCollapsed?'Expand':'Minimize')+'</button></div>'
+  +'<div id="duplicateDetails" '+(duplicateReviewCollapsed?'hidden':'')+'><p>These files have identical CSV content. Check the original exports or recording log. If they are copies of the same recording, exclude the extra copies below. Matching files are not excluded automatically.</p>'
+  +groups.map((group,i)=>'<fieldset><legend>Matching files '+(i+1)+'</legend>'+group.map(f=>{
+    const id=files.indexOf(f);
+    return '<label><input type="checkbox" data-duplicate-exclude="'+id+'" '+(included(f)?'':'checked')+'> Exclude this copy: <strong>'+esc(f.name)+'</strong></label>';
+   }).join('')+'</fieldset>').join('')+'</div>';
+ $('toggleDuplicateReview').onclick=()=>{duplicateReviewCollapsed=!duplicateReviewCollapsed;$('duplicateDetails').hidden=duplicateReviewCollapsed;$('toggleDuplicateReview').textContent=duplicateReviewCollapsed?'Expand':'Minimize';$('toggleDuplicateReview').setAttribute('aria-expanded',String(!duplicateReviewCollapsed))};
+ panel.querySelectorAll('[data-duplicate-exclude]').forEach(el=>el.onchange=()=>{
+   const id=+el.dataset.duplicateExclude,f=files[id];
+   setExclude(f,el.checked,true);
+   if(el.checked)duplicateReviewExclusions.add(f.name);
+   rememberMetadata();uploadView();
+   panel.querySelector('[data-duplicate-exclude="'+id+'"]')?.focus();
+ });
+}
+
+let quickGroupSelection=new Set(),quickGroupAnchor=null;
+function groupFolder(f){const parts=f.name.replace(/\\/g,'/').split('/');return parts.length>1?parts[parts.length-2]:''}
+function quickGroupUI(){
+ const panel=$('quickGroupBuilder');panel.hidden=!files.length||!!key.length;
+ if(panel.hidden)return;
+ const folders=new Set(files.map(groupFolder).filter(Boolean));
+ $('groupByFolder').disabled=folders.size<2;
+ $('groupByFolder').title=folders.size<2?'Requires at least two distinct parent folders':'Use the immediate parent folder of each CSV as its Group';
+ const names=new Set(files.map(f=>f.name));for(const name of quickGroupSelection)if(!names.has(name))quickGroupSelection.delete(name);
+ const filter=$('groupFilter').value.trim().toLowerCase(),visible=files.filter(f=>f.name.toLowerCase().includes(filter));
+ const selected=visible.filter(f=>quickGroupSelection.has(f.name)).length;
+ $('groupSelectAll').checked=visible.length>0&&selected===visible.length;$('groupSelectAll').indeterminate=selected>0&&selected<visible.length;$('groupSelectAll').disabled=!visible.length;
+ $('groupSelectionCount').textContent=quickGroupSelection.size+' selected';
+ $('assignGroup').disabled=!quickGroupSelection.size||!$('groupName').value.trim();
+ $('keyTable').querySelectorAll('[data-group-select]').forEach(el=>{const f=files[Number(el.dataset.groupSelect)];const selected=quickGroupSelection.has(f.name);el.setAttribute('aria-pressed',String(selected));el.closest('tr').classList.toggle('group-selected-row',selected);el.closest('tr').hidden=!f.name.toLowerCase().includes(filter)});
+ const counts=new Map();for(const f of files){const g=String(f.meta.Group||'').trim()||'Unassigned';counts.set(g,(counts.get(g)||0)+1)}
+ $('groupCounts').textContent=[...counts].map(([g,n])=>g+': '+n).join(' · ');
+ $('groupNames').innerHTML=[...counts.keys()].filter(g=>g!=='Unassigned').map(g=>'<option value="'+esc(g)+'"></option>').join('');
+}
+
+function bindQuickGroupSelection(){
+ const table=$('keyTable');
+ let drag=null;
+ const visible=()=>[...table.querySelectorAll('[data-group-select]')].filter(el=>!el.closest('tr').hidden).map(el=>files[Number(el.dataset.groupSelect)].name);
+ const nameOf=el=>files[Number(el.dataset.groupSelect)]?.name;
+ const range=(a,b,base)=>{const names=visible(),i=names.indexOf(a),j=names.indexOf(b);quickGroupSelection=new Set(base);if(i>=0&&j>=0)for(const n of names.slice(Math.min(i,j),Math.max(i,j)+1))quickGroupSelection.add(n);quickGroupUI()};
+ const select=(name,shift,add)=>{if(shift&&visible().includes(quickGroupAnchor)){range(quickGroupAnchor,name,add?quickGroupSelection:[]);return}if(add){if(quickGroupSelection.has(name))quickGroupSelection.delete(name);else quickGroupSelection.add(name)}else quickGroupSelection=new Set([name]);quickGroupAnchor=name;quickGroupUI()};
+ table.onpointerdown=e=>{
+  const el=e.target.closest('[data-group-select]');if(!el||e.button!==0||e.pointerType==='touch')return;
+  const name=nameOf(el);if(!name)return;
+  e.preventDefault();el.focus({preventScroll:true});
+  const add=e.ctrlKey||e.metaKey,anchor=e.shiftKey&&visible().includes(quickGroupAnchor)?quickGroupAnchor:name,base=add?new Set(quickGroupSelection):new Set();
+  select(name,e.shiftKey,add);drag={id:e.pointerId,anchor,base,startY:e.clientY,startX:e.clientX,moved:false};
+  table.setPointerCapture(e.pointerId);
+ };
+ table.onpointermove=e=>{
+  if(!drag||drag.id!==e.pointerId)return;
+  if(Math.abs(e.clientY-drag.startY)+Math.abs(e.clientX-drag.startX)>4)drag.moved=true;
+  if(!drag.moved)return;
+  const target=document.elementFromPoint(e.clientX,e.clientY)?.closest('tr')?.querySelector('[data-group-select]');
+  if(target&&table.contains(target))range(drag.anchor,nameOf(target),drag.base);
+  const box=table.getBoundingClientRect();
+  if(e.clientY>box.bottom-25)table.scrollTop+=18;else if(e.clientY<box.top+25)table.scrollTop-=18;
+ };
+ const end=e=>{if(drag?.id===e.pointerId){drag=null;if(table.hasPointerCapture(e.pointerId))table.releasePointerCapture(e.pointerId)}};
+ table.onpointerup=end;table.onpointercancel=end;table.onlostpointercapture=()=>{drag=null};
+ table.onclick=e=>{const el=e.target.closest('[data-group-select]');if(el&&e.detail===0)select(nameOf(el),e.shiftKey,e.ctrlKey||e.metaKey);};
+ table.onkeydown=e=>{const el=e.target.closest('[data-group-select]');if(!el)return;if(e.key===' '||e.key==='Enter'){e.preventDefault();select(nameOf(el),e.shiftKey,e.ctrlKey||e.metaKey)}else if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const items=[...table.querySelectorAll('[data-group-select]')].filter(b=>!b.closest('tr').hidden),next=items[items.indexOf(el)+(e.key==='ArrowDown'?1:-1)];if(next){next.focus();select(nameOf(next),e.shiftKey,e.ctrlKey||e.metaKey)}}};
+}
+function applyQuickGroup(targets,groupFor){
+ if(!targets.length)return;
+ const changed=targets.some(f=>String(f.meta.Group||'').trim()&&f.meta.Group!==groupFor(f));
+ if(changed&&!confirm('Replace existing group assignments for these files?'))return;
+ for(const f of targets)f.meta.Group=groupFor(f);
+ gx='Group';autoGroup=false;quickGroupSelection.clear();quickGroupAnchor=null;$('groupFilter').value='';savePreferences();render();rememberMetadata();
+}
+const rtcCache=new WeakMap();
+function rtcIssues(f){
+ const cached=rtcCache.get(f);if(cached?.rows===f.rows)return cached.issues;
+ const earliest=Date.UTC(2015,0,1),latest=Date.now()+7*86400000,issues=[];
+ let invalid=0,backward=0,outside=0,previous=NaN;
+ for(const r of f.rows){if(!finite(r.t)){invalid++;continue}if(r.t<earliest||r.t>latest)outside++;if(finite(previous)&&r.t<previous)backward++;previous=r.t}
+ if(invalid)issues.push(invalid+' invalid timestamps');
+ if(backward)issues.push(backward+' backward timestamp transitions');
+ if(outside)issues.push(outside+' timestamps before 2015 or more than 7 days in the future');
+ rtcCache.set(f,{rows:f.rows,issues});return issues;
+}
+function uploadView(){duplicateReview();const warning=$('uploadWarning');warning.hidden=!uploadWarnings.length;warning.textContent=uploadWarnings.length?(uploadWarnings.length===1?'Not a FED recording: ':'Invalid FED files: ')+uploadWarnings.slice(0,3).map(w=>w.split(' — ')[0]).join(', ')+(uploadWarnings.length>3?' + '+(uploadWarnings.length-3)+' more':''):'';warning.title=uploadWarnings.join('\n');
+ $('clearBtn').disabled=!files.length;$('message').textContent=files.length?(demoMode?'Synthetic sample · ':'')+files.length+' recordings loaded':'';$('message').className='upload-success';$('keyMessage').hidden=!logs.length;$('keyMessage').textContent=logs.join(' • ');$('loadSampleData').disabled=!!files.length;
+ uploadPelletPreview();
+ const duplicates=new Set(duplicateGroups().flat());
+ $('uploadList').innerHTML=files.length?'<table><thead><tr><th>Filename</th><th>Session type</th><th>Trials</th><th>Hours</th><th>Warnings</th></tr></thead><tbody>'+files.map(f=>{
+  const p=profile(f),warnings=[],details=[];
+  if(duplicates.has(f)){warnings.push('Duplicate file');details.push('Identical CSV content in another loaded recording.')}
+  const rtcDetails=rtcIssues(f),rtc=rtcDetails.length>0;
+  if(rtc){warnings.push('Possible RTC issue');details.push(...rtcDetails)}
+  const cls=rtc&&duplicates.has(f)?'upload-warning-both':rtc?'upload-warning-rtc':duplicates.has(f)?'upload-warning-duplicate':'';
+  return '<tr class="'+cls+'" title="'+esc(details.join(' · '))+'"><td>'+esc(f.name)+'</td><td>'+esc(f.meta.Session_type||f.sessionType||'Unknown')+'</td><td>'+p.trials+'</td><td>'+(finite(p.minutes)?(p.minutes/60).toFixed(1):'—')+'</td><td>'+esc(warnings.join(' · '))+'</td></tr>'
+ }).join('')+'</tbody></table>':'<p>Load FED recordings or try the synthetic sample to begin.</p>';
+ updateDatasetButtons();
+}
+// Preview unfiltered, unsynchronized device counters on their recorded clock.
+function uploadPelletPreview(){
+ const el=$('uploadPelletPreview'),elapsed=!$('uploadAbsoluteTime').checked;el.hidden=!files.length;$('uploadPreviewControls').hidden=!files.length;
+ if(!files.length){if(el._fullLayout)Plotly.purge(el);el.innerHTML='';return}
+ const traces=files.map((f,i)=>{
+  let x=[],y=[],previous=null,prevSegment=null,prevTime=NaN;
+  const valid=f.rows.filter(r=>finite(r.t)),hasCounter=valid.some(r=>finite(r.pc));
+  let count=0,t0=valid.find(r=>!hasCounter||finite(r.pc))?.t;
+  for(const r of valid){
+   if(!hasCounter&&r.e==='Pellet')count++;
+   const value=hasCounter?r.pc:count;
+   if(!finite(value))continue;
+   const split=previous!==null&&(r.concat!==prevSegment||r.t<prevTime);
+   if(split){x.push(null);y.push(null)}
+   const stamp=elapsed?(r.t-t0)/3600000:new Date(r.t).toISOString().slice(0,23).replace('T',' ');
+   if(previous!==value||split||!x.length||r===valid[valid.length-1]){x.push(stamp);y.push(value)}
+   previous=value;prevSegment=r.concat;prevTime=r.t;
+  }
+  return {type:'scatter',mode:'lines',name:esc(f.name)+(hasCounter?'':' (Pellet events)'),x,y,connectgaps:false,line:{width:1.2,shape:'hv',color:palette[i%palette.length]},opacity:.75,hovertemplate:elapsed?'%{fullData.name}<br>Elapsed hours: %{x:.2f}<br>Pellets: %{y}<extra></extra>':'%{fullData.name}<br>%{x|%Y-%m-%d %H:%M:%S}<br>Pellets: %{y}<extra></extra>'};
+ }).filter(t=>t.x.length);
+ if(!traces.length){if(el._fullLayout)Plotly.purge(el);el.innerHTML='<p>No readable timestamps for the pellet preview.</p>';return}
+ Plotly.react(el,traces,{height:320,margin:{l:60,r:16,t:12,b:55},font:{family:'Inter, Arial',size:11,color:'#21364c'},showlegend:false,hovermode:'closest',xaxis:{type:elapsed?'linear':'date',title:elapsed?'Elapsed hours':'Date / time',showgrid:false,automargin:true,autorange:true},yaxis:{title:'Cumulative pellet count',rangemode:'tozero',showgrid:false,automargin:true}},{responsive:true,displaylogo:false,displayModeBar:false});
+}
+function keyView(){$('clearBtn').disabled=!files.length;let c=cols();$('keyTable').innerHTML=files.length?'<table><thead><tr><th>Filename</th>'+(key.length?'<th>Key match</th>':'')+c.map(k=>'<th'+(k==='Exclude'?' class="key-exclude-heading"':'')+'>'+esc(k)+'</th>').join('')+'</tr></thead><tbody>'+files.map((f,i)=>'<tr><td>'+(!key.length?'<button type="button" class="group-file-select" data-group-select="'+i+'" aria-pressed="false" title="Click or drag to select files">'+esc(f.name)+'</button>':esc(f.name))+'</td>'+(key.length?'<td>'+esc(f.status)+'</td>':'')+c.map((k,j)=>k==='Exclude'?'<td style="text-align:center"><input type="checkbox" style="width:16px;height:16px;vertical-align:middle;cursor:pointer" data-field="Exclude" aria-label="'+esc('Exclude '+f.name)+'" data-i="'+i+'" data-j="'+j+'" '+(excludedFile(f)?'checked ':'')+(failures(f).length?'disabled title="'+esc('Excluded by QC: '+failures(f).join(', '))+'"':'')+'></td>':'<td><div class="key-fit"><span aria-hidden="true">'+esc(f.meta[k])+'</span><input type="text" data-field="'+esc(k)+'" aria-label="'+esc(k+' '+f.name)+'" data-i="'+i+'" data-j="'+j+'" value="'+esc(f.meta[k])+'"></div></td>').join('')+'</tr>').join('')+'</tbody></table>':'<p style="padding:15px">Choose FED3 recordings or load the synthetic sample to build your metadata key.</p>';$('keyTable').querySelectorAll('tbody tr').forEach((row,i)=>keyRowShade(files[i],row));$('keyQCReport').innerHTML=qcReport();$('keyTable').oninput=e=>{if(e.target.matches('.key-fit input'))e.target.previousElementSibling.textContent=e.target.value};$('keyTable').querySelectorAll('input[data-field]').forEach(el=>el.onchange=()=>{files[el.dataset.i].meta[c[el.dataset.j]]=el.type==='checkbox'?(el.checked?'1':'0'):el.value.trim();if(c[el.dataset.j]==='Exclude'){const f=files[el.dataset.i];overrides.delete(f.name);duplicateReviewExclusions.delete(f.name);keyRowShade(files[el.dataset.i],el.closest('tr'));$('keyQCReport').innerHTML=qcReport()}focusTask='';if(c[el.dataset.j]==='Session_type'){calc(files[el.dataset.i]);render();}if(c[el.dataset.j]==='Group')quickGroupUI();rememberMetadata()});$('keyUploadStatus').hidden=!keyMsg;$('keyUploadStatus').textContent=keyMsg;$('keyUploadStatus').title=keyMsg;$('message').textContent=files.length?(demoMode?'Synthetic sample · ':'')+files.length+' recordings loaded':'';$('message').className='upload-success';$('keyMessage').hidden=!logs.length;$('keyMessage').textContent=logs.join(' • ');$('loadSampleData').disabled=!!files.length;updateDatasetButtons();quickGroupUI();bindQuickGroupSelection()}
+async function readKey(file){try{let rows;if(/\.csv$/i.test(file.name))rows=Papa.parse(await file.text(),{header:true,skipEmptyLines:'greedy'}).data;else{let w=XLSX.read(await file.arrayBuffer());rows=w.SheetNames.flatMap(n=>XLSX.utils.sheet_to_json(w.Sheets[n],{raw:false}))}let next=rows.map(keyRow).map(({match_status,...r})=>r).filter(k=>k.filename||k.id||k.Mouse_ID);if(!next.length)throw Error('A filename, File, id or Mouse_ID column is required.');key=next;overrides.clear();for(const name of duplicateReviewExclusions)overrides.set(name,true);files.forEach(f=>{f.meta={...f.baseMeta};match(f);calc(f)});focusTask='';keyMsg=file.name;render();rememberMetadata()}catch(e){keyMsg=e.message;render()}}
+function switchTab(n){page=n;render()}
+function defaultGroup(fs){const levels=k=>new Set(fs.map(f=>String(f.meta[k]??'').trim()).filter(Boolean));return levels('Group').size<=1&&levels('Genotype').size===2?'Genotype':'Group'}
+function render(){$('saveSession').disabled=!files.length||datasetBusy;reconcileProtocols();if(autoGroup&&selectedFiles().length)gx=defaultGroup(selectedFiles());document.querySelector('.layout').classList.toggle('slicer-layout',page===1&&view==='Data Selection');document.querySelectorAll('.top-nav button[data-tab]').forEach(el=>{let selected=el.dataset.tab===(page===2?'Key':page===1?view:'Upload');el.classList.toggle('active',selected);if(selected)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current')});$('upload').classList.toggle('active',page===0);$('keyPanel').classList.toggle('active',page===2);$('plots').classList.toggle('active',page===1);$('uploadSidebarOptions').style.display=page===0?'flex':'none';$('keySidebarOptions').style.display=page===2?'flex':'none';$('plotSidebarOptions').style.display=page===1?'block':'none';if(page===0){uploadView();return}if(page===2){keyView();if(key.length&&files.length)$('keyUploadStatus').textContent=files.filter(f=>f.status==='Matched').length+'/'+files.length+' matched';return}sidebar();dashboard()}
