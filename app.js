@@ -54,7 +54,7 @@ function normalizedKeyPath(v){return String(v||'').trim().replace(/\\/g,'/').rep
 function keyMatches(f,entries,recordings){
  const path=normalizedKeyPath(f.name),base=stem(f.name);
  let hits=entries.filter(k=>k.filename&&normalizedKeyPath(k.filename)===path);
- if(hits.length)return hits;
+ if(hits.length){if(!path.includes('/')&&recordings.filter(other=>stem(other.name)===base).length>1)return null;return hits}
  hits=entries.filter(k=>k.filename&&stem(k.filename)===base);
  if(hits.length){
   if(recordings.filter(other=>stem(other.name)===base).length>1)return null;
@@ -419,7 +419,7 @@ function qcReport(){
 }
 function qcWarnings(f){const warnings=[],seen=new Set(),a=qcSlice(f).rows;let duplicates=0,backward=0,invalid=0,resets=0,gaps=0,unknown=0,conflicts=0;for(let i=0;i<a.length;i++){const r=a[i],p=a[i-1],k=JSON.stringify(r);if(seen.has(k))duplicates++;seen.add(k);if(!finite(r.t))invalid++;if(p&&finite(r.t)&&finite(p.t)){if(r.t<p.t)backward++;if(r.t-p.t>3600000)gaps++;}if(p&&['pc','lc','rc'].some(k=>finite(r[k])&&finite(p[k])&&r[k]<p[k]))resets++;if(choice(r)){if(!['Left','Right'].includes(r.rich))unknown++;if(finite(r.pr)&&r.pr!==50&&r.rich&&r.rich!==(r.pr>50?'Right':'Left'))conflicts++;}}for(const [n,label] of [[duplicates,'duplicate parsed rows'],[backward,'backward timestamps'],[invalid,'invalid timestamps'],[resets,'counter resets'],[gaps,'gaps >1 hour'],[unknown,'choices with unknown rich side'],[conflicts,'rich-side conflicts']])if(n)warnings.push(n+' '+label);if(!secondsOK(qcSlice(f)))warnings.push('Seconds resolution unavailable or invalid timestamps');for(const [k,e] of [['pc','Pellet'],['lc','Left'],['rc','Right']]){const v=a.filter(r=>finite(r[k]));if(v.length>1){let d=0;for(let i=1;i<v.length;i++)d+=Math.max(0,v[i][k]-v[i-1][k]);const n=a.filter(r=>r.e===e).length;if(Math.abs(d-n)>1)warnings.push(e+' counter/event discrepancy ('+d+' vs '+n+')');}}if(f.status==='Ambiguous'||f.status==='Unmatched')warnings.push('Metadata '+f.status.toLowerCase());const id=f.meta.Mouse_ID||f.meta.id;if(id&&files.some(g=>g!==f&&(g.meta.Mouse_ID||g.meta.id)===id))warnings.push('Repeated mouse ID: recordings may not be independent');return warnings}
 function investigationWarnings(f){
- f=qcSlice(f);
+ const rtc=rtcIssues(f);f=qcSlice(f);
  const out=[],last={},counts={lc:0,rc:0,pc:0};
  let prev=NaN,gaps=0,maxGap=0,jams=0,maxMotor=0,valid=0,subminute=0,backward=0;
  for(const r of f.rows){
@@ -427,6 +427,7 @@ function investigationWarnings(f){
   for(const k of ['lc','rc','pc'])if(finite(r[k])){if(finite(last[k])&&r[k]<last[k])counts[k]++;last[k]=r[k]}
   if(finite(r.mt)&&r.mt>50){jams++;maxMotor=Math.max(maxMotor,r.mt)}
  }
+ if(rtc.length)out.push(['Possible RTC issue',rtc.join('; ')]);
  if(gaps)out.push(['Recording gaps',gaps+' >8 h; longest '+(maxGap/3600000).toFixed(1)+' h']);
  
  if(valid<f.rows.length)out.push(['Invalid timestamps',(f.rows.length-valid)+' unreadable timestamps']);if(backward)out.push(['Invalid timestamps',backward+' backward timestamps']);
@@ -475,7 +476,7 @@ function bindInvestigationPlots(){
  });
 }
 function investigationList(retained){
- const included=selectedFiles().filter(f=>!excludedFile(f)||overrides.get(f.name)===true||retained.has(f));
+ const included=selectedFiles().filter(f=>!excludedFile(f)||overrides.get(f.name)===true||retained.has(f)||failures(f).includes('Possible RTC issue'));
  const flagged=included.map(f=>[f,investigationWarnings(f)]).filter(([f,w])=>w.length);
  return '<section style="margin:8px 0 18px"><h3>Files to investigate ('+flagged.length+' of '+included.length+')'+(flagged.length?'':'. <span class="qc-no-warnings">No warnings detected.</span>')+'</h3>'+(flagged.length?'<div class="scroll"><table><thead><tr><th style="width:44px;text-align:center;padding:4px 6px">Exclude</th><th>Filename</th><th>Warnings (click to inspect graph)</th></tr></thead><tbody>'+flagged.map(([f,w])=>'<tr><td style="vertical-align:middle;text-align:center;padding:4px 6px"><input style="width:12px;height:12px;min-height:0;padding:0;margin:0;vertical-align:middle" type="checkbox" data-qc-exclude="'+files.indexOf(f)+'" aria-label="Exclude '+esc(f.name)+'" '+(excludedFile(f)?'checked ':'')+(failures(f).length?'disabled ':'')+'></td><td>'+esc(f.name)+'</td><td>'+w.map(([reason,detail])=>'<button type="button" class="qc-chip" style="'+qcStyle(reason)+';cursor:pointer" data-investigation="'+files.indexOf(f)+'" data-reason="'+esc(reason)+'" aria-expanded="false" title="Click to inspect recording">'+esc(reason+' · '+detail)+'</button>').join(' ')+'</td></tr><tr hidden><td colspan="3"><div class="investigation-plot" hidden style="width:min(660px,100%);margin:0"></div></td></tr>').join('')+'</tbody></table></div>':'')+'</section>';
 }
@@ -486,7 +487,7 @@ function exportKeyRow(f){
  if(excluded){
   if(overrides.get(f.name)===true)add('Manual exclusion');
   if(rs.includes('Too few switches'))add('Insufficient switches');
-  if(rs.includes('Too few trials'))add('Insufficient trials');if(rs.includes('Too little time'))add('Insufficient duration');if(rs.includes('Possible RTC issue'))add('Possible RTC issue');
+  if(rs.includes('Too few trials'))add('Insufficient trials');if(rs.includes('Too little time'))add('Insufficient duration');if(rs.includes('Possible RTC issue'))add('Possible RTC issue');if(rs.includes('Ambiguous key match'))add('Ambiguous key match');
   if(investigationWarnings(f).some(([reason])=>reason==='Recording gaps'))add('Recording gap >8 h');
  }else if(overrides.get(f.name)===false){
   for(let i=notes.length-1;i>=0;i--)if(['manual exclusion','insufficient switches','insufficient trials','insufficient duration','possible rtc issue','recording gap >8 h'].includes(notes[i].toLowerCase()))notes.splice(i,1);
@@ -632,7 +633,7 @@ function slicer(){
    if(tooShort)shortCount++;
    else noStart++;
   }
-  if(limits.length&&(shortCount||!noStart))notes.push(shortCount+' '+(shortCount===1?'file is':'files are')+' shorter than '+limits.join(' or '));
+  if(limits.length&&shortCount)notes.push(shortCount+' '+(shortCount===1?'file does':'files do')+' not meet '+limits.join(' and ')+' within the selected window');
   if(noStart)notes.push(noStart+' '+(noStart===1?'file does':'files do')+' not cover the selected alignment time');
   $('shortCount').textContent=notes.length?notes.join(' · '):'';
  }
@@ -809,8 +810,8 @@ function circadian(fs){
  let pending=0;
  $('circOff').oninput=()=>{circLightsOff=+$('circOff').value%24;$('circOffValue').textContent=String(circLightsOff).padStart(2,'0')+':00';if(!pending)pending=requestAnimationFrame(()=>{pending=0;if($('circOff'))drawCircadian()})};
  function drawCircadian(){
-  const full=profiles.filter(({clock})=>clock.reduce((sum,b)=>sum+b.exposure,0)>=24-1e-9).length,short=fs.length-full;
-  $('summary').innerHTML=short?'<span class="circadian-duration-warning">Warning: '+short+' of '+fs.length+' files contain less than 24 hours of data or lack usable timestamps.</span>':full+' of '+fs.length+' files contain at least 24 hours of data.';
+  const full=profiles.filter(({clock})=>clock.reduce((sum,b)=>sum+b.exposure,0)>=24-1e-9).length,short=profiles.length-full,invalid=fs.length-profiles.length;
+  $('summary').innerHTML=(short?'<span class="circadian-duration-warning">Warning: '+short+' of '+fs.length+' files contain less than 24 hours of data.</span>':full+' of '+fs.length+' files contain at least 24 hours of data.')+(invalid?' <span class="circadian-duration-warning">'+invalid+' files omitted from circadian analysis: unusable timestamps or span exceeds 366 days.</span>':'');
   $('circCSV').onclick=()=>save('FED3_Circadian_hourly',profiles.flatMap(({f,clock})=>Array.from({length:24},(_,zt)=>{const h=(zt+circLightsOff+12)%24,b=clock[h];return {filename:f.name,...f.meta,ZT:zt,Clock_hour:h,Observed_hours:b.exposure,...Object.fromEntries(metrics.map(m=>[m==='Total_pokes'?'Pokes_per_hour':m==='Total_pellets'?'Pellets_per_hour':m+(circCountMetrics.has(m)?'_per_hour':''),circValue(b,m)]))}})));
   $('circCSV').disabled=!profiles.length||!metrics.length;
   metrics.forEach((metric,i)=>{
@@ -1156,6 +1157,68 @@ async function loadVizSession(file){
   savePreferences();render();await rememberDataset();
  }catch(e){alert('Could not load session: '+e.message)}
 }
+
+function runScientificValidation(){
+ const results=[],snapshot={slice:{...slice},qc:{...qc},gap:mealGap,minimum:mealMinimum,logs:[...logs]};
+ const H=3600000,T=Date.UTC(2025,0,1,18),row=(h,e='Left',extra={})=>({t:T+h*H,e,rich:'Left',concat:null,pc:NaN,lc:NaN,rc:NaN,bpc:NaN,rt:NaN,pt:NaN,mt:NaN,pr:0,pl:100,...extra});
+ const rec=(rows,name='validation.csv')=>({name,rows,meta:{Session_type:'Bandit'},baseMeta:{Session_type:'Bandit'},sessionType:'Bandit',secondsOK:true,profile:null});
+ const test=(name,expected,fn,tol=1e-8)=>{
+  try{const actual=fn(),pass=typeof expected==='number'?finite(actual)&&Math.abs(actual-expected)<=tol:JSON.stringify(actual)===JSON.stringify(expected);results.push({Test:name,Status:pass?'PASS':'FAIL',Expected:JSON.stringify(expected),Actual:JSON.stringify(actual)??String(actual)})}
+  catch(e){results.push({Test:name,Status:'FAIL',Expected:JSON.stringify(expected),Actual:String(e.message||e)})}
+ };
+ try{
+  Object.assign(slice,sliceDefaults,{syncMode:'None'});Object.assign(qc,qcDefaults);mealGap=60;mealMinimum=2;
+  test('Timestamp parser',T,()=>time('01:01:2025 18:00:00'));
+  test('Invalid calendar date rejected',true,()=>!finite(time('02:30:2025 18:00:00')));
+  test('CSV parser and pellet/poke totals',[2,1],()=>{const f=parse('validation.csv','DateTime,Event,Pellet_Count,Left_Poke_Count,Right_Poke_Count,Session_Type,Prob_left,Prob_right\n01:01:2025 18:00:01,Left,0,1,0,Bandit,100,0\n01:01:2025 18:00:02,Pellet,1,1,0,Bandit,100,0\n01:01:2025 18:00:03,Right,1,1,1,Bandit,100,0');return [f.m.Total_pokes,f.m.Total_pellets]});
+  test('Recording duration (actual retained timestamps)',2,()=>{const f=rec([row(0),row(2)]);calc(f);return f.m.Recording_hours});
+  test('Daily pellet normalization',12,()=>{const f=rec([row(0,'Pellet'),row(2,'Status')]);calc(f);return f.m.Daily_Pellets});
+  const f=rec([row(0,'Startup'),row(1),row(2),row(3),row(50),row(60),row(72,'Status')]);
+  Object.assign(slice,{mode:'Trials',trialEdge:'First',trialN:2,timeEdge:null});
+  test('First two trials',[1,2],()=>sliceRows(f).filter(choice).map(r=>(r.t-T)/H));
+  slice.trialEdge='Last';test('Last two trials',[50,60],()=>sliceRows(f).filter(choice).map(r=>(r.t-T)/H));
+  Object.assign(slice,{mode:'Both',trialEdge:'First',trialN:4,timeEdge:'First',timeN:48});
+  test('Combined limits reject insufficient retained trials',false,()=>meetsWindow(f));
+  slice.requireFull=false;test('Combined limits allow incomplete when requested',true,()=>meetsWindow(f));slice.requireFull=true;
+  Object.assign(slice,{mode:'Time',trialEdge:null,timeEdge:'First',timeN:24,syncMode:'ClockTime',syncMinute:1080});
+  const aligned=rec([row(1),row(25),row(49),row(70,'Status')]);
+  test('Circadian start alignment',24,()=> (alignedBounds(aligned).start-T)/H);
+  slice.timeEdge='Last';test('Circadian end alignment',48,()=> (alignedBounds(aligned).end-T)/H);
+  test('End-aligned 24h interval',[25],()=>sliceRows(aligned).filter(choice).map(r=>(r.t-T)/H));
+  Object.assign(slice,sliceDefaults,{syncMode:'None'});
+  test('RTC detects backward timestamps',true,()=>rtcIssues(rec([row(2),row(1)])).length>0);
+  test('RTC detects invalid timestamps',true,()=>rtcIssues(rec([row(0),row(1,'Left',{t:NaN})])).length>0);
+  test('RTC QC enabled by default',true,()=>failures(rec([row(2),row(1)])).includes('Possible RTC issue'));
+  test('RTC QC opt-out',false,()=>{qc.excludeRTC=false;try{return failures(rec([row(2),row(1)])).includes('Possible RTC issue')}finally{qc.excludeRTC=true}});
+  test('Metadata exact path wins','A',()=>keyMatches(rec([],'a/m1.csv'),[{filename:'a/m1.csv',Group:'A'},{filename:'b/m1.csv',Group:'B'}],[])[0].Group);
+  test('Metadata rejects substring ID',0,()=>keyMatches(rec([],'m10.csv'),[{id:'m1'}],[]).length);
+  test('Metadata accepts delimited ID',1,()=>keyMatches(rec([],'FED_m1_run.csv'),[{id:'m1'}],[]).length);
+  test('Metadata flags duplicate basename',null,()=>keyMatches(rec([],'a/m1.csv'),[{filename:'m1.csv'}],[rec([],'a/m1.csv'),rec([],'b/m1.csv')]));
+  test('Pre-reversal accuracy',1,()=>behavior([...Array.from({length:10},(_,i)=>row(i/3600)),...Array.from({length:10},(_,i)=>row((10+i)/3600,'Right',{rich:'Right'}))]).PeakAccuracy);
+  test('Win-stay and lose-shift',[1,1],()=>{const b=behavior([row(0),row(1/3600,'Pellet'),row(2/3600),row(3/3600,'Right')]);return [b['Win-stay'],b['Lose-shift']]});
+  test('Meal detection and grazing',[1,2,1],()=>{const m=mealData(rec([row(0,'Pellet'),row(10/3600,'Pellet'),row(120/3600,'Pellet')])).metrics;return [m.Meal_count,m.Meal_pellets_within,m.Meal_pellets_outside]});
+  test('Meal spanning hourly boundary',[1,1,1],()=>{const c=circProfile(rec([row(0,'Startup'),row(3590/3600,'Pellet'),row(3610/3600,'Pellet'),row(2,'Status')]),['Meal_count','Meal_pellets_within']);return [circValue(c[18],'Meal_count'),circValue(c[18],'Meal_pellets_within'),circValue(c[19],'Meal_pellets_within')]});
+  test('Circadian accuracy pooled by trials',51/101,()=>{const rows=[row(0),...Array.from({length:100},(_,i)=>row(24+(i+1)/3600,i<50?'Left':'Right')),row(25,'Status')];return circValue(circProfile(rec(rows),['Accuracy'])[18],'Accuracy')});
+  test('Circadian zero-event observed hour',0,()=>circValue(circProfile(rec([row(0,'Startup'),row(2,'Status')]),['Total_pellets'])[19],'Total_pellets'));
+  test('Circadian excessive span guarded',null,()=>circProfile(rec([row(0),row(367*24)]),['Total_pellets']));
+  test('PCA variance explained',100,()=>computePCA([[1,1],[1,-1],[-1,1],[-1,-1]]).components.reduce((sum,c)=>sum+c.variance,0));
+  test('PCA orthogonal scores',0,()=>{const p=computePCA([[1,1],[1,-1],[-1,1],[-1,-1]]);return p.scores.reduce((sum,r)=>sum+r[0]*r[1],0)});
+  test('PCA wide matrix supported',4,()=>computePCA([[1,2,3,4],[2,1,4,3],[4,3,1,2]]).components[0].weights.length);
+  test('VIZ session recording round-trip',[2,1,true],()=>{const f=rec([row(0),row(1,'Pellet')]);const d=JSON.parse(JSON.stringify({format:VIZ_FORMAT,schema:VIZ_SCHEMA,preferences:{},state:{meta:[{name:f.name,meta:f.meta}]},recordings:[f]}));const o=decodeVizSession(d)[0];return [o.rows.length,o.m.Total_pellets,Number.isNaN(o.rows[0].pc)]});
+  test('VIZ invalid format rejected',true,()=>{try{decodeVizSession({format:'other'});return false}catch{return true}});
+ }finally{Object.assign(slice,snapshot.slice);Object.assign(qc,snapshot.qc);mealGap=snapshot.gap;mealMinimum=snapshot.minimum;logs.splice(0,logs.length,...snapshot.logs)}
+ return results;
+}
+function showValidation(){
+ const results=runScientificValidation(),passed=results.filter(r=>r.Status==='PASS').length,version=document.querySelector('.app-version').textContent;
+ $('validationSummary').textContent=passed+' of '+results.length+' tests passed · '+version;
+ $('validationResults').innerHTML=table(results);
+ $('validationResults').querySelectorAll('tbody tr').forEach((tr,i)=>tr.classList.add(results[i].Status==='PASS'?'validation-pass':'validation-fail'));
+ $('validationDownload').onclick=()=>save('FEDViz_validation',results.map(r=>({Version:version,...r})));
+ $('validationDialog').showModal();
+}
+
+bind('runValidation',showValidation);
 bind('saveSession',saveVizSession);
 bind('loadSession',()=>$('vizInput').click());
 $('vizInput').onchange=async e=>{const f=e.target.files[0];e.target.value='';await loadVizSession(f)};
