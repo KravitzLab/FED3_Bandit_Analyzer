@@ -13,7 +13,7 @@ function dashboard(){
    gh=levels.size>1?'Sex':'';
    $('plotQuickGroupSecond').value=gh;
  }
- const available=new Set(availableMetricNames(fs));picked=[...defaultMetrics.filter(m=>picked.includes(m)),...picked.filter(m=>!defaultMetrics.includes(m))].filter(m=>available.has(m));
+ const available=new Set(availableMetricNames(fs));if(Array.isArray(metricPrefs[protocolMode()]))picked=[...metricPrefs[protocolMode()]];picked=[...defaultMetrics.filter(m=>picked.includes(m)),...picked.filter(m=>!defaultMetrics.includes(m))].filter(m=>available.has(m));
  for(const id of ['pngZip','pdf','metricsCSV'])$(id).disabled=!fs.length;
  if(!fs.length){showEmptyAnalysis();return}
  if(view==='Circadian'){circadian(fs);return}
