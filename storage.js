@@ -1,0 +1,183 @@
+// FEDViz — storage.js
+function preferenceSnapshot(){return {analysisUnit,excludeCircadianGaps,fr1CommonDuration,uploadAbsoluteTime:$('uploadAbsoluteTime').checked,slice:{...slice},trials:qc.trials,hours:qc.hours,excludeRTC:qc.excludeRTC,banditSwitchMin,gx,gh,autoGroup,autoSex,metricPrefs,colors,mealGap,mealMinimum,mealBin,mealMax,circLightsOff,pairMode,ref,comparePairs:[...comparePairs]}}
+function savePreferences(){try{localStorage.setItem(PREF_KEY,JSON.stringify(preferenceSnapshot()))}catch(e){}}
+function restorePreferences(snapshot){
+ try{
+  const p=snapshot??JSON.parse(localStorage.getItem(PREF_KEY)||'null');if(!p||typeof p!=='object')return;
+  analysisUnit=p.analysisUnit==='Mouse'?'Mouse':'Recording';excludeCircadianGaps=p.excludeCircadianGaps===true;fr1CommonDuration=p.fr1CommonDuration===true;$('uploadAbsoluteTime').checked=p.uploadAbsoluteTime===true;
+  const v=p.slice||{},bounded=(x,min,max,def)=>Number.isFinite(x)?Math.min(max,Math.max(min,x)):def;
+  slice.syncManual=v.syncManual===true;slice.syncMode=v.syncMode==='None'?'None':v.syncMode==='DateTime'&&finite(v.syncDay)?'DateTime':'ClockTime';slice.syncDay=finite(v.syncDay)?v.syncDay:null;slice.syncMinute=Math.round(bounded(v.syncMinute,0,1380,1080)/60)*60;
+  slice.requireFull=v.requireFull!==false;
+  for(const k of ['trial','time'])slice[k+'Edge']=['First','Last'].includes(v[k+'Edge'])?v[k+'Edge']:null;
+  if(syncActive()&&slice.trialEdge&&slice.timeEdge)slice.trialEdge=slice.timeEdge;
+  slice.mode=slice.trialEdge?(slice.timeEdge?'Both':'Trials'):(slice.timeEdge?'Time':'All data');
+  slice.trialN=Math.round(bounded(v.trialN,25,100000000,300)/25)*25;slice.timeN=Math.round(bounded(v.timeN,12,1000000,36)/12)*12;
+  qc.trials=Math.round(bounded(p.trials,0,100000000,0));qc.hours=Math.round(bounded(p.hours,0,1000000,0));qc.excludeRTC=p.excludeRTC!==false;banditSwitchMin=Math.round(bounded(p.banditSwitchMin,0,1000000,1));qc.switches=banditSwitchMin;
+  if(typeof p.gx==='string')gx=p.gx;if(typeof p.gh==='string')gh=p.gh;autoGroup=p.autoGroup!==false;autoSex=p.autoSex===true;
+  for(const mode of ['Bandit','FR1','PR1'])if(Array.isArray(p.metricPrefs?.[mode]))metricPrefs[mode]=p.metricPrefs[mode].filter(x=>typeof x==='string');
+  for(const [k,v] of Object.entries(p.colors||{}))if(!['__proto__','constructor','prototype'].includes(k)&&/^#[0-9a-f]{6}$/i.test(v))colors[k]=v;
+  mealGap=Math.round(bounded(p.mealGap,30,600,60)/30)*30;mealMinimum=Math.round(bounded(p.mealMinimum,1,10,2));mealBin=bounded(p.mealBin,1,50,10);mealMax=bounded(p.mealMax,.1,100000,1000);circLightsOff=Math.round(bounded(p.circLightsOff,0,23,18));
+  pairMode=p.pairMode==='Select pairs'?'Select pairs':'Reference group';ref=typeof p.ref==='string'?p.ref:'';comparePairs=new Set(Array.isArray(p.comparePairs)?p.comparePairs.filter(x=>typeof x==='string'):[]);
+ }catch(e){}
+}
+function resetPreferences(){
+ if(!confirm('Reset analysis settings to defaults? Loaded recordings and exclusions will be retained.'))return;
+ analysisUnit='Recording';excludeCircadianGaps=false;fr1CommonDuration=false;$('uploadAbsoluteTime').checked=false;Object.assign(slice,sliceDefaults);Object.assign(qc,qcDefaults);banditSwitchMin=1;gx='Group';gh='';autoGroup=true;autoSex=false;metricPrefs={};for(const k of Object.keys(colors))delete colors[k];
+ mealGap=60;mealMinimum=2;mealBin=10;mealMax=1000;circLightsOff=18;pairMode='Reference group';comparePairs.clear();ref='';applyProtocolPreferences();applyDefaultSynchronization();
+ try{localStorage.removeItem(PREF_KEY)}catch(e){}
+ if(document.documentElement.dataset.theme==='light')$('themeToggle').click();
+ render();
+}
+
+const DATASET_DB='fedviz-last-dataset-v1';
+let currentDatasetId=null,datasetAvailable=false,datasetBusy=false,datasetQueue=Promise.resolve(),datasetDB=null;
+function openDatasetDB(){
+ if(!datasetDB)datasetDB=new Promise((resolve,reject)=>{
+  if(!window.indexedDB){reject(Error('Browser storage unavailable'));return}
+  const req=indexedDB.open(DATASET_DB,1);
+  req.onupgradeneeded=()=>{req.result.createObjectStore('cache')};
+  req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('Browser storage blocked'));
+ }).catch(e=>{datasetDB=null;throw e});
+ return datasetDB;
+}
+async function datasetTransaction(mode,action){
+ const db=await openDatasetDB();
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction('cache',mode),store=tx.objectStore('cache');let result;
+  tx.oncomplete=()=>resolve(result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('Storage transaction cancelled'));
+  try{action(store,v=>{result=v})}catch(e){try{tx.abort()}catch{}reject(e)}
+ });
+}
+function readDatasetState(){return datasetTransaction('readonly',(store,done)=>{const r=store.get('state');r.onsuccess=()=>done(r.result)})}
+function updateDatasetButtons(){
+ const load=$('loadLastDataset'),forget=$('forgetLastDataset');
+ if(!load||!forget)return;
+ load.disabled=datasetBusy||!!files.length||!datasetAvailable;
+ load.hidden=false; $('loadSampleData').hidden=false;
+ $('alternateLoaders').hidden=false;
+ forget.hidden=!datasetAvailable;forget.disabled=datasetBusy;
+ $('clearBtn').hidden=!files.length;
+ $('uploadActionsDivider').hidden=!files.length&&!datasetAvailable;
+}
+function datasetNotice(message){const el=$('datasetCacheStatus');el.textContent=message;el.title=message;}
+function describeLastDataset(state){const sources=state.sources?.length?state.sources:state.meta?.map(m=>m.name)||[];const names=sources.map(n=>String(n).split(/[\\/]/).pop());const name=names[0]||'Dataset';return 'Last used: '+name+(names.length>1?' + '+(names.length-1)+' more':'')+', '+state.count+' '+(state.count===1?'file':'files')+'.';}
+function metadataSnapshot(id){
+ return {id,selectedProtocol,key:key.map(k=>({...k})),keyMsg,meta:files.map(f=>({name:f.name,meta:{...f.meta},status:f.status})),overrides:[...overrides],duplicateExclusions:[...duplicateReviewExclusions],sources:[...loadedSources],count:files.length};
+}
+function enqueueDataset(action){
+ const run=datasetQueue.then(action);datasetQueue=run.catch(()=>{});return run;
+}
+async function rememberDataset(){
+ if(!files.length||demoMode)return;
+ const id=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+ const recordings=files.map(f=>({name:f.name,rows:f.rows,baseMeta:{...f.baseMeta},sessionType:f.sessionType,secondsOK:f.secondsOK,contentFingerprint:f.contentFingerprint}));
+ currentDatasetId=id;
+ const state=metadataSnapshot(id);
+ try{
+  await enqueueDataset(()=>datasetTransaction('readwrite',store=>{store.put({id,recordings},'recordings');store.put(state,'state')}));
+  datasetAvailable=true;datasetNotice(describeLastDataset(state));
+ }catch(e){if(currentDatasetId===id)currentDatasetId=null;datasetNotice('Could not save dataset locally (storage unavailable or full).');try{datasetAvailable=!!(await readDatasetState())}catch{}}
+ updateDatasetButtons();
+}
+function rememberMetadata(){
+ if(!currentDatasetId||!files.length||demoMode)return;
+ const state=metadataSnapshot(currentDatasetId);
+ enqueueDataset(()=>datasetTransaction('readwrite',store=>{const r=store.get('state');r.onsuccess=()=>{if(r.result?.id===state.id)store.put(state,'state')}})).catch(()=>datasetNotice('Could not save updated metadata locally.'));
+}
+async function loadLastDataset(){
+ if(files.length||datasetBusy||!datasetAvailable)return;
+ datasetBusy=true;updateDatasetButtons();$('fileInput').disabled=true;$('keyInput').disabled=true;$('loadSampleData').disabled=true;datasetNotice('Loading saved dataset…');
+ try{
+  await datasetQueue;
+  const saved=await datasetTransaction('readonly',(store,done)=>{
+   const a=store.get('recordings'),b=store.get('state');let n=0;
+   const finish=()=>{if(++n===2)done({data:a.result,state:b.result})};a.onsuccess=finish;b.onsuccess=finish;
+  });
+  const {data,state}=saved||{};
+  if(!data||!state||data.id!==state.id||!Array.isArray(data.recordings)||!data.recordings.length)throw Error('No saved dataset');
+  const byName=new Map(state.meta.map(m=>[m.name,m]));
+  const restored=data.recordings.map(r=>{
+   const m=byName.get(r.name);
+   const f={...r,meta:{...(m?.meta||r.baseMeta)},status:m?.status||'No key'};calc(f);return f;
+  });
+  files=restored;key=state.key||[];keyMsg=state.keyMsg||'';loadedSources=state.sources||[];logs=[];uploadWarnings=[];demoMode=false;focusTask='';idx=0;
+  overrides.clear();for(const [name,value] of state.overrides||[])overrides.set(name,value);
+  duplicateReviewExclusions.clear();for(const name of state.duplicateExclusions||[])duplicateReviewExclusions.add(name);
+  currentDatasetId=state.id;selectedProtocol=state.selectedProtocol||'';protocolSignature=[...protocolCounts().keys()].sort().join('|');applyProtocolPreferences();applyDefaultSynchronization();page=0;render();datasetNotice(describeLastDataset(state));
+ }catch(e){datasetNotice('Could not restore saved dataset. Please choose the original files.')}
+ finally{datasetBusy=false;$('fileInput').disabled=false;$('keyInput').disabled=false;$('loadSampleData').disabled=!!files.length;updateDatasetButtons()}
+}
+async function forgetLastDataset(){
+ if(datasetBusy||!confirm('Remove the saved dataset from this browser? Currently loaded recordings will remain open.'))return;
+ datasetBusy=true;updateDatasetButtons();
+ try{await enqueueDataset(()=>datasetTransaction('readwrite',store=>store.clear()));currentDatasetId=null;datasetAvailable=false;datasetNotice('Saved dataset removed.')}
+ catch(e){datasetNotice('Could not remove saved dataset.')}
+ finally{datasetBusy=false;updateDatasetButtons()}
+}
+$('protocolSelect').onchange=e=>{selectedProtocol=e.target.value;applyProtocolPreferences();applyDefaultSynchronization();render();rememberMetadata()};
+$('groupFilter').oninput=quickGroupUI;$('groupName').oninput=quickGroupUI;
+$('groupSelectAll').onchange=e=>{const query=$('groupFilter').value.trim().toLowerCase();for(const f of files.filter(f=>f.name.toLowerCase().includes(query))){if(e.target.checked)quickGroupSelection.add(f.name);else quickGroupSelection.delete(f.name)}quickGroupUI()};
+bind('assignGroup',()=>{const name=$('groupName').value.trim();if(name)applyQuickGroup(files.filter(f=>quickGroupSelection.has(f.name)),()=>name)});
+bind('groupByFolder',()=>applyQuickGroup(files.filter(f=>groupFolder(f)),groupFolder));
+bind('clearGroupSelection',()=>{quickGroupSelection.clear();quickGroupAnchor=null;quickGroupUI()});
+bind('loadLastDataset',loadLastDataset);bind('forgetLastDataset',forgetLastDataset);
+readDatasetState().then(state=>{datasetAvailable=!!state;if(state)datasetNotice(describeLastDataset(state));updateDatasetButtons()}).catch(()=>{datasetNotice('Local dataset storage unavailable.');updateDatasetButtons()});
+
+
+const VIZ_FORMAT='FEDViz-session',VIZ_SCHEMA=1;
+function sessionSnapshot(){
+ return {format:VIZ_FORMAT,schema:VIZ_SCHEMA,appVersion:document.querySelector('.app-version').textContent.trim().replace(/^v\.?/i,''),created:new Date().toISOString(),preferences:preferenceSnapshot(),theme:document.documentElement.dataset.theme,view,page,picked:[...picked],demoMode,logs:[...logs],uploadWarnings:[...uploadWarnings],state:metadataSnapshot(null),recordings:files.map(f=>({name:f.name,rows:f.rows,baseMeta:{...f.baseMeta},sessionType:f.sessionType,secondsOK:f.secondsOK,contentFingerprint:f.contentFingerprint}))};
+}
+async function saveVizSession(){
+ if(!files.length)return;
+ const now=new Date(),pad=n=>String(n).padStart(2,'0');
+ const suggested='FEDViz_'+now.getFullYear()+'-'+pad(now.getMonth()+1)+'-'+pad(now.getDate())+'_'+pad(now.getHours())+'-'+pad(now.getMinutes())+'-'+pad(now.getSeconds())+'.viz';
+ try{
+  const blob=new Blob([JSON.stringify(sessionSnapshot())],{type:'application/json'});
+  if(typeof window.showSaveFilePicker==='function'){
+   let handle;
+   try{handle=await window.showSaveFilePicker({suggestedName:suggested,types:[{description:'FEDViz session',accept:{'application/json':['.viz']}}]})}
+   catch(e){if(e.name==='AbortError')return;if(e.name!=='SecurityError'&&e.name!=='NotAllowedError')throw e}
+   if(handle){const writer=await handle.createWritable();await writer.write(blob);await writer.close();return}
+  }
+  const answer=window.prompt('Save session as:',suggested);if(answer===null||!answer.trim())return;
+  const name=answer.trim().replace(/[<>:"/\\|?*]/g,'-').replace(/\.viz$/i,'')+'.viz';
+  const url=URL.createObjectURL(blob),link=document.createElement('a');
+  link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
+ }catch(e){alert('Could not save session: '+e.message)}
+}
+function decodeVizSession(d){
+ if(!d||d.format!==VIZ_FORMAT||d.schema!==VIZ_SCHEMA||!Array.isArray(d.recordings)||!d.recordings.length||!d.state||!Array.isArray(d.state.meta)||!d.preferences)throw Error('Not a supported FEDViz session file.');
+ const names=new Set(),meta=new Map(d.state.meta.map(m=>[m.name,m]));
+ const numericFields=['t','pr','pl','lc','rc','pc','bpc','rt','pt','mt'];
+ const restored=d.recordings.map(r=>{
+  if(!r||typeof r.name!=='string'||names.has(r.name)||!Array.isArray(r.rows)||!r.rows.length||!r.baseMeta||typeof r.baseMeta!=='object')throw Error('Invalid recording in session.');
+  names.add(r.name);
+  const m=meta.get(r.name),rows=r.rows.map(o=>{
+   if(!o||typeof o.e!=='string')throw Error('Invalid event row.');
+   const row={...o};for(const k of numericFields)row[k]=finite(o[k])?o[k]:NaN;return row;
+  });
+  const f={name:r.name,rows,baseMeta:{...r.baseMeta},meta:{...(m?.meta||r.baseMeta)},status:m?.status||'No key',sessionType:r.sessionType||'',secondsOK:r.secondsOK===true,contentFingerprint:r.contentFingerprint};calc(f);return f;
+ });
+ return restored;
+}
+async function loadVizSession(file){
+ if(!file||datasetBusy)return;
+ try{
+  const d=JSON.parse(await file.text()),restored=decodeVizSession(d);
+  if(files.length&&!confirm('Replace current recordings and settings with this saved session?'))return;
+  const state=d.state;
+  files=restored;key=Array.isArray(state.key)?state.key:[];keyMsg=typeof state.keyMsg==='string'?state.keyMsg:'';loadedSources=Array.isArray(state.sources)?state.sources.filter(x=>typeof x==='string'):[];logs=Array.isArray(d.logs)?d.logs.filter(x=>typeof x==='string'):[];uploadWarnings=Array.isArray(d.uploadWarnings)?d.uploadWarnings.filter(x=>typeof x==='string'):[];demoMode=d.demoMode===true;focusTask='';idx=0;currentDatasetId=null;
+  overrides.clear();for(const pair of Array.isArray(state.overrides)?state.overrides:[])if(Array.isArray(pair)&&typeof pair[0]==='string'&&typeof pair[1]==='boolean')overrides.set(pair[0],pair[1]);
+  duplicateReviewExclusions.clear();for(const name of Array.isArray(state.duplicateExclusions)?state.duplicateExclusions:[])if(typeof name==='string')duplicateReviewExclusions.add(name);
+  quickGroupSelection.clear();quickGroupAnchor=null;$('groupFilter').value='';$('groupName').value='';
+  metricPrefs={};for(const k of Object.keys(colors))delete colors[k];
+  restorePreferences(d.preferences);
+  selectedProtocol=typeof state.selectedProtocol==='string'?state.selectedProtocol:'';protocolSignature=[...protocolCounts().keys()].sort().join('|');applyProtocolPreferences();
+  if(Array.isArray(d.picked))picked=d.picked.filter(m=>typeof m==='string'&&allNames().includes(m));
+  view=['Data Slicer','Data Selection','Quality Control','Analysis','Circadian','Meal analysis','Correlational analyses','PCA'].includes(d.view)?(d.view==='Data Slicer'?'Data Selection':d.view):'Data Selection';page=d.page===2?2:d.page===1?1:0;
+  if(['light','dark'].includes(d.theme)&&document.documentElement.dataset.theme!==d.theme)$('themeToggle').click();
+  savePreferences();render();await rememberDataset();
+ }catch(e){alert('Could not load session: '+e.message)}
+}
+
