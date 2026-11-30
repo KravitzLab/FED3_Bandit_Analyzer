@@ -1,0 +1,156 @@
+// FEDViz — core/quality-control.js
+const qcDefaults=Object.freeze({trials:0,switches:1,hours:0,excludeRTC:true});
+const qc={...qcDefaults};
+const sliceDefaults=Object.freeze({mode:'All data',requireFull:true,trialEdge:null,trialN:300,timeEdge:null,timeN:36,syncMode:'ClockTime',syncMinute:1080,syncDay:null,syncManual:false});
+const slice={...sliceDefaults};
+const overrides=new Map(),duplicateReviewExclusions=new Set();
+function subject(f){return f.meta.id||f.meta.Mouse_ID||f.name.split(/[\\/]/).pop()}
+function profile(f){
+ if(f.profile)return f.profile;
+ let first=NaN,last=NaN,trials=0,stamped=0,switches=0,previous='',unknown=0,previousRow=null;
+ for(const r of f.rows){
+   if(finite(r.t)){first=finite(first)?Math.min(first,r.t):r.t;last=finite(last)?Math.max(last,r.t):r.t}
+   if(previousRow&&(r.concat!==previousRow.concat||r.e==='Startup'||(finite(r.t)&&finite(previousRow.t)&&r.t<previousRow.t)))previous='';previousRow=r;
+   if(!choice(r))continue;
+   trials++;if(finite(r.t))stamped++;
+   const side=r.rich;
+   if(side!=='Left'&&side!=='Right'){unknown++;continue}
+   if(previous&&side!==previous)switches++;
+   previous=side;
+ }
+ return f.profile={first,last,trials,switches,coverage:trials?100*stamped/trials:0,minutes:(last-first)/60000,unknown};
+}
+function effectiveSession(f){return [f.meta?.Session_type,f.sessionType].map(v=>String(v||'').trim()).find(v=>v&&!/^(unknown|na|n\/a)$/i.test(v))||''}
+function isBandit(f){return /bandit/i.test(effectiveSession(f))}
+function isFR1(f){return /^FR1$/i.test(effectiveSession(f))}
+function isPR1(f){return /^PR1$/i.test(effectiveSession(f))}
+function pr1Only(fs=selectedFiles()){return fs.length>0&&fs.every(isPR1)}
+function nonSwitchingOnly(fs=selectedFiles()){return fs.length>0&&fs.every(f=>isFR1(f)||isPR1(f))}
+function fr1Only(fs=selectedFiles()){return fs.length>0&&fs.every(isFR1)}
+function qcHours(f){const o=sliceFile(f),p=profile(o);return finite(o.observedStart)&&finite(o.alignedEnd)?Math.max(0,(o.alignedEnd-o.observedStart)/3600000):finite(p.minutes)?p.minutes/60:0}
+function failures(f){const p=profile(qcSlice(f)),r=[];if(recordingProtocol(f).startsWith('Bandit mixed')&&!approvedMixed.has(recordingProtocol(f)))r.push('Mixed reward schedule requires confirmation');if(qc.excludeRTC&&rtcIssues(f).length)r.push('Possible RTC issue');if(key.length&&f.status==='Ambiguous')r.push('Ambiguous key match');if(qc.hours>0&&qcHours(f)<qc.hours-1e-9)r.push('Too little time');if(p.trials<qc.trials)r.push('Too few trials');if(!isFR1(f)&&!isPR1(f)&&p.switches<banditSwitchMin)r.push('Too few switches');return r}
+function keyExcludes(f){return /^(1(?:\.0+)?|true|yes|y|x|exclude[d]?)$/i.test(String(f.meta.Exclude??'').trim())}
+function excludedFile(f){return failures(f).length>0||(overrides.get(f.name)??keyExcludes(f))}
+function reasons(f){let r=failures(f);if(keyExcludes(f)&&overrides.get(f.name)!==false)r.unshift('Key');if(overrides.get(f.name)===true)r.push('Manually excluded');return r}
+function setExclude(f,value,fromDuplicateReview=false){if(!fromDuplicateReview&&failures(f).length)return;duplicateReviewExclusions.delete(f.name);const auto=keyExcludes(f);if(value===auto)overrides.delete(f.name);else overrides.set(f.name,value);rememberMetadata()}
+function exclusionPanel(){
+ return '<details open id="excludePanel"><summary id="excludeLink"></summary><div class="compact-excludes">'+selectedFiles().map(f=>{const i=files.indexOf(f);return '<label title="'+esc(f.name)+'"><input type="checkbox" data-review="'+i+'"> '+esc(subject(f))+'</label>'}).join('')+'</div></details>';
+}
+function bindExclusions(){
+ updateExcludeLink();
+ document.querySelectorAll('[data-review]').forEach(el=>el.onchange=()=>{setExclude(files[el.dataset.review],el.checked);updateExcludeLink();dashboard()});
+
+}
+function rangeControl(id,label,min,max,value,step=1){
+ return '<label class="range-control" for="'+id+'"><span>'+esc(label)+' <output id="'+id+'Value">'+value+'</output></span><input type="range" id="'+id+'" min="'+min+'" max="'+max+'" value="'+value+'" step="'+step+'"></label>';
+}
+function maximum(values,min){return values.reduce((a,b)=>finite(b)?Math.max(a,b):a,min)}
+const qcColors={'Ambiguous key match':['var(--qc-purple-border,#d8c8eb)','var(--qc-purple-bg,#f7f2fc)','var(--qc-purple-ink,#69508d)'],'Possible RTC issue':['var(--qc-red-border,#efb5b5)','var(--qc-red-bg,#fff0f0)','var(--qc-red-ink,#a12f2f)'],'Too little time':['var(--qc-teal-border,#afd7cb)','var(--qc-teal-bg,#eefaf6)','var(--qc-teal-ink,#397864)'],'Key':['var(--qc-purple-border,#d8c8eb)','var(--qc-purple-bg,#f7f2fc)','var(--qc-purple-ink,#69508d)'],'Too few switches':['var(--qc-amber-border,#e8cd9d)','var(--qc-amber-bg,#fff8eb)','var(--qc-amber-ink,#8a642c)'],'Too few trials':['var(--qc-blue-border,#b4d9e9)','var(--qc-blue-bg,#eff8fc)','var(--qc-blue-ink,#356780)'],'Manually excluded':['var(--qc-pink-border,#e7b9c5)','var(--qc-pink-bg,#fdf1f4)','var(--qc-pink-ink,#91536a)']};
+function qcStyle(reason){const [border,bg,ink]=qcColors[reason]||({'Recording gaps':['var(--qc-amber-border,#e8cd9d)','var(--qc-amber-bg,#fff8eb)','var(--qc-amber-ink,#8a642c)'],'Invalid timestamps':['var(--qc-purple-border,#d8c8eb)','var(--qc-purple-bg,#f7f2fc)','var(--qc-purple-ink,#69508d)'],'Counter resets':['var(--qc-blue-border,#b4d9e9)','var(--qc-blue-bg,#eff8fc)','var(--qc-blue-ink,#356780)'],'Potential pellet jam':['var(--qc-red-border,#efb5b5)','var(--qc-red-bg,#fff0f0)','var(--qc-red-ink,#a12f2f)']})[reason.split(' · ')[0]]||['#cbd5e1','#f8fafc','#64748b'];return '--qc-border:'+border+';--qc-bg:'+bg+';--qc-ink:'+ink}
+function qcChip(reason,n){return '<span class="qc-chip" style="'+qcStyle(reason)+'">'+esc(reason)+(n===undefined?'':' ('+n+')')+'</span>'}
+function qcReport(){
+ const scoped=page===1?selectedFiles():files;
+ const heading=$('keyExclusionCount');if(heading)heading.textContent=scoped.filter(excludedFile).length+' of '+scoped.length+' recordings excluded';
+ const counts=new Map();
+ for(const f of scoped.filter(excludedFile)){
+   for(const reason of new Set(reasons(f)))counts.set(reason,(counts.get(reason)||0)+1);
+ }
+ return Object.keys(qcColors).filter(reason=>counts.has(reason)).map(reason=>qcChip(reason,counts.get(reason))).join(' ');
+}
+function qcWarnings(f){const warnings=[],seen=new Set(),a=qcSlice(f).rows;let duplicates=0,backward=0,invalid=0,resets=0,gaps=0,unknown=0,conflicts=0;for(let i=0;i<a.length;i++){const r=a[i],p=a[i-1],k=JSON.stringify(r);if(seen.has(k))duplicates++;seen.add(k);if(!finite(r.t))invalid++;if(p&&finite(r.t)&&finite(p.t)){if(r.t<p.t)backward++;if(r.t-p.t>3600000)gaps++;}if(p&&['pc','lc','rc'].some(k=>finite(r[k])&&finite(p[k])&&r[k]<p[k]))resets++;if(choice(r)){if(!['Left','Right'].includes(r.rich))unknown++;if(finite(r.pr)&&r.pr!==50&&r.rich&&r.rich!==(r.pr>50?'Right':'Left'))conflicts++;}}for(const [n,label] of [[duplicates,'duplicate parsed rows'],[backward,'backward timestamps'],[invalid,'invalid timestamps'],[resets,'counter resets'],[gaps,'gaps >1 hour'],[unknown,'choices with unknown rich side'],[conflicts,'rich-side conflicts']])if(n)warnings.push(n+' '+label);if(!secondsOK(qcSlice(f)))warnings.push('Seconds resolution unavailable or invalid timestamps');for(const [k,e] of [['pc','Pellet'],['lc','Left'],['rc','Right']]){const v=a.filter(r=>finite(r[k]));if(v.length>1){let d=0;for(let i=1;i<v.length;i++)d+=Math.max(0,v[i][k]-v[i-1][k]);const n=a.filter(r=>r.e===e).length;if(Math.abs(d-n)>1)warnings.push(e+' counter/event discrepancy ('+d+' vs '+n+')');}}if(f.status==='Ambiguous'||f.status==='Unmatched')warnings.push('Metadata '+f.status.toLowerCase());const id=f.meta.Mouse_ID||f.meta.id;if(id&&files.some(g=>g!==f&&(g.meta.Mouse_ID||g.meta.id)===id))warnings.push('Repeated mouse ID: recordings may not be independent');return warnings}
+function investigationWarnings(f){
+ const rtc=rtcIssues(f);f=qcSlice(f);
+ const out=[],last={},counts={lc:0,rc:0,pc:0};
+ let prev=NaN,gaps=0,maxGap=0,jams=0,maxMotor=0,valid=0,subminute=0,backward=0;
+ for(const r of f.rows){
+  if(finite(r.t)){valid++;if(r.t%60000!==0)subminute++;if(finite(prev)&&r.t<prev)backward++;if(finite(prev)&&r.t-prev>28800000){gaps++;maxGap=Math.max(maxGap,r.t-prev)}prev=r.t}
+  for(const k of ['lc','rc','pc'])if(finite(r[k])){if(finite(last[k])&&r[k]<last[k])counts[k]++;last[k]=r[k]}
+  if(finite(r.mt)&&r.mt>50){jams++;maxMotor=Math.max(maxMotor,r.mt)}
+ }
+ if(rtc.length)out.push(['Possible RTC issue',rtc.join('; ')]);
+ const inconsistent=f.rows.filter(r=>choice(r)&&r.probConflict).length;if(inconsistent)out.push(['Probability disagreement',inconsistent+' choice events disagree with recorded high-probability side']);
+ if(gaps)out.push(['Recording gaps',gaps+' >8 h; longest '+(maxGap/3600000).toFixed(1)+' h']);
+ 
+ if(valid<f.rows.length)out.push(['Invalid timestamps',(f.rows.length-valid)+' unreadable timestamps']);if(backward)out.push(['Invalid timestamps',backward+' backward timestamps']);
+ const resets=[['lc','Left'],['rc','Right'],['pc','Pellet']].filter(([k])=>counts[k]).map(([k,n])=>n+' '+counts[k]);
+ if(resets.length)out.push(['Counter resets',resets.join(', ')]);
+ if(jams)out.push(['Potential pellet jam',jams+' events >50; max '+maxMotor]);
+ return out;
+}
+
+function investigationPlot(f,reason,el){
+ f=qcSlice(f);
+ const rows=f.rows, valid=rows.filter(r=>finite(r.t)), byRow=!valid.length;
+ const a=byRow?rows:valid, start=byRow?0:valid.reduce((m,r)=>Math.min(m,r.t),Infinity);
+ const x=a.map((r,i)=>byRow?i+1:(r.t-start)/3600000);
+ const traces=[],shapes=[], ink='#c43b3b';
+ const add=(key,name,color,axis='y',mode='lines')=>{if(a.some(r=>finite(r[key])))traces.push({x,y:a.map(r=>finite(r[key])?r[key]:null),name,mode,yaxis:axis,line:{color,width:1.5,shape:'hv'},marker:{color,size:5},connectgaps:false})};
+ add('pc','Pellet counter','#253b52');
+ if(!traces.length){let n=0;traces.push({x,y:a.map(r=>n+=r.e==='Pellet'?1:0),name:'Recorded Pellet events (cumulative)',mode:'lines',line:{color:'#253b52',shape:'hv'}})}
+ const mark=(v)=>shapes.push({type:'line',xref:'x',yref:'paper',x0:v,x1:v,y0:0,y1:1,line:{color:ink,width:1,dash:'dash'}});
+ if(reason==='Potential pellet jam'){
+  add('mt','Motor turns','#d27b36','y2','markers');
+  const hits=a.map((r,i)=>({r,i})).filter(({r})=>finite(r.mt)&&r.mt>50);
+  traces.push({x:hits.map(({i})=>x[i]),y:hits.map(({r})=>r.mt),name:'Motor turns >50',mode:'markers',yaxis:'y2',marker:{color:ink,size:9,symbol:'diamond'}});
+  hits.forEach(({i})=>mark(x[i]));
+ }else if(reason==='Counter resets'){
+  add('lc','Left pokes','#388b83','y2');add('rc','Right pokes','#8b68ad','y2');
+  const last={};let prev;
+  rows.forEach(r=>{let reset=false;for(const k of ['pc','lc','rc'])if(finite(r[k])){if(finite(last[k])&&r[k]<last[k])reset=true;last[k]=r[k]}if(reset){if(byRow)mark(rows.indexOf(r)+1);else if(finite(r.t))mark((r.t-start)/3600000)}});
+ }else if(reason==='Recording gaps'){
+  for(let i=1;i<a.length;i++)if(a[i].t-a[i-1].t>28800000)shapes.push({type:'rect',xref:'x',yref:'paper',x0:x[i-1],x1:x[i],y0:0,y1:1,fillcolor:'rgba(220,150,55,.22)',line:{width:0},layer:'below'});
+ }
+ if(!byRow&&reason!=='Missing seconds'){
+  for(const tr of traces.filter(t=>t.mode==='lines'&&t.x===x)){const xx=[],yy=[];for(let i=0;i<x.length;i++){if(i&&x[i]-x[i-1]>4){xx.push((x[i]+x[i-1])/2);yy.push(null)}xx.push(x[i]);yy.push(tr.y[i])}tr.x=xx;tr.y=yy}
+ }
+ const plot=document.createElement('div');el.appendChild(plot);
+ Plotly.newPlot(plot,traces,{height:180,margin:{t:18,l:44,r:155,b:36},hovermode:'closest',showlegend:true,legend:{orientation:'v',x:1.25,xanchor:'left',y:1,yanchor:'top',font:{size:9}},xaxis:{title:byRow?'Recording row':'Elapsed hours',showgrid:false},yaxis:{title:'Pellets',showgrid:false,rangemode:'tozero'},yaxis2:{title:reason==='Potential pellet jam'?'Motor turns':'Poke counters',overlaying:'y',side:'right',showgrid:false,rangemode:'tozero',visible:traces.some(t=>t.yaxis==='y2')},shapes,font:{size:11}},{responsive:true,displayModeBar:false,displaylogo:false});
+}
+function bindInvestigationPlots(){
+ document.querySelectorAll('[data-investigation]').forEach(button=>button.onclick=()=>{
+  const panel=button.closest('tr').nextElementSibling.querySelector('.investigation-plot');
+  const same=panel.dataset.active===button.dataset.reason&&!panel.hidden;
+  panel.querySelectorAll('.js-plotly-plot').forEach(p=>Plotly.purge(p));
+  panel.replaceChildren();panel.hidden=same;panel.closest('tr').hidden=same;panel.dataset.active=button.dataset.reason;
+  button.closest('td').querySelectorAll('[data-investigation]').forEach(b=>b.setAttribute('aria-expanded',String(b===button&&!same)));
+  if(!same)investigationPlot(files[Number(button.dataset.investigation)],button.dataset.reason,panel);
+ });
+}
+function investigationList(retained){
+ const included=selectedFiles().filter(f=>!excludedFile(f)||overrides.get(f.name)===true||retained.has(f)||failures(f).includes('Possible RTC issue'));
+ const flagged=included.map(f=>[f,investigationWarnings(f)]).filter(([f,w])=>w.length);
+ return '<section style="margin:8px 0 18px"><h3>Files to investigate ('+flagged.length+' of '+included.length+')'+(flagged.length?'':'. <span class="qc-no-warnings">No warnings detected.</span>')+'</h3>'+(flagged.length?'<div class="scroll"><table><thead><tr><th style="width:44px;text-align:center;padding:4px 6px">Exclude</th><th>Filename</th><th>Warnings (click to inspect graph)</th></tr></thead><tbody>'+flagged.map(([f,w])=>'<tr><td style="vertical-align:middle;text-align:center;padding:4px 6px"><input style="width:12px;height:12px;min-height:0;padding:0;margin:0;vertical-align:middle" type="checkbox" data-qc-exclude="'+files.indexOf(f)+'" aria-label="Exclude '+esc(f.name)+'" '+(excludedFile(f)?'checked ':'')+(failures(f).length?'disabled ':'')+'></td><td>'+esc(f.name)+'</td><td>'+w.map(([reason,detail])=>'<button type="button" class="qc-chip" style="'+qcStyle(reason)+';cursor:pointer" data-investigation="'+files.indexOf(f)+'" data-reason="'+esc(reason)+'" aria-expanded="false" title="Click to inspect recording">'+esc(reason+' · '+detail)+'</button>').join(' ')+'</td></tr><tr hidden><td colspan="3"><div class="investigation-plot" hidden style="width:min(660px,100%);margin:0"></div></td></tr>').join('')+'</tbody></table></div>':'')+'</section>';
+}
+function exportKeyRow(f){
+ const excluded=excludedFile(f), rs=failures(f), notesKey=Object.keys(f.meta).find(k=>k.trim().toLowerCase()==='notes')||'Notes';
+ const notes=String(f.meta[notesKey]??'').split(';').map(x=>x.trim()).filter(Boolean);
+ const add=x=>{if(!notes.some(n=>n.toLowerCase()===x.toLowerCase()))notes.push(x)};
+ if(excluded){
+  if(overrides.get(f.name)===true)add('Manual exclusion');
+  if(rs.includes('Too few switches'))add('Insufficient switches');
+  if(rs.includes('Too few trials'))add('Insufficient trials');if(rs.includes('Too little time'))add('Insufficient duration');if(rs.includes('Possible RTC issue'))add('Possible RTC issue');if(rs.includes('Ambiguous key match'))add('Ambiguous key match');
+  if(investigationWarnings(f).some(([reason])=>reason==='Recording gaps'))add('Recording gap >8 h');
+ }else if(overrides.get(f.name)===false){
+  for(let i=notes.length-1;i>=0;i--)if(['manual exclusion','insufficient switches','insufficient trials','insufficient duration','possible rtc issue','recording gap >8 h'].includes(notes[i].toLowerCase()))notes.splice(i,1);
+ }
+ const row={filename:f.name,Session_type:f.meta.Session_type??'',Group:f.meta.Group??'',Exclude:excluded?'Yes':'No',...f.meta};row.filename=f.name;row.Exclude=excluded?'Yes':'No';
+ if(notesKey!=='Notes')delete row[notesKey];
+ row.Notes=notes.join('; ');
+ return row;
+}
+function inspect(){
+ bind('exportUpdatedKey',()=>save('FEDViz_key',files.map(exportKeyRow)));
+ const retained=new Set();
+ const scoped=selectedFiles(),ps=scoped.map(f=>profile(qcSlice(f)));if(nonSwitchingOnly())qc.switches=0;
+ $('body').innerHTML='<div id="qcReport" aria-live="polite"></div><div class="qc-grid">'+rangeControl('qTrials','Minimum trials',0,maximum(ps.map(p=>p.trials),qc.trials||1),qc.trials)+rangeControl('qSwitch','Minimum switches',0,maximum(ps.map(p=>p.switches),Math.max(3,qc.switches)),qc.switches)+rangeControl('qHours','Minimum time (hours)',0,Math.max(1,qc.hours,Math.ceil(maximum(scoped.map(qcHours),0))),qc.hours,1)+'</div><label style="display:block;margin:8px 0;font-size:12px"><input type="checkbox" id="qRTC" '+(qc.excludeRTC?'checked':'')+'> Exclude possible RTC issues</label><div id="investigationList"></div><div class="qc-group-legend" aria-label="Group colors">'+uniqueGroups(scoped,gx).map(g=>'<span><i style="background:'+esc(color(g))+'"></i>'+esc(g)+'</span>').join('')+'</div><div class="inspect-grid">'+scoped.map(f=>{const i=files.indexOf(f);return '<article class="trace-card" id="card'+i+'"><div class="trace-header"><h3>'+esc(subject(f))+' · '+esc(group(f,gx))+'</h3><div class="trace-note">'+profile(qcSlice(f)).trials+' trials · '+profile(qcSlice(f)).switches+' switches</div></div><div id="trace'+i+'"></div><div class="trace-status"></div></article>'}) .join('')+ '</div>';
+ function update(refreshList=true){scoped.forEach(f=>{const i=files.indexOf(f);let c=$('card'+i);const excluded=excludedFile(f),rs=excluded?reasons(f):[];c.classList.toggle('excluded-card',excluded);c.style.removeProperty('--qc-border');c.style.removeProperty('--qc-bg');c.style.removeProperty('border-image');if(rs.length){const palettes=rs.map(r=>qcColors[r]||['#cbd5e1','#f8fafc','#64748b']);c.style.setProperty('--qc-border',palettes[0][0]);c.style.setProperty('--qc-bg',rs.length===1?palettes[0][1]:'var(--qc-mixed-bg,#faf9fc)');if(rs.length>1){const stops=palettes.flatMap((p,j)=>[p[0]+' '+100*j/palettes.length+'%',p[0]+' '+100*(j+1)/palettes.length+'%']).join(',');c.style.setProperty('--qc-border','transparent');c.style.background='linear-gradient(var(--qc-mixed-bg,#faf9fc),var(--qc-mixed-bg,#faf9fc)) padding-box,linear-gradient(90deg,'+stops+') border-box'}else c.style.removeProperty('background')}else c.style.removeProperty('background');c.querySelector('.trace-status').innerHTML=excluded?'Excluded · '+rs.map(r=>qcChip(r)).join(' '):''});$('qcReport').innerHTML=qcReport();updateSummary();updateExcludeLink();const list=$('investigationList');if(!refreshList)return;list.querySelectorAll('.js-plotly-plot').forEach(p=>Plotly.purge(p));list.innerHTML=investigationList(retained);bindInvestigationPlots();document.querySelectorAll('[data-qc-exclude]').forEach(el=>el.onchange=()=>{const f=files[el.dataset.qcExclude];retained.add(f);setExclude(f,el.checked);update(false)})}
+ for(const [id,k] of [['qTrials','trials'],['qSwitch','switches'],['qHours','hours']])$(id).oninput=e=>{qc[k]=+e.target.value;if(k==='switches'&&!nonSwitchingOnly())banditSwitchMin=qc.switches;savePreferences();$(id+'Value').textContent=qc[k];update()};
+ $('qRTC').onchange=e=>{qc.excludeRTC=e.target.checked;savePreferences();update()};
+ if(nonSwitchingOnly())$('qSwitch').disabled=true;
+ scoped.forEach(f=>{const i=files.indexOf(f);
+ const a=qcSlice(f).rows.filter(choice),x=a.map((_,k)=>k+1),y=[];let left=0;
+ a.forEach((r,k)=>{left+=r.e==='Left';if(k>=10)left-=a[k-10].e==='Left';y.push(k>=9?left/10:null)});
+ const traces=[{x,y:a.map(r=>finite(r.pl)?r.pl/100:null),mode:'lines',name:'Programmed P(left reward)',line:{color:'#8795a4',width:1.2}},{x,y,mode:'lines',name:'P(left choice), 10 trials',line:{color:color(group(f,gx)),width:1.6}}];
+ Plotly.newPlot('trace'+i,traces,{height:98,margin:{t:3,l:25,r:5,b:23},showlegend:false,xaxis:{title:{text:'Trial',font:{size:9}},showgrid:false},yaxis:{range:[-.05,1.05],tickvals:[0,.5,1],showgrid:false},font:{size:9}},{responsive:true,displayModeBar:false});
+ });update();
+}
