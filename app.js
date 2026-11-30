@@ -1209,14 +1209,35 @@ function runScientificValidation(){
  }finally{Object.assign(slice,snapshot.slice);Object.assign(qc,snapshot.qc);mealGap=snapshot.gap;mealMinimum=snapshot.minimum;logs.splice(0,logs.length,...snapshot.logs)}
  return results;
 }
-function showValidation(){
- const results=runScientificValidation(),passed=results.filter(r=>r.Status==='PASS').length,version=document.querySelector('.app-version').textContent;
- $('validationSummary').textContent=passed+' of '+results.length+' tests passed · '+version;
- $('validationResults').innerHTML=table(results);
- $('validationResults').querySelectorAll('tbody tr').forEach((tr,i)=>tr.classList.add(results[i].Status==='PASS'?'validation-pass':'validation-fail'));
- $('validationDownload').onclick=()=>save('FEDViz_validation',results.map(r=>({Version:version,...r})));
- $('validationDialog').showModal();
+let validationRun=0;
+async function showValidation(){
+ const run=++validationRun,dialog=$('validationDialog'),summary=$('validationSummary'),output=$('validationResults'),download=$('validationDownload');
+ const version=document.querySelector('.app-version').textContent;
+ output.replaceChildren();summary.textContent='Running validation tests · '+version;download.disabled=true;download.onclick=null;
+ if(!dialog.open)dialog.showModal();
+ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ await delay(60);
+ if(run!==validationRun||!dialog.open)return;
+ const results=runScientificValidation();
+ output.innerHTML=table(results);
+ const rows=Array.from(output.querySelectorAll('tbody tr'));
+ rows.forEach(tr=>tr.hidden=true);
+ let passed=0,failed=0;
+ for(let i=0;i<results.length;i++){
+  await delay(110);
+  if(run!==validationRun||!dialog.open)return;
+  const pass=results[i].Status==='PASS',tr=rows[i];
+  if(pass)passed++;else failed++;
+  if(tr){tr.hidden=false;tr.classList.add(pass?'validation-pass':'validation-fail');
+   if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches&&tr.animate)tr.animate([{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'translateY(0)'}],{duration:180,easing:'ease-out'});
+  }
+  summary.textContent=(i+1)+' of '+results.length+' completed · '+passed+' passed · '+failed+' failed';
+ }
+ summary.textContent=passed+' of '+results.length+' tests passed · '+version;
+ download.onclick=()=>save('FEDViz_validation',results.map(r=>({Version:version,...r})));
+ download.disabled=false;
 }
+$('validationDialog').addEventListener('close',()=>{validationRun++});
 
 bind('runValidation',showValidation);
 bind('saveSession',saveVizSession);
