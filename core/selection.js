@@ -1,0 +1,181 @@
+// FEDViz — core/selection.js
+const modeTrials=()=>['Trials','Both'].includes(slice.mode),modeTime=()=>['Time','Both'].includes(slice.mode);
+// Use the first occurrence of the selected clock time at or after recording start.
+const SYNC_DAY=86400000,SYNC_MIN=60000;
+function defaultSynchronization(fs){
+ const durations=fs.map(f=>profile(f).minutes).filter(v=>finite(v)&&v>=0);
+ return durations.some(v=>v<24*60)?'None':'ClockTime';
+}
+function applyDefaultSynchronization(fs=selectedFiles()){
+ if(!slice.syncManual&&fs.length){slice.syncMode=defaultSynchronization(fs);slice.syncDay=null;}
+}
+function syncActive(){return slice.syncMode!=='None'}
+function clockLabel(minute){return String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0')}
+function dateLabel(day){return finite(day)?new Date(day*SYNC_DAY).toISOString().slice(0,10):'No timestamp data'}
+function syncEnd(){return syncActive()&&(slice.timeEdge==='Last'||slice.trialEdge==='Last')}
+function alignedBounds(f){
+ const p=profile(f);let start=p.first,end=p.last;
+ if(!syncActive())return {start,end};
+ if(!finite(start)||!finite(end))return {start:NaN,end:NaN};
+ const last=syncEnd(),anchor=last?end:start;
+ let t;
+ if(slice.syncMode==='DateTime')t=finite(slice.syncDay)?slice.syncDay*SYNC_DAY+slice.syncMinute*SYNC_MIN:NaN;
+ else {t=Math.floor(anchor/SYNC_DAY)*SYNC_DAY+slice.syncMinute*SYNC_MIN;if(last&&t>anchor)t-=SYNC_DAY;if(!last&&t<anchor)t+=SYNC_DAY}
+ if(last)end=t;else start=t;
+ return {start,end};
+}
+function alignedStart(f){return alignedBounds(f).start}
+function alignedRows(f){
+ if(!syncActive())return f.rows;
+ const {start,end}=alignedBounds(f);return f.rows.filter(r=>finite(r.t)&&r.t>=start&&r.t<=end);
+}
+function sliceRows(f){
+ if(slice.mode==='All data'&&!syncActive())return f.rows;
+ const rows=alignedRows(f),{start,end}=alignedBounds(f),trialCount=rows.filter(choice).length,trialN=slice.trialN??trialCount,minutes=(slice.timeN??Infinity)*60;
+ let n=0;
+ return rows.filter(r=>{
+   if(choice(r))n++;
+   if(modeTrials()&&trialN<trialCount&&(slice.trialEdge==='First'?n>trialN:n<=trialCount-trialN))return false;
+   if(!modeTime())return true;
+   const elapsed=(slice.timeEdge==='First'?r.t-start:end-r.t)/60000;
+   return finite(elapsed)&&elapsed>=0&&elapsed<=minutes;
+ });
+}
+const qcSliceCache=new WeakMap();
+function qcSlice(f){
+ if(slice.mode==='All data'&&!syncActive())return f;
+ const key=JSON.stringify([slice.mode,slice.trialN,slice.trialEdge,slice.timeN,slice.timeEdge,slice.syncMode,slice.syncMinute,slice.syncDay]);
+ const cached=qcSliceCache.get(f);if(cached&&cached.key===key&&cached.source===f.rows)return cached.value;
+ const rows=sliceRows(f),value={...f,rows,profile:null,secondsOK:f.secondsOK&&rows.every(r=>finite(r.t))};
+ qcSliceCache.set(f,{key,source:f.rows,value});return value;
+}
+function sliceFile(f){
+ const rows=sliceRows(f),p=profile(f),{start,end}=alignedBounds(f);
+ if(slice.mode==='All data'&&!syncActive())return f;
+ let out={...f,rows,profile:null,secondsOK:f.secondsOK&&rows.every(r=>finite(r.t))};
+ let first=Math.max(p.first,start),last=Math.min(p.last,end);
+ if(modeTime()){if(slice.timeEdge==='First')last=Math.min(last,start+slice.timeN*3600000);else first=Math.max(first,end-slice.timeN*3600000)}
+ if(modeTrials()){
+  const choices=alignedRows(f).filter(choice);
+  if(choices.length>slice.trialN){
+   if(slice.trialEdge==='Last')first=Math.max(first,choices[choices.length-slice.trialN].t);
+   else last=Math.min(last,choices[slice.trialN].t);
+  }
+ }
+ out.alignedStart=first;out.observedStart=first;out.alignedEnd=last;
+ calc(out);return out;
+}
+function meetsWindow(f,checkLength=false){
+ const p=profile(f),{start,end}=alignedBounds(f);
+ if(syncActive()&&(!finite(start)||!finite(end)||end<start||p.last<start||p.first>end))return false;
+ if(!slice.requireFull&&!checkLength)return true;
+ if(syncActive()&&(p.first>start||p.last<end))return false;
+ if(slice.mode==='All data')return true;
+ const trials=modeTrials()?profile(qcSlice(f)).trials:p.trials,minutes=(end-start)/60000;
+ return (!modeTrials()||trials>=slice.trialN)&&(!modeTime()||(finite(minutes)&&minutes>=60*slice.timeN));
+}
+function analyzed(){return active().filter(f=>meetsWindow(f)).map(sliceFile).filter(f=>profile(f).trials>0||((isFR1(f)||isPR1(f)||view==='Meal analysis'||view==='Circadian')&&f.rows.length>0))}
+function emptyAnalysisReasons(fs){
+ const counts=new Map(),add=k=>counts.set(k,(counts.get(k)||0)+1);
+ for(const f of fs){
+  const p=profile(f);
+  if(!p.trials){add('No Left/Right choice events in the original recording');continue}
+  if(syncActive()){
+   const {start,end}=alignedBounds(f);
+   if(!finite(start)||!finite(end)||end<start||p.last<start||p.first>end||
+      (slice.requireFull&&(p.first>start||p.last<end))||!alignedRows(f).some(choice)){
+    add('Circadian synchronization: no usable trials at the selected alignment time');continue;
+   }
+  }
+  if(!meetsWindow(f)||!sliceRows(f).some(choice)){add('Data selection: requested hours/trials window is too short or not covered');continue}
+  const rs=failures(f);
+  if(rs.length){for(const reason of rs)add('Quality Control: '+reason);continue}
+  if(overrides.get(f.name)??keyExcludes(f)){add(overrides.get(f.name)===true?'Manually excluded':'Excluded in metadata key');continue}
+  add('No eligible data after filtering');
+ }
+ return [...counts];
+}
+function showEmptyAnalysis(){
+ const fs=selectedFiles(),reasons=emptyAnalysisReasons(fs);
+ $('summary').textContent='0 of '+fs.length+' recordings retained';
+ const alignment= reasons.some(([reason])=>reason.startsWith('Circadian synchronization'));
+ const selection=alignment||reasons.some(([reason])=>reason.startsWith('Data selection'));
+ const qcIssue=reasons.some(([reason])=>reason.startsWith('Quality Control')||reason.includes('excluded')||reason.includes('Excluded'));
+ $('body').innerHTML='<h2>No eligible recordings</h2>'+(fs.length?'<p>Here is why recordings are not available in the current analysis:</p><ul>'+reasons.map(([reason,n])=>'<li><strong>'+n+' of '+fs.length+'</strong> — '+esc(reason)+'</li>').join('')+'</ul><p>QC reasons can overlap; alignment and selection are checked first.</p>':'<p>Select a task type on the Upload tab.</p>')+(alignment?'<p>For short behavioral sessions, turn off circadian synchronization to retain trials at their original recording times.</p>':'')+'<div class="actions">'+(alignment?btn('Turn off synchronization','emptyDisableSync'):'')+(selection?btn('Review data selection','emptySelection'):'')+(qcIssue?btn('Review quality control','emptyQC'):'')+(!fs.length?btn('Go to Upload','emptyUpload'):'')+'</div>';
+ if($('emptyDisableSync'))bind('emptyDisableSync',()=>{slice.syncManual=true;slice.syncMode='None';savePreferences();render()});
+ if($('emptySelection'))bind('emptySelection',()=>{view='Data Selection';render()});
+ if($('emptyQC'))bind('emptyQC',()=>{view='Quality Control';render()});
+ if($('emptyUpload'))bind('emptyUpload',()=>switchTab(0));
+}
+function hist(id,full,retained,units,range,max){
+ const bins=Math.min(24,Math.max(4,Math.ceil(Math.sqrt(full.length)))),width=units==='Trials'?Math.max(1,Math.ceil(max/bins)):Math.max(.01,max/bins);
+ const n=Math.floor(max/width)+1,centers=Array.from({length:n},(_,i)=>(i+.5)*width);
+ const counts=values=>{let c=Array(n).fill(0);values.filter(finite).forEach(v=>c[Math.min(n-1,Math.max(0,Math.floor(v/width)))]++);return c};
+ const data=[{x:centers,y:counts(full),width:width*.95,type:'bar',name:'Full recording',marker:{color:'#c8d2dc'}},{x:centers,y:counts(retained),width:width*.65,type:'bar',name:'Retained',marker:{color:'#3576af'}}];
+ Plotly.react(id,data,{height:190,barmode:'overlay',margin:{l:42,r:10,t:27,b:35},legend:{orientation:'h',x:0,y:1.04,yanchor:'bottom',font:{size:10}},font:{size:10},xaxis:{title:units,range:[0,n*width],showgrid:false},yaxis:{title:'Recordings',rangemode:'tozero',showgrid:false},shapes:range?[{type:'rect',xref:'x',yref:'paper',x0:range[0],x1:range[1],y0:0,y1:1,layer:'below',line:{width:0},fillcolor:'rgba(240,173,56,.28)'}]:[]},{displayModeBar:false,responsive:true});
+}
+function slicer(){
+ const candidates=selectedFiles().filter(f=>!qc.excludeRTC||!rtcIssues(f).length),fs=candidates.filter(f=>!(overrides.get(f.name)??keyExcludes(f))),ps=fs.map(profile),all=candidates.map(profile);
+ const nt=maximum(all.map(p=>p.trials),1),hours=maximum(all.map(p=>p.minutes/60),0.01);
+ const trialMax=Math.max(300,slice.trialN??300,25*Math.ceil(nt/25)),hourMax=Math.max(36,slice.timeN??36,12*Math.ceil(hours/12));
+ const firsts=all.map(p=>p.first).filter(finite);
+ function windowControl(key,label,max,step){
+  const count=slice[key+'N']??max;
+  return '<div><div class="edge-options">'+['First','Last'].map(edge=>'<label><input type="radio" name="'+key+'Edge" value="'+edge+'" '+(slice[key+'Edge']===edge?'checked':'')+'> '+edge+'</label>').join('')+'</div>'+rangeControl(key+'N',label,step,max,count,step)+'</div>';
+ }
+ $('summary').innerHTML='<span id="sliceCounts"></span><span id="shortCount"></span><label class="slice-include"><input type="checkbox" id="includeShort" '+(!slice.requireFull?'checked':'')+'> Include incomplete files in analysis</label>';
+ $('body').innerHTML='<div class="compact-sync"><div class="compact-sync-labels"><label for="syncMinute" style="font-weight:600"><span id="syncDirection">'+(syncEnd()?'Align end at':'Align start at')+'</span> <output id="syncMinuteValue">'+clockLabel(slice.syncMinute)+'</output></label></div><div id="syncSliders"><div><label class="range-control"><input aria-label="Circadian alignment time" type="range" id="syncMinute" min="0" max="1380" step="60" value="'+slice.syncMinute+'"></label><div class="sync-clock-ticks" aria-hidden="true">'+[0,6,12,18,23].map(h=>'<span style="left:'+(100*h/23)+'%">'+clockLabel(h*60)+'</span>').join('')+'</div></div></div><label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="noSync" '+(!syncActive()?'checked':'')+'> Don’t synchronize by circadian time</label></div><div class="slice-charts slice-controls">'+windowControl('trial','Trials to analyze',trialMax,25)+windowControl('time','Hours to analyze',hourMax,12)+'</div><div class="slice-charts compact-histograms"><div><div id="trialHist"></div></div><div><div id="timeHist"></div></div></div>';
+ function refresh(){
+  const aligned=syncActive();
+  $('syncSliders').style.opacity=aligned?'1':'.45';
+  $('noSync').checked=!aligned;
+  $('syncMinute').disabled=!aligned||!firsts.length;
+  $('syncMinuteValue').textContent=clockLabel(slice.syncMinute);$('syncDirection').textContent=syncEnd()?'Align end at':'Align start at';
+  for(const k of ['trial','time']){
+    const off=k==='trial'?!modeTrials():!modeTime();
+    $(k+'N').disabled=off;
+    document.querySelectorAll('[name='+k+'Edge]').forEach(el=>{el.checked=slice[k+'Edge']===el.value;el.disabled=false});
+  }
+  $('includeShort').disabled=slice.mode==='All data'&&!aligned;
+  if(modeTrials()&&slice.trialN===null)slice.trialN=trialMax;if(modeTime()&&slice.timeN===null)slice.timeN=hourMax;
+  const eligible=fs.filter(f=>meetsWindow(f));
+  const retained=eligible.map(f=>{const o=sliceFile(f),p=profile(o);return {...p,minutes:finite(o.observedStart)&&finite(o.alignedEnd)?(o.alignedEnd-o.observedStart)/60000:p.minutes}});
+  hist('trialHist',ps.map(p=>p.trials),retained.map(p=>p.trials),'Trials',modeTrials()?[0,Math.min(slice.trialN??trialMax,nt)]:null,nt);
+  hist('timeHist',ps.map(p=>p.minutes/60),retained.map(p=>p.trials?p.minutes/60:0),'Hours',modeTime()?[0,Math.min(slice.timeN??hourMax,hours)]:null,hours);
+  const usable=retained.filter(p=>p.trials>0),retainedCount=usable.length;
+  const averageTrials=retainedCount?Math.round(usable.reduce((s,p)=>s+p.trials,0)/retainedCount):0;
+  const durations=usable.map(p=>p.minutes/60).filter(finite);
+  const averageHours=durations.length?mean(durations).toFixed(1):'N/A';
+  $('sliceCounts').textContent=retainedCount?'Including an average of '+averageTrials+' trials'+(durations.length?' at '+averageHours+' hours':'')+' per file.':'No recordings retained.';
+  const notes=[];if(qc.excludeRTC&&candidates.length<selectedFiles().length)notes.push((selectedFiles().length-candidates.length)+' files excluded for possible RTC issues');const limits=[...(modeTime()?[slice.timeN+' hours']:[]),...(modeTrials()?[slice.trialN+' trials']:[])];
+  let shortCount=0,noStart=0;
+  for(const f of fs){
+   if(meetsWindow(f,true))continue;
+   const p=profile(f),{start,end}=alignedBounds(f),valid=finite(start)&&finite(end);
+   const minutes=valid?Math.max(0,(Math.min(end,p.last)-Math.max(start,p.first))/60000):NaN;
+   const trials=modeTrials()?profile(qcSlice(f)).trials:p.trials;
+   const tooShort=(modeTime()&&valid&&minutes<60*slice.timeN)||(modeTrials()&&trials<slice.trialN);
+   if(tooShort)shortCount++;
+   else noStart++;
+  }
+  if(limits.length&&shortCount)notes.push(shortCount+' '+(shortCount===1?'file does':'files do')+' not meet '+limits.join(' and ')+' within the selected window');
+  if(noStart)notes.push(noStart+' '+(noStart===1?'file does':'files do')+' not cover the selected alignment time');
+  $('shortCount').textContent=notes.length?notes.join(' · '):'';
+ }
+ function updateMode(){slice.mode=slice.trialEdge?(slice.timeEdge?'Both':'Trials'):(slice.timeEdge?'Time':'All data')}
+ $('noSync').onchange=e=>{slice.syncManual=true;slice.syncMode=e.target.checked?'None':'ClockTime';if(syncActive()&&slice.trialEdge&&slice.timeEdge)slice.trialEdge=slice.timeEdge;updateMode();refresh()};
+ $('syncMinute').oninput=e=>{slice.syncManual=true;slice.syncMinute=+e.target.value;$('syncMinuteValue').textContent=clockLabel(slice.syncMinute)};
+ $('syncMinute').onchange=refresh;
+ $('includeShort').onchange=e=>{slice.requireFull=!e.target.checked;refresh()};
+ for(const k of ['trial','time']){
+   $(k+'N').oninput=e=>{slice[k+'N']=+e.target.value;$(k+'NValue').textContent=e.target.value;refresh()};
+   document.querySelectorAll('[name='+k+'Edge]').forEach(el=>el.onclick=()=>{slice[k+'Edge']=slice[k+'Edge']===el.value?null:el.value;if(syncActive()&&slice[k+'Edge']){const other=k==='trial'?'time':'trial';if(slice[other+'Edge'])slice[other+'Edge']=slice[k+'Edge']}updateMode();refresh()});
+ }
+ refresh();
+}
+function updateSummary(){const el=$('summary');if(view==='Quality Control'){const detail=qcReport(),scoped=selectedFiles(),excluded=scoped.filter(excludedFile).length,passed=scoped.length>0&&excluded===0&&scoped.every(f=>investigationWarnings(f).length===0);el.innerHTML='<h3 style="margin:0">'+excluded+' of '+scoped.length+' recordings excluded'+(passed?' <span class="qc-all-passed">- all files passed QC</span>':'')+'</h3>'+(detail?'<span class="qc-reasons">'+detail+'</span>':'')}else el.textContent=active().length+' of '+selectedFiles().length+' recordings included'}
+function updateExcludeLink(){
+ if(!$('excludeLink'))return;
+ $('excludeLink').textContent='Excluded ('+selectedFiles().filter(excludedFile).length+')';
+ document.querySelectorAll('[data-review]').forEach(el=>{const f=files[el.dataset.review],failed=failures(f);el.checked=excludedFile(f);el.disabled=failed.length>0;el.parentElement.title=failed.length?f.name+' · '+failed.join(', '):f.name});
+}
