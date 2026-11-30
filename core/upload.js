@@ -16,8 +16,59 @@ function folderRecordingFiles(list){return Array.from(list).filter(file=>/\.csv$
 function recordingUploadPath(file){return file.webkitRelativePath||file.name}
 let loadedSources=[];
 let uploadWarnings=[];
-async function load(list){if(datasetBusy)return;if(demoMode){alert('Clear the synthetic sample before loading recordings.');return}let pending=[],sources=[];uploadWarnings=[];async function add(name,txt){try{if([...files,...pending].some(f=>f.name===name))throw Error('already loaded');let f=parse(name,txt);f.contentFingerprint=await recordingFingerprint(txt);if(files.some(other=>other.name===name))throw Error('already loaded');pending.push(f)}catch(e){logs.push(name+' · '+e.message);if(e.message!=='already loaded')uploadWarnings.push(name+' — '+e.message)}}for(let file of list){try{const before=pending.length;if(/\.zip$/i.test(file.name)){let z=await JSZip.loadAsync(file.originalFile||file),csv=Object.values(z.files).filter(item=>!item.dir&&/\.csv$/i.test(item.name)&&!item.name.includes('__MACOSX'));if(!csv.length)throw Error('No CSV recordings found in ZIP');for(let item of csv)await add(file.webkitRelativePath?file.webkitRelativePath+'/'+item.name:item.name,await item.async('string'))}else if(/\.csv$/i.test(file.name))await add(recordingUploadPath(file),await file.text());else throw Error('Unsupported recording file; choose a FED CSV or ZIP');if(pending.length>before)sources.push(file.webkitRelativePath||file.name)}catch(e){logs.push(file.name+' · '+e.message);uploadWarnings.push(file.name+' — '+e.message)}}files.push(...pending);if(key.length){for(const f of pending){match(f,files);calc(f)}for(const f of files){if(pending.includes(f)||f.status!=='Matched')continue;const hits=keyMatches(f,key,files);if(hits===null){f.meta={...f.baseMeta};f.status='Ambiguous';calc(f)}}}loadedSources.push(...sources);render();if(pending.length)await rememberDataset()}
 
+let importingFED=false;
+const uploadYield=()=>new Promise(resolve=>setTimeout(resolve,0));
+function uploadProgress(status,detail='',done=null,total=1){
+ const panel=$('fedUploadProgress'),meter=$('fedUploadMeter');panel.hidden=false;
+ $('fedUploadStatus').textContent=status;$('fedUploadDetail').textContent=detail;
+ meter.max=Math.max(1,total);if(done===null)meter.removeAttribute('value');else meter.value=done;
+}
+async function load(list){
+ if(datasetBusy||importingFED)return;if(demoMode){alert('Clear the synthetic sample before loading recordings.');return}
+ importingFED=true;$('fileInput').disabled=true;
+ let pending=[],sources=[],jobs=[],done=0,skipped=0;uploadWarnings=[];
+ const names=new Set(files.map(f=>f.name));
+ try{
+  uploadProgress('Preparing import…',list.length+' selected files or archives');await uploadYield();
+  for(let i=0;i<list.length;i++){
+   const file=list[i];uploadProgress('Scanning files…',(i+1)+' / '+list.length+' · '+file.name,i,list.length);await uploadYield();
+   try{
+    if(/\.zip$/i.test(file.name)){
+     const z=await JSZip.loadAsync(file.originalFile||file),csv=Object.values(z.files).filter(item=>!item.dir&&/\.csv$/i.test(item.name)&&!item.name.includes('__MACOSX'));
+     if(!csv.length)throw Error('No CSV recordings found in ZIP');
+     for(const item of csv)jobs.push({file,name:file.webkitRelativePath?file.webkitRelativePath+'/'+item.name:item.name,read:()=>item.async('string')});
+    }else if(/\.csv$/i.test(file.name))jobs.push({file,name:recordingUploadPath(file),read:()=>file.text()});
+    else throw Error('Unsupported recording file; choose a FED CSV or ZIP');
+   }catch(e){logs.push(file.name+' · '+e.message);uploadWarnings.push(file.name+' — '+e.message)}
+  }
+  const acceptedSources=new Set();
+  for(const job of jobs){
+   uploadProgress('Importing recordings · '+done+' / '+jobs.length,job.name,done,jobs.length);await uploadYield();
+   try{
+    if(names.has(job.name))throw Error('already loaded');
+    const txt=await job.read(),f=parse(job.name,txt);f.contentFingerprint=await recordingFingerprint(txt);
+    if(names.has(job.name))throw Error('already loaded');names.add(job.name);pending.push(f);acceptedSources.add(job.file);
+   }catch(e){skipped++;logs.push(job.name+' · '+e.message);if(e.message!=='already loaded')uploadWarnings.push(job.name+' — '+e.message)}
+   done++;
+  }
+  sources=[...acceptedSources].map(file=>file.webkitRelativePath||file.name);
+  files.push(...pending);
+  if(key.length){
+   let n=0;const all=files.length,added=new Set(pending);
+   for(const f of files){
+    uploadProgress('Matching metadata · '+n+' / '+all,f.name,n,all);await uploadYield();
+    if(added.has(f)){match(f,files);calc(f)}
+    else if(f.status==='Matched'&&keyMatches(f,key,files)===null){f.meta={...f.baseMeta};f.status='Ambiguous';calc(f)}
+    n++;
+   }
+  }
+  loadedSources.push(...sources);uploadProgress('Updating analysis…',pending.length+' new recordings loaded');await uploadYield();render();
+  if(pending.length){uploadProgress('Saving dataset locally…','Keeping recordings available in this browser');await uploadYield();await rememberDataset()}
+  uploadProgress('Import complete',pending.length+' recordings loaded'+(skipped?' · '+skipped+' skipped':'')+(uploadWarnings.length?' · '+uploadWarnings.length+' warnings':''),1,1);
+ }catch(e){uploadProgress('Import interrupted',e.message);console.error(e);render()}
+ finally{importingFED=false;$('fileInput').disabled=false}
+}
 // Capture directory entries synchronously during the drop event; read every batch of children.
 async function droppedRecordingFiles(transfer){
  const items=Array.from(transfer.items||[]).filter(i=>i.kind==='file');
