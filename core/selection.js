@@ -29,7 +29,42 @@ function alignedRows(f){
  if(!syncActive())return f.rows;
  const {start,end}=alignedBounds(f);return f.rows.filter(r=>finite(r.t)&&r.t>=start&&r.t<=end);
 }
-function sliceRows(f){
+// Find block boundaries in the original recording before applying a time or trial cut.
+function recordingBlocks(rows,pr){
+ const blocks=[];let start=0,initial=false,prev=null,counter=null,rich='',peak=0;
+ const finish=(end,complete,marker=-1)=>{if(end>=start)blocks.push({start,end,initial,complete,marker})};
+ for(let i=0;i<rows.length;i++){
+  const r=rows[i],b=r.bpc,side=['Left','Right'].includes(r.rich)?r.rich:'';
+  const restart=prev&&(r.concat!==prev.concat||r.e==='Startup'||(finite(r.t)&&finite(prev.t)&&r.t<prev.t));
+  if(!prev||restart){if(prev)finish(i-1,!pr&&peak>=20);start=i;initial=finite(b)&&b===0;counter=null;rich='';peak=0}
+  const reset=!restart&&counter!==null&&finite(b)&&b<counter;
+  const reversal=!pr&&!restart&&rich&&side&&side!==rich;
+  if(reset||reversal){
+   // A reward row carrying the new block counter may belong to the preceding block.
+   const reward=r.e==='Pellet'&&!pr,cut=reward?i+1:i;
+   finish(cut-1,pr?reset&&b===0:!!(reversal||peak>=20),pr&&reset&&b===0?i:-1);
+   start=cut;initial=true;peak=0;counter=null;rich='';
+  }
+  if(finite(b)){if(counter===null&&i===start&&b===0)initial=true;counter=b;peak=Math.max(peak,b)}
+  if(side)rich=side;prev=r;
+ }
+ if(rows.length)finish(rows.length-1,!pr&&peak>=20);
+ return blocks;
+}
+function blockTrimEnabled(f){return (isBandit(f)||isPR1(f))&&(slice.omitInitialBlock||slice.omitFinalBlock)}
+function trimIncompleteBlocks(f,rows,omitInitial=slice.omitInitialBlock,omitFinal=slice.omitFinalBlock){
+ if(!rows.length||(!omitInitial&&!omitFinal)||(!isBandit(f)&&!isPR1(f)))return rows;
+ // Without a counter, completeness at the recording edges cannot be established reliably.
+ if(!f.rows.some(r=>finite(r.bpc)))return rows;
+ const pr=isPR1(f),indices=new Map(f.rows.map((r,i)=>[r,i])),first=indices.get(rows[0]),last=indices.get(rows.at(-1));
+ const blocks=recordingBlocks(f.rows,pr).filter(b=>b.end>=first&&b.start<=last);
+ if(!blocks.length)return rows;
+ let lo=first,hi=last;
+ if(omitInitial){const b=blocks.find(b=>b.initial&&b.start>=first);if(!b)return [];lo=b.start}
+ if(omitFinal){const b=blocks.slice().reverse().find(b=>b.complete&&b.end<=last&&(b.marker<0||b.marker<=last));if(!b)return [];hi=b.marker>=0?b.marker:b.end}
+ return lo<=hi?rows.filter(r=>{const i=indices.get(r);return i>=lo&&i<=hi}):[];
+}
+function rawSliceRows(f){
  if(slice.mode==='All data'&&!syncActive())return f.rows;
  const rows=alignedRows(f),{start,end}=alignedBounds(f),trialCount=rows.filter(choice).length,trialN=slice.trialN??trialCount,minutes=(slice.timeN??Infinity)*60;
  let n=0;
@@ -41,17 +76,18 @@ function sliceRows(f){
    return finite(elapsed)&&elapsed>=0&&elapsed<=minutes;
  });
 }
+function sliceRows(f){return trimIncompleteBlocks(f,rawSliceRows(f))}
 const qcSliceCache=new WeakMap();
 function qcSlice(f){
- if(slice.mode==='All data'&&!syncActive())return f;
- const key=JSON.stringify([slice.mode,slice.trialN,slice.trialEdge,slice.timeN,slice.timeEdge,slice.syncMode,slice.syncMinute,slice.syncDay]);
+ if(slice.mode==='All data'&&!syncActive()&&!blockTrimEnabled(f))return f;
+ const key=JSON.stringify([slice.mode,slice.trialN,slice.trialEdge,slice.timeN,slice.timeEdge,slice.syncMode,slice.syncMinute,slice.syncDay,slice.omitInitialBlock,slice.omitFinalBlock,effectiveSession(f)]);
  const cached=qcSliceCache.get(f);if(cached&&cached.key===key&&cached.source===f.rows)return cached.value;
  const rows=sliceRows(f),value={...f,rows,profile:null,secondsOK:f.secondsOK&&rows.every(r=>finite(r.t))};
  qcSliceCache.set(f,{key,source:f.rows,value});return value;
 }
 function sliceFile(f){
  const rows=sliceRows(f),p=profile(f),{start,end}=alignedBounds(f);
- if(slice.mode==='All data'&&!syncActive())return f;
+ if(slice.mode==='All data'&&!syncActive()&&!blockTrimEnabled(f))return f;
  let out={...f,rows,profile:null,secondsOK:f.secondsOK&&rows.every(r=>finite(r.t))};
  let first=Math.max(p.first,start),last=Math.min(p.last,end);
  if(modeTime()){if(slice.timeEdge==='First')last=Math.min(last,start+slice.timeN*3600000);else first=Math.max(first,end-slice.timeN*3600000)}
@@ -62,6 +98,7 @@ function sliceFile(f){
    else last=Math.min(last,choices[slice.trialN].t);
   }
  }
+ if(blockTrimEnabled(f)){const raw=rawSliceRows(f);if(rows[0]!==raw[0])first=rows[0]?.t??NaN;if(rows.at(-1)!==raw.at(-1))last=rows.at(-1)?.t??NaN;}
  out.alignedStart=first;out.observedStart=first;out.alignedEnd=last;
  calc(out);return out;
 }
@@ -71,7 +108,7 @@ function meetsWindow(f,checkLength=false){
  if(!slice.requireFull&&!checkLength)return true;
  if(syncActive()&&(p.first>start||p.last<end))return false;
  if(slice.mode==='All data')return true;
- const trials=modeTrials()?profile(qcSlice(f)).trials:p.trials,minutes=(end-start)/60000;
+ const trials=modeTrials()?rawSliceRows(f).filter(choice).length:p.trials,minutes=(end-start)/60000;
  return (!modeTrials()||trials>=slice.trialN)&&(!modeTime()||(finite(minutes)&&minutes>=60*slice.timeN));
 }
 function analyzed(){return active().filter(f=>meetsWindow(f)).map(sliceFile).filter(f=>profile(f).trials>0||((isFR1(f)||isPR1(f)||view==='Meal analysis'||view==='Circadian')&&f.rows.length>0))}
@@ -87,6 +124,7 @@ function emptyAnalysisReasons(fs){
     add('Circadian synchronization: no usable trials at the selected alignment time');continue;
    }
   }
+  if(blockTrimEnabled(f)&&rawSliceRows(f).some(choice)&&!sliceRows(f).some(choice)){add('Data selection: no trials remain after incomplete-block trimming');continue}
   if(!meetsWindow(f)||!sliceRows(f).some(choice)){add('Data selection: requested hours/trials window is too short or not covered');continue}
   const rs=failures(f);
   if(rs.length){for(const reason of rs)add('Quality Control: '+reason);continue}
@@ -145,6 +183,10 @@ function slicer(){
     <label class="selection-option"><input type="checkbox" id="includeShort" ${!slice.requireFull?'checked':''}> Include recordings that fall short of the window</label>
     <p id="shortCount" class="selection-notes" role="status"></p>
    </fieldset>
+   ${selectedFiles().some(f=>isBandit(f)||isPR1(f))?`<fieldset class="selection-card"><legend>Incomplete blocks</legend>
+    <div>Beginning of selected data</div><div class="edge-options"><label><input type="radio" name="omitInitialBlock" value="yes" ${slice.omitInitialBlock?'checked':''}> Omit incomplete</label><label><input type="radio" name="omitInitialBlock" value="no" ${!slice.omitInitialBlock?'checked':''}> Keep</label></div>
+    <div>End of selected data</div><div class="edge-options"><label><input type="radio" name="omitFinalBlock" value="yes" ${slice.omitFinalBlock?'checked':''}> Omit incomplete</label><label><input type="radio" name="omitFinalBlock" value="no" ${!slice.omitFinalBlock?'checked':''}> Keep</label></div>
+    <p class="selection-notes" id="blockTrimNote"></p></fieldset>`:''}
   </div>`;
  function refresh(){
   const aligned=syncActive();
@@ -172,6 +214,7 @@ function slicer(){
   $('sliceAverage').textContent=retained.length
    ? 'Average per recording: '+Math.round(mean(retained.map(p=>p.trials)))+' trials'+(duration?' · '+duration:'')
    : '';
+  if($('blockTrimNote')){const eligibleBlocks=fs.filter(f=>isBandit(f)||isPR1(f)),changed=eligibleBlocks.filter(f=>sliceRows(f).length<rawSliceRows(f).length).length,missing=eligibleBlocks.filter(f=>!f.rows.some(r=>finite(r.bpc))).length;$('blockTrimNote').textContent=changed+' recordings trimmed at block boundaries.'+(missing?' '+missing+' recordings lack block counters and are left unchanged.':'')+' PR1 demand fits still require completed runs.'}
   const notes=[];if(qc.excludeRTC&&candidates.length<selectedFiles().length)notes.push((selectedFiles().length-candidates.length)+' files excluded for possible RTC issues');const limits=[...(modeTime()?[slice.timeN+' hours']:[]),...(modeTrials()?[slice.trialN+' trials']:[])];
   let shortCount=0,noStart=0;
   for(const f of fs){
@@ -192,6 +235,7 @@ function slicer(){
  $('syncMinute').oninput=e=>{slice.syncManual=true;slice.syncMinute=+e.target.value;$('syncMinuteValue').textContent=clockLabel(slice.syncMinute)};
  $('syncMinute').onchange=refresh;
  $('includeShort').onchange=e=>{slice.requireFull=!e.target.checked;refresh()};
+ for(const k of ['omitInitialBlock','omitFinalBlock'])document.querySelectorAll('[name='+k+']').forEach(el=>el.onchange=()=>{slice[k]=el.value==='yes';savePreferences();refresh()});
  for(const k of ['trial','time']){
    $(k+'N').oninput=e=>{slice[k+'N']=+e.target.value;$(k+'NValue').textContent=e.target.value;refresh()};
    document.querySelectorAll('[name='+k+'Edge]').forEach(el=>el.onchange=()=>{slice[k+'Edge']=el.value||null;if(syncActive()&&slice[k+'Edge']){const other=k==='trial'?'time':'trial';if(slice[other+'Edge'])slice[other+'Edge']=slice[k+'Edge']}updateMode();refresh()});
