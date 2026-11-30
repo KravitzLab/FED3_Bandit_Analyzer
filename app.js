@@ -1266,22 +1266,36 @@ async function showValidation(){
  await delay(60);
  if(run!==validationRun||!dialog.open)return;
  const results=runScientificValidation();
- output.innerHTML=table(results);
- const rows=Array.from(output.querySelectorAll('tbody tr'));
- rows.forEach(tr=>tr.hidden=true);
+ const categories=[{"name":"Parsing & recording metrics","tests":["Timestamp parser","Invalid calendar date rejected","CSV parser and pellet/poke totals","Recording duration (actual retained timestamps)","Daily pellet normalization","Timing filters retrieval outliers","Timing filters invalid poke durations"]},{"name":"Data selection & alignment","tests":["First two trials","Last two trials","Combined limits reject insufficient retained trials","Combined limits allow incomplete when requested","Circadian start alignment","Circadian end alignment","End-aligned 24h interval"]},{"name":"Quality control","tests":["RTC detects backward timestamps","RTC detects invalid timestamps","RTC QC enabled by default","RTC QC opt-out"]},{"name":"Metadata matching & numeric fields","tests":["Metadata exact path wins","Metadata rejects substring ID","Metadata accepts delimited ID","Metadata flags duplicate basename","Metadata numeric exponent","Metadata blank is missing","Metadata nonnumeric rejected"]},{"name":"Bandit behavior","tests":["Pre-reversal accuracy","Win-stay and lose-shift","No rich-side accuracy undefined"]},{"name":"PR1 demand & breakpoints","tests":["PR1 excludes unfinished final run","PR1 completed breakpoint median","PR1 completed run count","PR1 no completed blocks","PR1 no completed breakpoint","PR1 multiple completed blocks","PR1 segment transition is not a completed block","PR1 fit requires three prices","PR1 fit recovers synthetic midpoint"]},{"name":"Circadian analysis","tests":["Meal spanning hourly boundary","Circadian accuracy pooled by trials","Circadian zero-event observed hour","Circadian excessive span guarded"]},{"name":"Meal analysis & grazing","tests":["Meal detection and grazing","Meal no pellets undefined fraction","Meal cutoff separates events","Meal segment boundary separates events"]},{"name":"Statistics & multiple comparisons","tests":["BH single test","BH known reference values","BH preserves order and ties","BH ignores invalid p-values","BH zero and one","BH empty input","Correlation perfect positive","Correlation perfect negative slope","Correlation constant metric rejected","Correlation insufficient observations","Correlation reference p-value"]},{"name":"Principal component analysis","tests":["PCA variance explained","PCA orthogonal scores","PCA wide matrix supported","PCA constant metric rejected","PCA collinear components rejected"]},{"name":"Session files & PDF export","tests":["VIZ session recording round-trip","VIZ invalid format rejected","VIZ version matches displayed release","Vector PDF converter loaded"]}];
+ const lookup=new Map(results.map(r=>[r.Test,r])),ordered=[],entries=[];
+ for(const category of categories){
+  const matches=category.tests.map(name=>lookup.get(name)).filter(Boolean);
+  if(!matches.length)continue;
+  const section=document.createElement('section');section.className='validation-category';section.hidden=true;
+  const heading=document.createElement('h3');heading.className='validation-category-heading';heading.textContent=category.name;
+  const count=document.createElement('span');count.className='validation-category-count';count.textContent='0 / '+matches.length+' passed';heading.appendChild(count);section.appendChild(heading);
+  const content=document.createElement('div');content.innerHTML=table(matches);section.appendChild(content);output.appendChild(section);
+  const rows=Array.from(content.querySelectorAll('tbody tr'));rows.forEach(tr=>tr.hidden=true);
+  const group={section,count,passed:0,failed:0,total:matches.length};
+  matches.forEach((result,i)=>{ordered.push({Category:category.name,...result});entries.push({result,tr:rows[i],group})});
+ }
  let passed=0,failed=0;
- for(let i=0;i<results.length;i++){
+ for(let i=0;i<entries.length;i++){
   await delay(30);
   if(run!==validationRun||!dialog.open)return;
-  const pass=results[i].Status==='PASS',tr=rows[i];
-  if(pass)passed++;else failed++;
+  const {result,tr,group}=entries[i],pass=result.Status==='PASS';
+  group.section.hidden=false;
+  if(pass){passed++;group.passed++}else{failed++;group.failed++}
   if(tr){tr.hidden=false;tr.classList.add(pass?'validation-pass':'validation-fail');
    if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches&&tr.animate)tr.animate([{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'translateY(0)'}],{duration:100,easing:'ease-out'});
   }
-  summary.textContent=(i+1)+' of '+results.length+' completed · '+passed+' passed · '+failed+' failed';
+  group.count.textContent=group.passed+' / '+group.total+' passed'+(group.failed?' · '+group.failed+' failed':'');
+  group.count.classList.toggle('validation-category-fail',group.failed>0);
+  group.count.classList.toggle('validation-category-pass',group.passed===group.total);
+  summary.textContent=(i+1)+' of '+entries.length+' completed · '+passed+' passed · '+failed+' failed';
  }
  summary.textContent=passed+' of '+results.length+' tests passed · '+version;
- download.onclick=()=>save('FEDViz_validation',results.map(r=>({Version:version,...r})));
+ download.onclick=()=>save('FEDViz_validation',ordered.map(r=>({Version:version,...r})));
  download.disabled=false;
 }
 $('validationDialog').addEventListener('close',()=>{validationRun++});
