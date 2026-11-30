@@ -790,6 +790,13 @@ function inspect(){
 const modeTrials=()=>['Trials','Both'].includes(slice.mode),modeTime=()=>['Time','Both'].includes(slice.mode);
 // Use the first occurrence of the selected clock time at or after recording start.
 const SYNC_DAY=86400000,SYNC_MIN=60000;
+function defaultSynchronization(fs){
+ const durations=fs.map(f=>profile(f).minutes).filter(v=>finite(v)&&v>=0);
+ return durations.some(v=>v<24*60)?'None':'ClockTime';
+}
+function applyDefaultSynchronization(fs=selectedFiles()){
+ if(fs.length){slice.syncMode=defaultSynchronization(fs);slice.syncDay=null;}
+}
 function syncActive(){return slice.syncMode!=='None'}
 function clockLabel(minute){return String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0')}
 function dateLabel(day){return finite(day)?new Date(day*SYNC_DAY).toISOString().slice(0,10):'No timestamp data'}
@@ -856,6 +863,38 @@ function meetsWindow(f,checkLength=false){
  return (!modeTrials()||trials>=slice.trialN)&&(!modeTime()||(finite(minutes)&&minutes>=60*slice.timeN));
 }
 function analyzed(){return active().filter(f=>meetsWindow(f)).map(sliceFile).filter(f=>profile(f).trials>0)}
+function emptyAnalysisReasons(fs){
+ const counts=new Map(),add=k=>counts.set(k,(counts.get(k)||0)+1);
+ for(const f of fs){
+  const p=profile(f);
+  if(!p.trials){add('No Left/Right choice events in the original recording');continue}
+  if(syncActive()){
+   const {start,end}=alignedBounds(f);
+   if(!finite(start)||!finite(end)||end<start||p.last<start||p.first>end||
+      (slice.requireFull&&(p.first>start||p.last<end))||!alignedRows(f).some(choice)){
+    add('Circadian synchronization: no usable trials at the selected alignment time');continue;
+   }
+  }
+  if(!meetsWindow(f)||!sliceRows(f).some(choice)){add('Data selection: requested hours/trials window is too short or not covered');continue}
+  const rs=failures(f);
+  if(rs.length){for(const reason of rs)add('Quality Control: '+reason);continue}
+  if(overrides.get(f.name)??keyExcludes(f)){add(overrides.get(f.name)===true?'Manually excluded':'Excluded in metadata key');continue}
+  add('No eligible data after filtering');
+ }
+ return [...counts];
+}
+function showEmptyAnalysis(){
+ const fs=selectedFiles(),reasons=emptyAnalysisReasons(fs);
+ $('summary').textContent='0 of '+fs.length+' recordings retained';
+ const alignment= reasons.some(([reason])=>reason.startsWith('Circadian synchronization'));
+ const selection=alignment||reasons.some(([reason])=>reason.startsWith('Data selection'));
+ const qcIssue=reasons.some(([reason])=>reason.startsWith('Quality Control')||reason.includes('excluded')||reason.includes('Excluded'));
+ $('body').innerHTML='<h2>No eligible recordings</h2>'+(fs.length?'<p>Here is why recordings are not available in the current analysis:</p><ul>'+reasons.map(([reason,n])=>'<li><strong>'+n+' of '+fs.length+'</strong> — '+esc(reason)+'</li>').join('')+'</ul><p>QC reasons can overlap; alignment and selection are checked first.</p>':'<p>Select a task type on the Upload tab.</p>')+(alignment?'<p>For short behavioral sessions, turn off circadian synchronization to retain trials at their original recording times.</p>':'')+'<div class="actions">'+(alignment?btn('Turn off synchronization','emptyDisableSync'):'')+(selection?btn('Review data selection','emptySelection'):'')+(qcIssue?btn('Review quality control','emptyQC'):'')+(!fs.length?btn('Go to Upload','emptyUpload'):'')+'</div>';
+ if($('emptyDisableSync'))bind('emptyDisableSync',()=>{slice.syncMode='None';savePreferences();render()});
+ if($('emptySelection'))bind('emptySelection',()=>{view='Data Selection';render()});
+ if($('emptyQC'))bind('emptyQC',()=>{view='Quality Control';render()});
+ if($('emptyUpload'))bind('emptyUpload',()=>switchTab(0));
+}
 function hist(id,full,retained,units,range,max){
  const bins=Math.min(24,Math.max(4,Math.ceil(Math.sqrt(full.length)))),width=units==='Trials'?Math.max(1,Math.ceil(max/bins)):Math.max(.01,max/bins);
  const n=Math.floor(max/width)+1,centers=Array.from({length:n},(_,i)=>(i+.5)*width);
@@ -1208,7 +1247,7 @@ function dashboard(){
  }
  picked=[...defaultMetrics.filter(m=>picked.includes(m)),...picked.filter(m=>!defaultMetrics.includes(m)&&allNames().includes(m))].filter(m=>!nonSwitchingOnly()||!m.startsWith('PeakAccuracy'));
  for(const id of ['pngZip','pdf','metricsCSV'])$(id).disabled=!fs.length;
- if(!fs.length){$('body').innerHTML='<p>No eligible recordings contain trials in the selected window. Review Exclude subjects or Select Data.</p>';return}
+ if(!fs.length){showEmptyAnalysis();return}
  if(view==='Circadian'){circadian(fs);return}
  if(view==='Meal analysis'){mealAnalysis(fs);return}
  if(view==='Correlational analyses'){const unit=analysisUnit==='Mouse'?mouseLevelRecords(fs):{records:fs,conflicts:[]};correlationMatrix(unit.records);if(unit.conflicts.length)$('summary').textContent+=' · '+unit.conflicts.length+' conflicting mouse IDs omitted';return}
@@ -1243,7 +1282,7 @@ function reconcileProtocols(){
  if(counts.size===1)selectedProtocol=counts.keys().next().value;
  else if(!counts.has(selectedProtocol)||signature!==protocolSignature)selectedProtocol='';
  protocolSignature=signature;
- if(previous!==selectedProtocol)applyProtocolPreferences();
+ if(previous!==selectedProtocol){applyProtocolPreferences();applyDefaultSynchronization();}
  const panel=$('protocolPicker'),select=$('protocolSelect');
  const banditVariants=uniq(files.filter(isBandit).map(f=>String(f.sessionType||effectiveSession(f)).toLowerCase()).filter(v=>v!=='bandit'));panel.hidden=counts.size<2&&banditVariants.length<2;
  select.innerHTML='<option value="">Choose task type…</option>'+[...counts].map(([p,n])=>'<option value="'+esc(p)+'" '+(p===selectedProtocol?'selected':'')+'>'+esc(p)+' ('+n+' files)</option>').join('');
@@ -1281,7 +1320,7 @@ function restorePreferences(snapshot){
 function resetPreferences(){
  if(!confirm('Reset analysis settings to defaults? Loaded recordings and exclusions will be retained.'))return;
  analysisUnit='Recording';$('uploadAbsoluteTime').checked=false;Object.assign(slice,sliceDefaults);Object.assign(qc,qcDefaults);banditSwitchMin=1;gx='Group';gh='';autoGroup=true;autoSex=false;metricPrefs={};for(const k of Object.keys(colors))delete colors[k];
- mealGap=60;mealMinimum=2;mealBin=10;mealMax=1000;circLightsOff=18;pairMode='Reference group';comparePairs.clear();ref='';applyProtocolPreferences();
+ mealGap=60;mealMinimum=2;mealBin=10;mealMax=1000;circLightsOff=18;pairMode='Reference group';comparePairs.clear();ref='';applyProtocolPreferences();applyDefaultSynchronization();
  try{localStorage.removeItem(PREF_KEY)}catch(e){}
  if(document.documentElement.dataset.theme==='light')$('themeToggle').click();
  render();
@@ -1361,7 +1400,7 @@ async function loadLastDataset(){
   files=restored;key=state.key||[];keyMsg=state.keyMsg||'';loadedSources=state.sources||[];logs=[];uploadWarnings=[];demoMode=false;focusTask='';idx=0;
   overrides.clear();for(const [name,value] of state.overrides||[])overrides.set(name,value);
   duplicateReviewExclusions.clear();for(const name of state.duplicateExclusions||[])duplicateReviewExclusions.add(name);
-  currentDatasetId=state.id;selectedProtocol=state.selectedProtocol||'';protocolSignature=[...protocolCounts().keys()].sort().join('|');applyProtocolPreferences();page=0;render();datasetNotice(describeLastDataset(state));
+  currentDatasetId=state.id;selectedProtocol=state.selectedProtocol||'';protocolSignature=[...protocolCounts().keys()].sort().join('|');applyProtocolPreferences();applyDefaultSynchronization();page=0;render();datasetNotice(describeLastDataset(state));
  }catch(e){datasetNotice('Could not restore saved dataset. Please choose the original files.')}
  finally{datasetBusy=false;$('fileInput').disabled=false;$('keyInput').disabled=false;$('loadSampleData').disabled=!!files.length;updateDatasetButtons()}
 }
@@ -1372,7 +1411,7 @@ async function forgetLastDataset(){
  catch(e){datasetNotice('Could not remove saved dataset.')}
  finally{datasetBusy=false;updateDatasetButtons()}
 }
-$('protocolSelect').onchange=e=>{selectedProtocol=e.target.value;applyProtocolPreferences();render();rememberMetadata()};
+$('protocolSelect').onchange=e=>{selectedProtocol=e.target.value;applyProtocolPreferences();applyDefaultSynchronization();render();rememberMetadata()};
 $('groupFilter').oninput=quickGroupUI;$('groupName').oninput=quickGroupUI;
 $('groupSelectAll').onchange=e=>{const query=$('groupFilter').value.trim().toLowerCase();for(const f of files.filter(f=>f.name.toLowerCase().includes(query))){if(e.target.checked)quickGroupSelection.add(f.name);else quickGroupSelection.delete(f.name)}quickGroupUI()};
 bind('assignGroup',()=>{const name=$('groupName').value.trim();if(name)applyQuickGroup(files.filter(f=>quickGroupSelection.has(f.name)),()=>name)});
@@ -1522,6 +1561,11 @@ function runScientificValidation(){
   test('Meal segment boundary separates events',0,()=>mealData(rec([row(0,'Pellet',{concat:'a'}),row(1/3600,'Pellet',{concat:'b'})])).metrics.Meal_count);
   test('VIZ version matches displayed release',true,()=>sessionSnapshot().appVersion===document.querySelector('.app-version').textContent.trim().replace(/^v\.?/i,''));
   test('Vector PDF converter loaded',true,()=>typeof new jspdf.jsPDF().svg==='function');
+  test('Short recordings default to no synchronization','None',()=>defaultSynchronization([rec([row(0),row(.25)])]));
+  test('Multiday recordings default to clock synchronization','ClockTime',()=>defaultSynchronization([rec([row(0),row(48)])]));
+  test('Mixed durations protect short recordings','None',()=>defaultSynchronization([rec([row(0),row(48)]),rec([row(0),row(.25)])]));
+  test('Empty analysis identifies alignment problem',true,()=>{const saved={...slice};try{Object.assign(slice,sliceDefaults,{syncMode:'ClockTime',syncMinute:1080});return emptyAnalysisReasons([rec([row(1),row(1.25)])])[0][0].startsWith('Circadian synchronization')}finally{Object.assign(slice,saved)}});
+  test('Empty analysis identifies trial window problem',true,()=>{const saved={...slice};try{Object.assign(slice,sliceDefaults,{syncMode:'None',mode:'Trials',trialEdge:'First',trialN:300});return emptyAnalysisReasons([rec([row(0),row(.25)])])[0][0].startsWith('Data selection')}finally{Object.assign(slice,saved)}});
   test('PR1 excludes partial initial run',0,()=>prMetrics([prRow(0,5),prRow(1,0,'Status'),prRow(2,1)]).Numberofblocks);
   test('PR1 excludes unfinished earlier segment',2,()=>prMetrics([prRow(0,0,'Startup','a'),prRow(1,9,'Pellet','a'),prRow(2,0,'Startup','b'),prRow(3,2,'Pellet','b'),prRow(4,0,'Status','b')]).MaxBreakPoint);
   test('Reward not carried across restart',false,()=>trials([row(0),row(1/3600,'Startup'),row(2/3600,'Pellet')])[0].reward);
@@ -1544,7 +1588,7 @@ async function showValidation(){
  await delay(60);
  if(run!==validationRun||!dialog.open)return;
  const results=runScientificValidation();
- const categories=[{"name":"Parsing & recording metrics","tests":["Timestamp parser","Invalid calendar date rejected","CSV parser and pellet/poke totals","Recording duration (actual retained timestamps)","Daily pellet normalization","Timing filters retrieval outliers","Timing filters invalid poke durations"]},{"name":"Data selection & alignment","tests":["First two trials","Last two trials","Combined limits reject insufficient retained trials","Combined limits allow incomplete when requested","Circadian start alignment","Circadian end alignment","End-aligned 24h interval"]},{"name":"Quality control","tests":["RTC detects backward timestamps","RTC detects invalid timestamps","RTC QC enabled by default","RTC QC opt-out"]},{"name":"Metadata matching & numeric fields","tests":["Metadata exact path wins","Metadata rejects substring ID","Metadata accepts delimited ID","Metadata flags duplicate basename","Metadata numeric exponent","Metadata blank is missing","Metadata nonnumeric rejected"]},{"name":"Bandit behavior","tests":["Pre-reversal accuracy","Win-stay and lose-shift","No rich-side accuracy undefined"]},{"name":"PR1 demand & breakpoints","tests":["PR1 excludes unfinished final run","PR1 completed breakpoint median","PR1 completed run count","PR1 no completed blocks","PR1 no completed breakpoint","PR1 multiple completed blocks","PR1 segment transition is not a completed block","PR1 fit requires three prices","PR1 fit recovers synthetic midpoint"]},{"name":"Circadian analysis","tests":["Meal spanning hourly boundary","Circadian accuracy pooled by trials","Circadian zero-event observed hour","Circadian excessive span guarded"]},{"name":"Meal analysis & grazing","tests":["Meal detection and grazing","Meal no pellets undefined fraction","Meal cutoff separates events","Meal segment boundary separates events"]},{"name":"Statistics & multiple comparisons","tests":["BH single test","BH known reference values","BH preserves order and ties","BH ignores invalid p-values","BH zero and one","BH empty input","Correlation perfect positive","Correlation perfect negative slope","Correlation constant metric rejected","Correlation insufficient observations","Correlation reference p-value"]},{"name":"Principal component analysis","tests":["PCA variance explained","PCA orthogonal scores","PCA wide matrix supported","PCA constant metric rejected","PCA collinear components rejected"]},{"name":"Session files & PDF export","tests":["VIZ session recording round-trip","VIZ invalid format rejected","VIZ version matches displayed release","Vector PDF converter loaded"]}];
+ const categories=[{"name":"Parsing & recording metrics","tests":["Timestamp parser","Invalid calendar date rejected","CSV parser and pellet/poke totals","Recording duration (actual retained timestamps)","Daily pellet normalization","Timing filters retrieval outliers","Timing filters invalid poke durations"]},{"name":"Data selection & alignment","tests":["First two trials","Last two trials","Combined limits reject insufficient retained trials","Combined limits allow incomplete when requested","Circadian start alignment","Circadian end alignment","End-aligned 24h interval","Short recordings default to no synchronization","Multiday recordings default to clock synchronization","Mixed durations protect short recordings","Empty analysis identifies alignment problem","Empty analysis identifies trial window problem"]},{"name":"Quality control","tests":["RTC detects backward timestamps","RTC detects invalid timestamps","RTC QC enabled by default","RTC QC opt-out"]},{"name":"Metadata matching & numeric fields","tests":["Metadata exact path wins","Metadata rejects substring ID","Metadata accepts delimited ID","Metadata flags duplicate basename","Metadata numeric exponent","Metadata blank is missing","Metadata nonnumeric rejected"]},{"name":"Bandit behavior","tests":["Pre-reversal accuracy","Win-stay and lose-shift","No rich-side accuracy undefined"]},{"name":"PR1 demand & breakpoints","tests":["PR1 excludes unfinished final run","PR1 completed breakpoint median","PR1 completed run count","PR1 no completed blocks","PR1 no completed breakpoint","PR1 multiple completed blocks","PR1 segment transition is not a completed block","PR1 fit requires three prices","PR1 fit recovers synthetic midpoint"]},{"name":"Circadian analysis","tests":["Meal spanning hourly boundary","Circadian accuracy pooled by trials","Circadian zero-event observed hour","Circadian excessive span guarded"]},{"name":"Meal analysis & grazing","tests":["Meal detection and grazing","Meal no pellets undefined fraction","Meal cutoff separates events","Meal segment boundary separates events"]},{"name":"Statistics & multiple comparisons","tests":["BH single test","BH known reference values","BH preserves order and ties","BH ignores invalid p-values","BH zero and one","BH empty input","Correlation perfect positive","Correlation perfect negative slope","Correlation constant metric rejected","Correlation insufficient observations","Correlation reference p-value"]},{"name":"Principal component analysis","tests":["PCA variance explained","PCA orthogonal scores","PCA wide matrix supported","PCA constant metric rejected","PCA collinear components rejected"]},{"name":"Session files & PDF export","tests":["VIZ session recording round-trip","VIZ invalid format rejected","VIZ version matches displayed release","Vector PDF converter loaded"]}];
  const listed=new Set(categories.flatMap(c=>c.tests));const unlisted=results.filter(r=>!listed.has(r.Test));if(unlisted.length)categories.push({name:'Additional validation tests',tests:unlisted.map(r=>r.Test)});
  const lookup=new Map(results.map(r=>[r.Test,r])),ordered=[],entries=[];
  for(const category of categories){
