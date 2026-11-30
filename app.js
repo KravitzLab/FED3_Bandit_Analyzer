@@ -7,9 +7,14 @@ function save(name,rows){if(!rows.length)return;let keys=uniq(rows.flatMap(Objec
 function time(s){if(!s)return NaN;let m=String(s).trim().match(/^(\d{1,4})[/:.-](\d{1,2})[/:.-](\d{1,4})[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?\s*(AM|PM)?$/i);if(!m)return NaN;let [y,mo,d]=m[1].length===4?[+m[1],+m[2],+m[3]]:[+m[3],+m[1],+m[2]];if(y<100)y+=2000;let h=+m[4];if(m[8])h=h%12+(m[8].toUpperCase()==='PM'?12:0);const t=Date.UTC(y,mo-1,d,h,+m[5],+m[6]||0,Number(('0.'+(m[7]||'0')))*1000),check=new Date(t);return check.getUTCFullYear()===y&&check.getUTCMonth()===mo-1&&check.getUTCDate()===d&&check.getUTCHours()===h&&+m[5]<60&&(+m[6]||0)<60? t:NaN}
 const norm=s=>s.replace(/^\uFEFF/,'').trim().toLowerCase().replace(/[^a-z0-9]/g,''),stem=s=>s.split(/[\\/]/).pop().replace(/\.csv$/i,'').toLowerCase(),choice=r=>r.e==='Left'||r.e==='Right',skip=new Set(['Pellet','LeftinTimeOut','RightinTimeout','LeftDuringDispense','RightDuringDispense','LeftWithPellet','RightWithPellet','LeftShort','RightShort']);
 function parse(name,raw){let p=Papa.parse(raw.trim(),{header:true,skipEmptyLines:'greedy',transformHeader:norm}),headers=p.meta.fields;if(!headers?.includes('event')||!p.data.length)throw Error('Not a FED recording: missing Event column or data');const hasTime=headers.some(h=>['mmddyyyyhhmmss','datetime','timestamp','date'].includes(h)),hasFed=headers.some(h=>['pelletcount','leftpokecount','rightpokecount','leftcount','rightcount','blockpelletcount','highprobpoke','activepoke','probright','probleft','motorturns','retrievaltime','sessiontype','devicenumber'].includes(h));if(!hasTime||!hasFed)throw Error('Not a FED recording: expected timestamp and FED-specific columns');if(p.errors.some(e=>e.code!=='UndetectableDelimiter'))throw Error(p.errors[0].message);if(!headers.includes('probright')&&headers.includes('devicenumber')&&p.data.some(r=>finite(num(r.sessiontype)))){for(let r of p.data){r.probright=r.devicenumber;r.probleft=r.sessiontype}}let session='',rows=p.data.map(d=>{session||=d.sessiontype||d.session||'';let pr=num(d.probright),pl=num(d.probleft),rich=(d.highprobpoke||(/^(FR1|PR1)$/i.test(String(d.sessiontype||d.session||'').trim())?d.activepoke:'')||'').trim();if(!finite(pr)&&['Right','Left'].includes(rich))pr=rich==='Right'?100:0;return {concat:d.concat??d.concatnumber??null,e:d.event.trim(),t:time(d.mmddyyyyhhmmss||d.datetime||d.timestamp||d.date),pr,pl,rich:rich||(finite(pr)&&pr!==50?(pr>50?'Right':'Left'):''),lc:num(d.leftpokecount??d.leftcount),rc:num(d.rightpokecount??d.rightcount),pc:num(d.pelletcount),bpc:num(d.blockpelletcount),rt:num(d.retrievaltime),pt:num(d.poketime),mt:num(d.motorturns)}});if(!rows.some(choice))logs.push(name+' · no Left or Right choices');let meta={Session_type:session||'Unknown',Group:'',Exclude:''};let f={name,rows,sessionType:session,secondsOK:rows.some(r=>finite(r.t)&&r.t%60000!==0)&&!rows.some(r=>!finite(r.t)),meta,baseMeta:{...meta},status:'No key'};if(!rows.some(r=>finite(r.t)))logs.push(name+' · no readable timestamps');if(!headers.includes('probright')&&rows.some(r=>r.rich))logs.push(name+' · reversals inferred from High_prob_poke');if(!rows.filter(choice).every(r=>finite(r.pc)&&finite(r.lc)&&finite(r.rc)))logs.push(name+' · missing counters; totals use event counts');calc(f);return f}
-function trials(rows){const out=[];let current=null;for(const r of rows){if(choice(r)){current={...r,reward:false};out.push(current)}else if(current&&current.concat===r.concat&&r.e==='Pellet')current.reward=true;else if(current&&current.concat!==r.concat)current=null;}return out}
+function trials(rows){const out=[];let current=null,previous=null,segment=0;for(const r of rows){
+ if(previous&&(r.concat!==previous.concat||r.e==='Startup'||(finite(r.t)&&finite(previous.t)&&r.t<previous.t))){current=null;segment++}
+ if(choice(r)){current={...r,concat:segment,reward:false};out.push(current)}
+ else if(current&&r.e==='Pellet'&&finite(r.t)&&finite(current.t)&&r.t>=current.t&&r.t-current.t<=120000)current.reward=true;
+ previous=r;
+ }return out}
 function rev(rows,w){const a=trials(rows),out=[];for(let j=w;j<=a.length-w;j++){if(!a[j]||!['Left','Right'].includes(a[j].rich)||!['Left','Right'].includes(a[j-1].rich)||a[j].rich===a[j-1].rich)continue;const v=a.slice(j-w,j+w);if(v.every((r,i)=>r.concat===a[j].concat&&r.rich===(i<w?a[j-1].rich:a[j].rich)))out.push(v.map(r=>+(r.e===r.rich)))}return out}
-function behavior(rows){let wins=0,stays=0,loss=0,shifts=0;const a=trials(rows);for(let i=0;i<a.length-1;i++){const x=a[i],y=a[i+1],dt=y.t-x.t;if(x.concat!==y.concat||!(dt>=0&&dt<=120000))continue;if(x.reward){wins++;stays+=x.e===y.e}else{loss++;shifts+=x.e!==y.e}}return {'Win-stay':wins?stays/wins:NaN,'Lose-shift':loss?shifts/loss:NaN,PeakAccuracy:mean(rev(rows,10).map(v=>mean(v.slice(0,10))))}}
+function behavior(rows){let wins=0,stays=0,loss=0,shifts=0;const a=trials(rows);for(let i=0;i<a.length-1;i++){const x=a[i],y=a[i+1],dt=y.t-x.t;if(x.concat!==y.concat||!(dt>=0&&dt<=120000))continue;if(x.reward){wins++;stays+=x.e===y.e}else{loss++;shifts+=x.e!==y.e}}return {'Win-stay':wins?stays/wins:NaN,'Lose-shift':loss?shifts/loss:NaN,PeakAccuracy:mean(rev(rows,11).map(v=>mean(v.slice(0,10))))}}
 // Notebook PR1: completed BPC resets, counts at each BPC price, bounded least squares.
 function prFit(P,Q,fixed){
  if(P.length<3)return null;
@@ -34,18 +39,23 @@ function prFit(P,Q,fixed){
  }
  return best&&finite(best.loss)?{q0:best.q0,alpha:Math.exp(best.a),beta:Math.exp(best.b)}:null;
 }
-function completedPRRows(rows){
- let end=-1;
- for(let i=0;i<rows.length-1;i++)if(finite(rows[i].bpc)&&rows[i].bpc>0&&rows[i+1].bpc===0&&rows[i].concat===rows[i+1].concat)end=i+1;
- return end<0?[]:rows.slice(0,end+1);
+function completedPRRuns(rows){
+ const runs=[];let pending=[],started=false,prev=null;
+ for(const r of rows){
+  if(!prev||r.concat!==prev.concat||r.e==='Startup'||(finite(r.t)&&finite(prev.t)&&r.t<prev.t)){pending=[];started=false;prev=null}
+  if(finite(r.bpc)&&r.bpc===0){
+   if(started&&prev&&finite(prev.bpc)&&prev.bpc>0)runs.push({rows:[...pending,r],breakpoint:prev.bpc});
+   pending=[r];started=true;
+  }else if(started)pending.push(r);
+  prev=r;
+ }
+ return runs;
 }
 function prMetrics(rows){
- rows=completedPRRows(rows);
- const ends=[],counts=new Map();let max=NaN,runs=0;
+ const completed=completedPRRuns(rows),ends=completed.map(o=>o.breakpoint),counts=new Map();rows=completed.flatMap(o=>o.rows.slice(0,-1));let max=NaN,runs=completed.length;
  for(let i=0;i<rows.length;i++){
   const r=rows[i],b=r.bpc;if(!finite(b))continue;
   max=finite(max)?Math.max(max,b):b;
-  if(b>0&&rows[i+1]?.bpc===0&&r.concat===rows[i+1].concat){ends.push(b);runs++}
   if(r.e==='Pellet'&&b>0)counts.set(b,(counts.get(b)||0)+1);
  }
  const P=[...counts.keys()].sort((a,b)=>a-b),Q=P.map(p=>counts.get(p)),raw=runs>=5?prFit(P,Q,false):null,norm=runs>=5&&Q[0]>0?prFit(P,Q.map(q=>100*q/Q[0]),true):null;
@@ -377,7 +387,7 @@ const metricDefinitions=[
    [
     "Left_Poke",
     "N(Left) within retained completed-run PR1 rows",
-    "How many ordinary left-port pokes were recorded? For PR1, this metric uses rows through the last completed run; for circadian plots, it counts left pokes in each hour."
+    "How many ordinary left-port pokes were recorded? For PR1, this metric uses fully observed completed runs; for circadian plots, it counts left pokes in each hour."
    ]
   ]
  ],
@@ -401,13 +411,13 @@ const metricDefinitions=[
    ],
    [
     "PeakAccuracy",
-    "mean over eligible reversals [ (1/10) Σ I(choice = rich side) for trials −10…−1 ]",
-    "How well was the mouse performing just before the reward contingencies switched? We average accuracy across the ten choices immediately before each eligible reversal, including the last choice before the switch. A reversal must have ten choices on either side with a stable rewarded side within each block and no segment boundary. Despite its original name, this is not the highest accuracy observed."
+    "mean over eligible reversals [ (1/10) Σ I(choice = rich side) for trials −11…−2 ]",
+    "How well was the mouse performing just before the reward contingencies switched? We average accuracy across the ten choices before the final pre-switch choice, which is excluded. A reversal must have eleven choices on either side with a stable rewarded side within each block and no segment boundary. Despite its original name, this is not the highest accuracy observed."
    ],
    [
     "Win-stay",
     "N(rewarded choice followed by same port) / N(eligible rewarded choices)",
-    "After earning a pellet, how often did the mouse choose the same port again? For example, 0.75 means it stayed on 75% of eligible rewarded choices. We compare consecutive choices in the same recording segment, no more than two minutes apart. A Pellet event between choices marks the earlier choice as rewarded."
+    "After earning a pellet, how often did the mouse choose the same port again? For example, 0.75 means it stayed on 75% of eligible rewarded choices. We compare consecutive choices in the same recording segment, no more than two minutes apart. A Pellet event within two minutes of the earlier choice and before the next choice marks it as rewarded. Restarts break the pairing."
    ],
    [
     "Lose-shift",
@@ -552,7 +562,7 @@ function showMetricDefinitions(){
  if(extra.length)sections.push(['Other imported numeric metrics',extra.map(m=>[m,'numeric value from metadata or recording metric','This value comes from your own data or metadata. FEDViz displays it as provided; check your source for its meaning and units.'])]);
  const notes={
  'Choice behavior':'The rich side is the port with the higher reward probability (or the active port in FR1/PR1). FEDViz identifies it from the recording. In the equations, I(condition) is 1 when the condition is true and 0 otherwise. If there are no eligible choices for a ratio, no value is reported.',
- 'PR1 demand & breakpoints':'As the price of a pellet increases, we fit a curve describing how consumption changes. Here P is the positive Block_Pellet_Count and Q is the number of Pellet events at that price. For normalized fits, consumption at the lowest observed price is set to 100%. Fits minimize squared error and require at least five completed blocks and three distinct prices. PR1-specific metrics exclude the unfinished tail after the last completed block.',
+ 'PR1 demand & breakpoints':'As the price of a pellet increases, we fit a curve describing how consumption changes. Here P is the positive Block_Pellet_Count and Q is the number of Pellet events at that price. For normalized fits, consumption at the lowest observed price is set to 100%. Fits minimize squared error and require at least five completed blocks and three distinct prices. PR1-specific metrics exclude incomplete runs at recording or selection boundaries.',
  'Meals & interpellet intervals':'You decide what counts as a meal using the meal interval and minimum pellet settings. Pellets separated by less than the interval are grouped together; a gap at or above the interval starts a new run. We use PelletTaken when present in a segment, otherwise Pellet. Events with equal timestamps are skipped, and a new recording segment starts a new run. Files without demonstrable seconds resolution cannot be used for meal analysis. Consequently, the meal pellet total may differ from Total_pellets.',
  'Metadata':'Additional numeric columns are imported directly, not computed by FEDViz.'
  };
@@ -591,7 +601,7 @@ function reversalBand(sessions){
  return samples.map((v,j)=>{if(sessions.filter(s=>s.count[j]>0).length<2||!v.length)return [null,null];v.sort((a,b)=>a-b);return [percentile(v,.025),percentile(v,.975)]});
 }
 function revChart(fs){
- const bands=[],curves=[],indices=Array.from({length:60},(_,i)=>i).filter(i=>i!==29),x=indices.map(i=>i<30?i-30:i-29);
+ const bands=[],curves=[],indices=Array.from({length:60},(_,i)=>i).filter(i=>i!==29),x=indices.map(i=>i-30);
  for(const g of uniqueGroups(fs,gx)){
   const sessions=fs.filter(f=>group(f,gx)===g).map(f=>{
    const windows=extendedReversals(f.rows),sum=new Float64Array(60),count=new Uint32Array(60);
@@ -1033,7 +1043,7 @@ function circProfile(f,metrics){
   const get=t=>{const h=hour(t);if(!behaviorHours.has(h))behaviorHours.set(h,{wins:0,stays:0,loss:0,shifts:0,peak:[]});return behaviorHours.get(h)};
   const a=trials(f.rows);
   for(let i=0;i<a.length-1;i++){const x=a[i],y=a[i+1],dt=y.t-x.t;if(x.concat!==y.concat||!(dt>=0&&dt<=120000))continue;const b=get(y.t);if(x.reward){b.wins++;b.stays+=x.e===y.e}else{b.loss++;b.shifts+=x.e!==y.e}}
-  for(let j=10;j<=a.length-10;j++){if(!a[j]||!['Left','Right'].includes(a[j].rich)||!['Left','Right'].includes(a[j-1].rich)||a[j].rich===a[j-1].rich)continue;const w=a.slice(j-10,j+10);if(w.every((r,i)=>r.concat===a[j].concat&&r.rich===(i<10?a[j-1].rich:a[j].rich)))get(a[j].t).peak.push(mean(w.slice(0,10).map(r=>+(r.e===r.rich))))}
+  for(let j=11;j<=a.length-11;j++){if(!a[j]||!['Left','Right'].includes(a[j].rich)||!['Left','Right'].includes(a[j-1].rich)||a[j].rich===a[j-1].rich)continue;const w=a.slice(j-11,j+11);if(w.every((r,i)=>r.concat===a[j].concat&&r.rich===(i<11?a[j-1].rich:a[j].rich)))get(a[j].t).peak.push(mean(w.slice(0,10).map(r=>+(r.e===r.rich))))}
  }
  for(const [h,b] of bins){
   const a=b.rows,p=a.filter(choice),target=p.filter(r=>r.rich==='Left'||r.rich==='Right'),correct=target.filter(r=>r.e===r.rich).length;
@@ -1195,20 +1205,27 @@ function dashboard(){
  if(pr)prDemandChart(fs);else if(fr1)fr1PelletChart(fs);else revChart(fs.filter(f=>!isFR1(f)&&!isPR1(f)));
  picked.forEach((m,i)=>plotMetric('m'+i,m,fs));statistics(fs);
 }
-async function exportPlots(format,singleReversal=false){let plots=singleReversal?[$('reversal')]:[...$('body').querySelectorAll('.js-plotly-plot')];if(!plots.length)return;busy=true;let status=$('summary'),old=status.textContent;try{if(singleReversal&&format!=='pdf'){await Plotly.downloadImage(plots[0],{format,filename:'FED3_Reversal_Histogram',width:900,height:480,scale:format==='png'?2:1});return}let zip=singleReversal?null:new JSZip(),doc=null;for(let [i,p] of plots.entries()){status.textContent='Exporting plot '+(i+1)+' of '+plots.length;let url=await Plotly.toImage(p,{format:format==='pdf'?'svg':'png',width:900,height:480,scale:format==='pdf'?1:2}),blob=await (await fetch(url)).blob(),name=(p.id==='pcaScores'?'PCA Scores':p.id==='pcaLoadings'?'PCA Loadings':p.id.startsWith('corr_')?p.id.split('_').slice(1).map(k=>axisLabel(picked.filter(m=>allNames().includes(m))[+k])).join(' vs '):p.id==='mealIPI'?'Interpellet Interval Histogram':p.id==='mealWithin'?'Pellets Within Meals':p.id==='mealOutside'?'Pellets Outside Meals':p.id.startsWith('circMetric')?axisLabel(picked.filter(circMetricSupported)[Number(p.id.match(/^circMetric(\d+)/)[1])])+(p.id.endsWith('Phase')?' Day Night':' Circadian'):p.id==='circPokesPhase'?'Day Night Pokes':p.id==='circPelletsPhase'?'Day Night Pellets':p.id==='circPokes'?'Circadian Pokes':p.id==='circPellets'?'Circadian Pellets':p.id==='prDemand'?'PR1 Demand Curve':p.id==='fr1Pellets'?'FR1 Pellets Over Time':p.id==='reversal'?'Reversal Histogram':picked[+p.id.slice(1)]).replace(/[^\w -]/g,'_');if(format==='pdf'){doc=new jspdf.jsPDF({orientation:'landscape',unit:'pt',format:[900,480]});const svg=new DOMParser().parseFromString(await blob.text(),'image/svg+xml').documentElement;if(svg.localName!=='svg'||typeof doc.svg!=='function')throw Error('Vector PDF converter unavailable');await doc.svg(svg,{x:0,y:0,width:900,height:480});if(!singleReversal)zip.file(name+'.pdf',doc.output('arraybuffer'))}else zip.file(name+'.'+format,await blob.arrayBuffer())}if(singleReversal&&doc)doc.save('FED3_Reversal_Histogram.pdf');else{let a=document.createElement('a');a.href=URL.createObjectURL(await zip.generateAsync({type:'blob'}));a.download='FEDViz_'+format+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}status.textContent=old}catch(e){status.textContent='Export failed: '+e.message}finally{busy=false}}
+async function exportPlots(format,singleReversal=false){let plots=singleReversal?[$('reversal')]:[...$('body').querySelectorAll('.js-plotly-plot')];if(!plots.length)return;busy=true;let status=$('summary'),old=status.textContent;try{if(singleReversal&&format!=='pdf'){await Plotly.downloadImage(plots[0],{format,filename:'FED3_Reversal_Histogram',width:900,height:480,scale:format==='png'?2:1});return}let zip=singleReversal?null:new JSZip(),doc=null;for(let [i,p] of plots.entries()){status.textContent='Exporting plot '+(i+1)+' of '+plots.length;if(format==='pdf'&&Plotly.Fx?.unhover)Plotly.Fx.unhover(p);let url=await Plotly.toImage(p,{format:format==='pdf'?'svg':'png',width:900,height:480,scale:format==='pdf'?1:2}),blob=await (await fetch(url)).blob(),name=(p.id==='pcaScores'?'PCA Scores':p.id==='pcaLoadings'?'PCA Loadings':p.id.startsWith('corr_')?p.id.split('_').slice(1).map(k=>axisLabel(picked.filter(m=>allNames().includes(m))[+k])).join(' vs '):p.id==='mealIPI'?'Interpellet Interval Histogram':p.id==='mealWithin'?'Pellets Within Meals':p.id==='mealOutside'?'Pellets Outside Meals':p.id.startsWith('circMetric')?axisLabel(picked.filter(circMetricSupported)[Number(p.id.match(/^circMetric(\d+)/)[1])])+(p.id.endsWith('Phase')?' Day Night':' Circadian'):p.id==='circPokesPhase'?'Day Night Pokes':p.id==='circPelletsPhase'?'Day Night Pellets':p.id==='circPokes'?'Circadian Pokes':p.id==='circPellets'?'Circadian Pellets':p.id==='prDemand'?'PR1 Demand Curve':p.id==='fr1Pellets'?'FR1 Pellets Over Time':p.id==='reversal'?'Reversal Histogram':picked[+p.id.slice(1)]).replace(/[^\w -]/g,'_');if(format==='pdf'){doc=new jspdf.jsPDF({orientation:'landscape',unit:'pt',format:[900,480]});const svg=new DOMParser().parseFromString(await blob.text(),'image/svg+xml').documentElement;svg.querySelectorAll('title,desc,.hoverlayer,.infolayer .hovertext,.modebar,.hovertext').forEach(el=>el.remove());if(svg.localName!=='svg'||typeof doc.svg!=='function')throw Error('Vector PDF converter unavailable');await doc.svg(svg,{x:0,y:0,width:900,height:480});if(!singleReversal)zip.file(name+'.pdf',doc.output('arraybuffer'))}else zip.file(name+'.'+format,await blob.arrayBuffer())}if(singleReversal&&doc)doc.save('FED3_Reversal_Histogram.pdf');else{let a=document.createElement('a');a.href=URL.createObjectURL(await zip.generateAsync({type:'blob'}));a.download='FEDViz_'+format+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}status.textContent=old}catch(e){status.textContent='Export failed: '+e.message}finally{busy=false}}
 document.querySelectorAll('.top-nav button[data-tab]').forEach(b=>b.onclick=()=>{if(b.dataset.tab==='Upload')switchTab(0);else if(b.dataset.tab==='Key')switchTab(2);else{view=b.dataset.tab;switchTab(1)}});$('fileInput').onchange=async e=>{let list=[...e.target.files];e.target.value='';await load(list)};$('keyInput').onchange=async e=>{let f=e.target.files[0];e.target.value='';if(f)await readKey(f)};bind('loadSampleData',demo);bind('clearBtn',()=>{if(!files.length||!confirm('Clear loaded recordings? The last dataset remains saved locally.'))return;currentDatasetId=null;selectedProtocol='';protocolSignature='';quickGroupSelection.clear();$('groupFilter').value='';$('groupName').value='';files=[];loadedSources=[];key=[];logs=[];uploadWarnings=[];overrides.clear();duplicateReviewExclusions.clear();demoMode=false;keyMsg='';focusTask='';idx=0;render()});bind('exportKey',()=>save('FEDViz_key',files.map(exportKeyRow)));bind('addColumn',()=>{let k=$('newColumn').value.trim();if(!k||!files.length||cols().includes(k)||['filename','match_status','__proto__','constructor'].includes(k))return;files.forEach(f=>f.meta[k]='');$('newColumn').value='';render();rememberMetadata()});bind('resetKey',()=>{if(!files.length||!confirm('Reset metadata edits and remove the imported key?'))return;key=[];keyMsg='';overrides.clear();duplicateReviewExclusions.clear();files.forEach(f=>{f.meta={...f.baseMeta};f.status='No key';calc(f)});focusTask='';render();rememberMetadata()});$('uploadSidebarOptions').ondragover=e=>e.preventDefault();$('uploadSidebarOptions').ondrop=e=>{e.preventDefault();load([...e.dataTransfer.files])};bind('metricsCSV',()=>save('FEDViz_metrics',analyzed().filter(f=>view!=='Meal analysis'||secondsOK(f)).map(f=>({...summary(f),Meal_gap_s:secondsOK(f)?mealGap:'',Meal_minimum_pellets:secondsOK(f)?mealMinimum:'',Slice_mode:slice.mode,Synchronization_mode:slice.syncMode,Circadian_sync:syncActive(),Circadian_start_time:syncActive()?clockLabel(slice.syncMinute):'',Synchronization_date:slice.syncMode==='DateTime'?dateLabel(slice.syncDay):'',Aligned_start:finite(f.alignedStart)?new Date(f.alignedStart).toISOString().slice(0,19):'',Require_full_window:slice.requireFull&&slice.mode!=='All data',Trial_edge:modeTrials()?slice.trialEdge:'',Trial_limit:modeTrials()?(slice.trialN??'All'):'',Time_edge:modeTime()?slice.timeEdge:'',Hours_limit:modeTime()?(slice.timeN??'All'):''}))));for(let [id,f] of [['pngZip','png'],['pdf','pdf']])bind(id,()=>{if(!busy)exportPlots(f)});
 
 const PREF_KEY='fedviz-settings-v1';
+const banditScheduleCache=new WeakMap();
+function banditSchedule(f){
+ const label=effectiveSession(f),cached=banditScheduleCache.get(f);if(cached?.label===label&&cached.rows===f.rows)return cached.value;
+ const pairs=new Set();for(const r of f.rows){if(!choice(r)||!finite(r.pl)||!finite(r.pr))continue;let a=r.pl,b=r.pr;if(Math.abs(a+b-1)<1e-6){a*=100;b*=100}if(a<0||b<0||Math.abs(a+b-100)>1e-6)continue;pairs.add([Math.max(a,b),Math.min(a,b)].map(x=>+x.toFixed(4)).join('/'))}
+ const value=pairs.size===1?'Bandit '+[...pairs][0]:pairs.size>1?'Bandit mixed ('+[...pairs].sort().join(', ')+')':/^(bandit)[ _-]*\d+/i.test(label)?'Bandit '+label.replace(/^bandit[ _-]*/i,''):'Bandit (schedule unknown)';
+ banditScheduleCache.set(f,{label,rows:f.rows,value});return value;
+}
 function recordingProtocol(f){
- if(isBandit(f))return 'Bandit';if(isFR1(f))return 'FR1';if(isPR1(f))return 'PR1';
+ if(isBandit(f))return banditSchedule(f);if(isFR1(f))return 'FR1';if(isPR1(f))return 'PR1';
  const raw=String(f.sessionType||'').trim(),meta=String(f.meta.Session_type||'').trim(),label=[raw,meta].find(v=>v&&!/^(unknown|na|n\/a)$/i.test(v));
  if(label)return label.toUpperCase();
  const sides=new Set(f.rows.filter(choice).map(r=>r.rich).filter(v=>v==='Left'||v==='Right'));
- return sides.size>1?'Bandit':'Unknown';
+ return sides.size>1?banditSchedule(f):'Unknown';
 }
 function protocolCounts(){const counts=new Map();for(const f of files){const p=recordingProtocol(f);counts.set(p,(counts.get(p)||0)+1)}return counts}
 function selectedFiles(){return selectedProtocol?files.filter(f=>recordingProtocol(f)===selectedProtocol):[]}
-function protocolMode(){return selectedProtocol||'Bandit'}
+function protocolMode(){return /^Bandit/i.test(selectedProtocol)?'Bandit':selectedProtocol||'Bandit'}
 function reconcileProtocols(){
  const counts=protocolCounts(),signature=[...counts.keys()].sort().join('|'),previous=selectedProtocol;
  if(counts.size===1)selectedProtocol=counts.keys().next().value;
@@ -1446,7 +1463,7 @@ function runScientificValidation(){
   test('Metadata rejects substring ID',0,()=>keyMatches(rec([],'m10.csv'),[{id:'m1'}],[]).length);
   test('Metadata accepts delimited ID',1,()=>keyMatches(rec([],'FED_m1_run.csv'),[{id:'m1'}],[]).length);
   test('Metadata flags duplicate basename',null,()=>keyMatches(rec([],'a/m1.csv'),[{filename:'m1.csv'}],[rec([],'a/m1.csv'),rec([],'b/m1.csv')]));
-  test('Pre-reversal accuracy',1,()=>behavior([...Array.from({length:10},(_,i)=>row(i/3600)),...Array.from({length:10},(_,i)=>row((10+i)/3600,'Right',{rich:'Right'}))]).PeakAccuracy);
+  test('Pre-reversal accuracy',1,()=>behavior([...Array.from({length:11},(_,i)=>row(i/3600)),...Array.from({length:11},(_,i)=>row((11+i)/3600,'Right',{rich:'Right'}))]).PeakAccuracy);
   test('Win-stay and lose-shift',[1,1],()=>{const b=behavior([row(0),row(1/3600,'Pellet'),row(2/3600),row(3/3600,'Right')]);return [b['Win-stay'],b['Lose-shift']]});
   test('Meal detection and grazing',[1,2,1],()=>{const m=mealData(rec([row(0,'Pellet'),row(10/3600,'Pellet'),row(120/3600,'Pellet')])).metrics;return [m.Meal_count,m.Meal_pellets_within,m.Meal_pellets_outside]});
   test('Meal spanning hourly boundary',[1,1,1],()=>{const c=circProfile(rec([row(0,'Startup'),row(3590/3600,'Pellet'),row(3610/3600,'Pellet'),row(2,'Status')]),['Meal_count','Meal_pellets_within']);return [circValue(c[18],'Meal_count'),circValue(c[18],'Meal_pellets_within'),circValue(c[19],'Meal_pellets_within')]});
@@ -1493,6 +1510,15 @@ function runScientificValidation(){
   test('Meal segment boundary separates events',0,()=>mealData(rec([row(0,'Pellet',{concat:'a'}),row(1/3600,'Pellet',{concat:'b'})])).metrics.Meal_count);
   test('VIZ version matches displayed release',true,()=>sessionSnapshot().appVersion===document.querySelector('.app-version').textContent.trim().replace(/^v\.?/i,''));
   test('Vector PDF converter loaded',true,()=>typeof new jspdf.jsPDF().svg==='function');
+  test('PR1 excludes partial initial run',0,()=>prMetrics([prRow(0,5),prRow(1,0,'Status'),prRow(2,1)]).Numberofblocks);
+  test('PR1 excludes unfinished earlier segment',2,()=>prMetrics([prRow(0,0,'Startup','a'),prRow(1,9,'Pellet','a'),prRow(2,0,'Startup','b'),prRow(3,2,'Pellet','b'),prRow(4,0,'Status','b')]).MaxBreakPoint);
+  test('Reward not carried across restart',false,()=>trials([row(0),row(1/3600,'Startup'),row(2/3600,'Pellet')])[0].reward);
+  test('Delayed pellet not attributed to old choice',false,()=>trials([row(0),row(121/3600,'Pellet')])[0].reward);
+  test('Bandit schedules distinguished','Bandit 80/20',()=>banditSchedule(rec([row(0,'Left',{pl:80,pr:20}),row(1,'Right',{pl:20,pr:80})])));
+  test('Bandit mixed schedule flagged',true,()=>banditSchedule(rec([row(0,'Left',{pl:80,pr:20}),row(1,'Right',{pl:0,pr:100})])).startsWith('Bandit mixed'));
+  test('Pre-reversal accuracy excludes final choice',0,()=>behavior([...Array.from({length:10},(_,i)=>row(i/3600,'Right')) ,row(10/3600),...Array.from({length:11},(_,i)=>row((11+i)/3600,'Right',{rich:'Right'}))]).PeakAccuracy);
+  test('Welch reference equal sample variance','Welch t-test · p = 0.0705',()=>barTest([[1,2,3],[3,4,5]]));
+  test('One-way ANOVA reference F',12,()=>modelStats([1,2,3,3,4,5,5,6,7].map((y,i)=>({y,f:[String(Math.floor(i/3))]})),['Group'])[0].F,1e-7);
  }finally{Object.assign(slice,snapshot.slice);Object.assign(qc,snapshot.qc);mealGap=snapshot.gap;mealMinimum=snapshot.minimum;logs.splice(0,logs.length,...snapshot.logs)}
  return results;
 }
@@ -1507,6 +1533,7 @@ async function showValidation(){
  if(run!==validationRun||!dialog.open)return;
  const results=runScientificValidation();
  const categories=[{"name":"Parsing & recording metrics","tests":["Timestamp parser","Invalid calendar date rejected","CSV parser and pellet/poke totals","Recording duration (actual retained timestamps)","Daily pellet normalization","Timing filters retrieval outliers","Timing filters invalid poke durations"]},{"name":"Data selection & alignment","tests":["First two trials","Last two trials","Combined limits reject insufficient retained trials","Combined limits allow incomplete when requested","Circadian start alignment","Circadian end alignment","End-aligned 24h interval"]},{"name":"Quality control","tests":["RTC detects backward timestamps","RTC detects invalid timestamps","RTC QC enabled by default","RTC QC opt-out"]},{"name":"Metadata matching & numeric fields","tests":["Metadata exact path wins","Metadata rejects substring ID","Metadata accepts delimited ID","Metadata flags duplicate basename","Metadata numeric exponent","Metadata blank is missing","Metadata nonnumeric rejected"]},{"name":"Bandit behavior","tests":["Pre-reversal accuracy","Win-stay and lose-shift","No rich-side accuracy undefined"]},{"name":"PR1 demand & breakpoints","tests":["PR1 excludes unfinished final run","PR1 completed breakpoint median","PR1 completed run count","PR1 no completed blocks","PR1 no completed breakpoint","PR1 multiple completed blocks","PR1 segment transition is not a completed block","PR1 fit requires three prices","PR1 fit recovers synthetic midpoint"]},{"name":"Circadian analysis","tests":["Meal spanning hourly boundary","Circadian accuracy pooled by trials","Circadian zero-event observed hour","Circadian excessive span guarded"]},{"name":"Meal analysis & grazing","tests":["Meal detection and grazing","Meal no pellets undefined fraction","Meal cutoff separates events","Meal segment boundary separates events"]},{"name":"Statistics & multiple comparisons","tests":["BH single test","BH known reference values","BH preserves order and ties","BH ignores invalid p-values","BH zero and one","BH empty input","Correlation perfect positive","Correlation perfect negative slope","Correlation constant metric rejected","Correlation insufficient observations","Correlation reference p-value"]},{"name":"Principal component analysis","tests":["PCA variance explained","PCA orthogonal scores","PCA wide matrix supported","PCA constant metric rejected","PCA collinear components rejected"]},{"name":"Session files & PDF export","tests":["VIZ session recording round-trip","VIZ invalid format rejected","VIZ version matches displayed release","Vector PDF converter loaded"]}];
+ const listed=new Set(categories.flatMap(c=>c.tests));const unlisted=results.filter(r=>!listed.has(r.Test));if(unlisted.length)categories.push({name:'Additional validation tests',tests:unlisted.map(r=>r.Test)});
  const lookup=new Map(results.map(r=>[r.Test,r])),ordered=[],entries=[];
  for(const category of categories){
   const matches=category.tests.map(name=>lookup.get(name)).filter(Boolean);
