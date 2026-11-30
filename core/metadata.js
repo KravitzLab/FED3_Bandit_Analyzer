@@ -1,0 +1,21 @@
+// FEDViz — core/metadata.js
+function normalizedKeyPath(v){return String(v||'').trim().replace(/\\/g,'/').replace(/^\.\//,'').replace(/\.csv$/i,'').toLowerCase()}
+function keyMatches(f,entries,recordings){
+ const path=normalizedKeyPath(f.name),base=stem(f.name);
+ let hits=entries.filter(k=>k.filename&&normalizedKeyPath(k.filename)===path);
+ if(hits.length){if(!path.includes('/')&&recordings.filter(other=>stem(other.name)===base).length>1)return null;return hits}
+ hits=entries.filter(k=>k.filename&&stem(k.filename)===base);
+ if(hits.length){
+  if(recordings.filter(other=>stem(other.name)===base).length>1)return null;
+  return hits;
+ }
+ const ids=entries.filter(k=>!k.filename&&(k.id||k.Mouse_ID));
+ const token=k=>String(k.Mouse_ID||k.id||'').trim().toLowerCase();
+ const known=[f.meta.Mouse_ID,f.meta.id].map(x=>String(x||'').trim().toLowerCase()).filter(Boolean);
+ hits=ids.filter(k=>known.includes(token(k)));if(hits.length)return hits;
+ const parts=base.split(/[^a-z0-9]+/).filter(Boolean);
+ return ids.filter(k=>token(k)===base||parts.includes(token(k)));
+}
+function match(f,recordings=files){if(!key.length)return;const hits=keyMatches(f,key,recordings);f.status=hits===null||hits.length>1?'Ambiguous':hits.length===1?'Matched':'Unmatched';if(hits?.length===1){const {filename,...meta}=hits[0];Object.assign(f.meta,meta)}}
+
+function keyRow(r){let out={},canonical={exclude:'Exclude',id:'id',group:'Group',filename:'filename',file:'filename',mouseid:'Mouse_ID',sessiontype:'Session_type',sex:'Sex',genotype:'Genotype',strain:'Strain',weight5friday:'Weight5_Friday',weightbaseline:'Weight_Baseline',weightfinal:'Weight_Final',weightgain:'Weight_gain',weightgainpct:'Weight_gain_pct'};for(let [k,v] of Object.entries(r)){let n=norm(k);if(n&&v!=null&&String(v).trim())out[canonical[n]||k.replace(/\$/g,'').trim()]=String(v).trim()}return out}
