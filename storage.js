@@ -12,7 +12,7 @@ function restorePreferences(snapshot){
   if(syncActive()&&slice.trialEdge&&slice.timeEdge)slice.trialEdge=slice.timeEdge;
   slice.mode=slice.trialEdge?(slice.timeEdge?'Both':'Trials'):(slice.timeEdge?'Time':'All data');
   slice.trialN=Math.round(bounded(v.trialN,25,100000000,300)/25)*25;slice.timeN=Math.round(bounded(v.timeN,12,1000000,36)/12)*12;
-  qc.trials=Math.round(bounded(p.trials,0,100000000,0));qc.hours=Math.round(bounded(p.hours,0,1000000,0));qc.excludeRTC=p.excludeRTC!==false;banditSwitchMin=Math.round(bounded(p.banditSwitchMin,0,1000000,1));qc.switches=banditSwitchMin;
+  qc.trials=Math.round(bounded(p.trials,0,100000000,0));qc.hours=Math.round(bounded(p.hours,0,1000000,0));qc.excludeRTC=p.excludeRTC!==false;banditSwitchMin=Math.round(bounded(p.banditSwitchMin,0,1000000,1));qc.switches=selectedSwitchMinimum();
   if(typeof p.gx==='string')gx=p.gx;if(typeof p.gh==='string')gh=p.gh;autoGroup=p.autoGroup!==false;autoSex=p.autoSex===true;
   for(const mode of ['Bandit','FR1','PR1'])if(Array.isArray(p.metricPrefs?.[mode]))metricPrefs[mode]=p.metricPrefs[mode].filter(x=>typeof x==='string');
   for(const [k,v] of Object.entries(p.colors||{}))if(!['__proto__','constructor','prototype'].includes(k)&&/^#[0-9a-f]{6}$/i.test(v))colors[k]=v;

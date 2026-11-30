@@ -1,5 +1,5 @@
 // FEDViz — core/quality-control.js
-const qcDefaults=Object.freeze({trials:0,switches:1,hours:0,excludeRTC:true});
+const qcDefaults=Object.freeze({trials:0,switches:0,hours:0,excludeRTC:true});
 const qc={...qcDefaults};
 const sliceDefaults=Object.freeze({mode:'All data',requireFull:true,trialEdge:null,trialN:300,timeEdge:null,timeN:36,syncMode:'ClockTime',syncMinute:1080,syncDay:null,syncManual:false});
 const slice={...sliceDefaults};
@@ -22,13 +22,15 @@ function profile(f){
 }
 function effectiveSession(f){return [f.meta?.Session_type,f.sessionType].map(v=>String(v||'').trim()).find(v=>v&&!/^(unknown|na|n\/a)$/i.test(v))||''}
 function isBandit(f){return /bandit/i.test(effectiveSession(f))}
+function minimumSwitches(f){return isBandit(f)?banditSwitchMin:0}
+function selectedSwitchMinimum(){return selectedFiles().some(isBandit)?banditSwitchMin:0}
 function isFR1(f){return /^FR1$/i.test(effectiveSession(f))}
 function isPR1(f){return /^PR1$/i.test(effectiveSession(f))}
 function pr1Only(fs=selectedFiles()){return fs.length>0&&fs.every(isPR1)}
 function nonSwitchingOnly(fs=selectedFiles()){return fs.length>0&&fs.every(f=>isFR1(f)||isPR1(f))}
 function fr1Only(fs=selectedFiles()){return fs.length>0&&fs.every(isFR1)}
 function qcHours(f){const o=sliceFile(f),p=profile(o);return finite(o.observedStart)&&finite(o.alignedEnd)?Math.max(0,(o.alignedEnd-o.observedStart)/3600000):finite(p.minutes)?p.minutes/60:0}
-function failures(f){const p=profile(qcSlice(f)),r=[];if(recordingProtocol(f).startsWith('Bandit mixed')&&!approvedMixed.has(recordingProtocol(f)))r.push('Mixed reward schedule requires confirmation');if(qc.excludeRTC&&rtcIssues(f).length)r.push('Possible RTC issue');if(key.length&&f.status==='Ambiguous')r.push('Ambiguous key match');if(qc.hours>0&&qcHours(f)<qc.hours-1e-9)r.push('Too little time');if(p.trials<qc.trials)r.push('Too few trials');if(!isFR1(f)&&!isPR1(f)&&p.switches<banditSwitchMin)r.push('Too few switches');return r}
+function failures(f){const p=profile(qcSlice(f)),r=[];if(recordingProtocol(f).startsWith('Bandit mixed')&&!approvedMixed.has(recordingProtocol(f)))r.push('Mixed reward schedule requires confirmation');if(qc.excludeRTC&&rtcIssues(f).length)r.push('Possible RTC issue');if(key.length&&f.status==='Ambiguous')r.push('Ambiguous key match');if(qc.hours>0&&qcHours(f)<qc.hours-1e-9)r.push('Too little time');if(p.trials<qc.trials)r.push('Too few trials');if(p.switches<minimumSwitches(f))r.push('Too few switches');return r}
 function keyExcludes(f){return /^(1(?:\.0+)?|true|yes|y|x|exclude[d]?)$/i.test(String(f.meta.Exclude??'').trim())}
 function excludedFile(f){return failures(f).length>0||(overrides.get(f.name)??keyExcludes(f))}
 function reasons(f){let r=failures(f);if(keyExcludes(f)&&overrides.get(f.name)!==false)r.unshift('Key');if(overrides.get(f.name)===true)r.push('Manually excluded');return r}
@@ -141,10 +143,10 @@ function exportKeyRow(f){
 function inspect(){
  bind('exportUpdatedKey',()=>save('FEDViz_key',files.map(exportKeyRow)));
  const retained=new Set();
- const scoped=selectedFiles(),ps=scoped.map(f=>profile(qcSlice(f)));if(nonSwitchingOnly())qc.switches=0;
+ const scoped=selectedFiles(),ps=scoped.map(f=>profile(qcSlice(f)));qc.switches=selectedSwitchMinimum();
  $('body').innerHTML='<div id="qcReport" aria-live="polite"></div><div class="qc-grid">'+rangeControl('qTrials','Minimum trials',0,maximum(ps.map(p=>p.trials),qc.trials||1),qc.trials)+rangeControl('qSwitch','Minimum switches',0,maximum(ps.map(p=>p.switches),Math.max(3,qc.switches)),qc.switches)+rangeControl('qHours','Minimum time (hours)',0,Math.max(1,qc.hours,Math.ceil(maximum(scoped.map(qcHours),0))),qc.hours,1)+'</div><label style="display:block;margin:8px 0;font-size:12px"><input type="checkbox" id="qRTC" '+(qc.excludeRTC?'checked':'')+'> Exclude possible RTC issues</label><div id="investigationList"></div><div class="qc-group-legend" aria-label="Group colors">'+uniqueGroups(scoped,gx).map(g=>'<span><i style="background:'+esc(color(g))+'"></i>'+esc(g)+'</span>').join('')+'</div><div class="inspect-grid">'+scoped.map(f=>{const i=files.indexOf(f);return '<article class="trace-card" id="card'+i+'"><div class="trace-header"><h3>'+esc(subject(f))+' · '+esc(group(f,gx))+'</h3><div class="trace-note">'+profile(qcSlice(f)).trials+' trials · '+profile(qcSlice(f)).switches+' switches</div></div><div id="trace'+i+'"></div><div class="trace-status"></div></article>'}) .join('')+ '</div>';
  function update(refreshList=true){scoped.forEach(f=>{const i=files.indexOf(f);let c=$('card'+i);const excluded=excludedFile(f),rs=excluded?reasons(f):[];c.classList.toggle('excluded-card',excluded);c.style.removeProperty('--qc-border');c.style.removeProperty('--qc-bg');c.style.removeProperty('border-image');if(rs.length){const palettes=rs.map(r=>qcColors[r]||['#cbd5e1','#f8fafc','#64748b']);c.style.setProperty('--qc-border',palettes[0][0]);c.style.setProperty('--qc-bg',rs.length===1?palettes[0][1]:'var(--qc-mixed-bg,#faf9fc)');if(rs.length>1){const stops=palettes.flatMap((p,j)=>[p[0]+' '+100*j/palettes.length+'%',p[0]+' '+100*(j+1)/palettes.length+'%']).join(',');c.style.setProperty('--qc-border','transparent');c.style.background='linear-gradient(var(--qc-mixed-bg,#faf9fc),var(--qc-mixed-bg,#faf9fc)) padding-box,linear-gradient(90deg,'+stops+') border-box'}else c.style.removeProperty('background')}else c.style.removeProperty('background');c.querySelector('.trace-status').innerHTML=excluded?'Excluded · '+rs.map(r=>qcChip(r)).join(' '):''});$('qcReport').innerHTML=qcReport();updateSummary();updateExcludeLink();const list=$('investigationList');if(!refreshList)return;list.querySelectorAll('.js-plotly-plot').forEach(p=>Plotly.purge(p));list.innerHTML=investigationList(retained);bindInvestigationPlots();document.querySelectorAll('[data-qc-exclude]').forEach(el=>el.onchange=()=>{const f=files[el.dataset.qcExclude];retained.add(f);setExclude(f,el.checked);update(false)})}
- for(const [id,k] of [['qTrials','trials'],['qSwitch','switches'],['qHours','hours']])$(id).oninput=e=>{qc[k]=+e.target.value;if(k==='switches'&&!nonSwitchingOnly())banditSwitchMin=qc.switches;savePreferences();$(id+'Value').textContent=qc[k];update()};
+ for(const [id,k] of [['qTrials','trials'],['qSwitch','switches'],['qHours','hours']])$(id).oninput=e=>{qc[k]=+e.target.value;if(k==='switches'){if(scoped.some(isBandit))banditSwitchMin=qc.switches;else{qc.switches=0;e.target.value=0}}savePreferences();$(id+'Value').textContent=qc[k];update()};
  $('qRTC').onchange=e=>{qc.excludeRTC=e.target.checked;savePreferences();update()};
  if(nonSwitchingOnly())$('qSwitch').disabled=true;
  scoped.forEach(f=>{const i=files.indexOf(f);
