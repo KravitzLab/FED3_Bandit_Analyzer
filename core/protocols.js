@@ -1,0 +1,39 @@
+// FEDViz — core/protocols.js
+const PREF_KEY='fedviz-settings-v1';
+const banditScheduleCache=new WeakMap();
+function banditSchedule(f){
+ const label=effectiveSession(f),cached=banditScheduleCache.get(f);if(cached?.label===label&&cached.rows===f.rows)return cached.value;
+ const pairs=new Set();for(const r of f.rows){if(!choice(r)||!finite(r.pl)||!finite(r.pr))continue;let a=r.pl,b=r.pr;if(Math.abs(a+b-1)<1e-6){a*=100;b*=100}if(a<0||b<0||Math.abs(a+b-100)>1e-6)continue;pairs.add([Math.max(a,b),Math.min(a,b)].map(x=>+x.toFixed(4)).join('/'))}
+ const value=pairs.size===1?'Bandit '+[...pairs][0]:pairs.size>1?'Bandit mixed ('+[...pairs].sort().join(', ')+')':/^(bandit)[ _-]*\d+/i.test(label)?'Bandit '+label.replace(/^bandit[ _-]*/i,''):'Bandit (schedule unknown)';
+ banditScheduleCache.set(f,{label,rows:f.rows,value});return value;
+}
+function recordingProtocol(f){
+ if(isBandit(f))return banditSchedule(f);if(isFR1(f))return 'FR1';if(isPR1(f))return 'PR1';
+ const raw=String(f.sessionType||'').trim(),meta=String(f.meta.Session_type||'').trim(),label=[raw,meta].find(v=>v&&!/^(unknown|na|n\/a)$/i.test(v));
+ if(label)return label.toUpperCase();
+ const sides=new Set(f.rows.filter(choice).map(r=>r.rich).filter(v=>v==='Left'||v==='Right'));
+ return sides.size>1?banditSchedule(f):'Unknown';
+}
+function protocolCounts(){const counts=new Map();for(const f of files){const p=recordingProtocol(f);counts.set(p,(counts.get(p)||0)+1)}return counts}
+function selectedFiles(){return selectedProtocol?files.filter(f=>recordingProtocol(f)===selectedProtocol):[]}
+function protocolMode(){return /^Bandit/i.test(selectedProtocol)?'Bandit':selectedProtocol||'Bandit'}
+function reconcileProtocols(){
+ const counts=protocolCounts(),signature=[...counts.keys()].sort().join('|'),previous=selectedProtocol;
+ if(counts.size===1)selectedProtocol=counts.keys().next().value;
+ else if(!counts.has(selectedProtocol)||signature!==protocolSignature)selectedProtocol='';
+ protocolSignature=signature;
+ if(previous!==selectedProtocol)applyProtocolPreferences();applyDefaultSynchronization();
+ const panel=$('protocolPicker'),select=$('protocolSelect');
+ const banditVariants=uniq(files.filter(isBandit).map(f=>String(f.sessionType||effectiveSession(f)).toLowerCase()).filter(v=>v!=='bandit'));panel.hidden=counts.size<2&&banditVariants.length<2&&!selectedProtocol.startsWith('Bandit mixed');
+ select.innerHTML='<option value="">Choose task type…</option>'+[...counts].map(([p,n])=>'<option value="'+esc(p)+'" '+(p===selectedProtocol?'selected':'')+'>'+esc(p)+' ('+n+' files)</option>').join('');
+ select.value=selectedProtocol;
+ select.hidden=counts.size<2;
+ $('protocolMessage').textContent=(banditVariants.length>1?'Warning: mixed Bandit schedules ('+banditVariants.join(', ')+'). Review before pooling. ':'')+(selectedProtocol?'Multiple task types loaded. Analyzing '+selectedProtocol+' only.':'Mixed task types detected. Choose a task type to analyze.');
+ if(selectedProtocol.startsWith('Bandit mixed')){const message=$('protocolMessage');message.textContent='This recording type contains multiple reward schedules. '+(approvedMixed.has(selectedProtocol)?'Pooling explicitly approved.':'Pooling is disabled until confirmed.');const button=document.createElement('button');button.type='button';button.textContent=approvedMixed.has(selectedProtocol)?'Revoke pooling approval':'Allow pooling mixed schedules';button.onclick=()=>{if(approvedMixed.has(selectedProtocol))approvedMixed.delete(selectedProtocol);else if(confirm('Analyze recordings containing multiple reward schedules together?'))approvedMixed.add(selectedProtocol);render()};message.append(' ',button)}
+ document.querySelector('[data-tab="Analysis"]').textContent=/^Bandit\s+\d+(?:\.\d+)?\/\d+(?:\.\d+)?$/.test(selectedProtocol)?'Bandit Analysis ('+selectedProtocol.replace(/^Bandit\s+/,'').replace('/',':')+')':selectedProtocol?selectedProtocol+' Analysis':'Analysis';
+ for(const tab of document.querySelectorAll('.top-nav [data-panel="plots"]'))tab.disabled=counts.size>1&&!selectedProtocol;
+ if(counts.size>1&&!selectedProtocol)page=0;
+}
+
+function protocolDefaults(mode){return mode==='PR1'?['Total_pokes','Total_pellets','Demand_alpha_FR','MedianBreakPoint']:defaultMetrics.filter(m=>mode!=='FR1'||m!=='PeakAccuracy')}
+function applyProtocolPreferences(){const mode=protocolMode();picked=Array.isArray(metricPrefs[mode])?[...metricPrefs[mode]]:protocolDefaults(mode);qc.switches=nonSwitchingOnly()?0:banditSwitchMin}
