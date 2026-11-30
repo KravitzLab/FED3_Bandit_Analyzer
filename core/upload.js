@@ -17,41 +17,45 @@ function recordingUploadPath(file){return file.webkitRelativePath||file.name}
 let loadedSources=[];
 let uploadWarnings=[];
 
-let importingFED=false;
+let importingFED=false,importCancelled=false;
+function checkImportCancelled(){if(importCancelled){const e=new Error('Import cancelled');e.name='AbortError';throw e}}
+function setImportCancellable(active){$('cancelFEDUpload').hidden=!active;$('cancelFEDUpload').disabled=false}
+function cancelFEDImport(){importCancelled=true;$('cancelFEDUpload').disabled=true;uploadProgress('Cancelling import…','Stopping after the current operation')}
 const uploadYield=()=>new Promise(resolve=>setTimeout(resolve,0));
 function uploadProgress(status,detail='',done=null,total=1){
  const panel=$('fedUploadProgress'),meter=$('fedUploadMeter');panel.hidden=false;
  $('fedUploadStatus').textContent=status;$('fedUploadDetail').textContent=detail;
  meter.max=Math.max(1,total);if(done===null)meter.removeAttribute('value');else meter.value=done;
 }
-async function load(list){
+async function load(list,continuingDrop=false){
  if(datasetBusy||importingFED)return;if(demoMode){alert('Clear the synthetic sample before loading recordings.');return}
- importingFED=true;$('fileInput').disabled=true;
- let pending=[],sources=[],jobs=[],done=0,skipped=0;uploadWarnings=[];
+ if(!continuingDrop)importCancelled=false;importingFED=true;setImportCancellable(true);$('fileInput').disabled=true;
+ let pending=[],sources=[],jobs=[],done=0,skipped=0;const previousWarnings=uploadWarnings,logStart=logs.length;uploadWarnings=[];
  const names=new Set(files.map(f=>f.name));
  try{
-  uploadProgress('Preparing import…',list.length+' selected files or archives');await uploadYield();
+  uploadProgress('Preparing import…',list.length+' selected files or archives');await uploadYield();checkImportCancelled();
   for(let i=0;i<list.length;i++){
-   const file=list[i];uploadProgress('Scanning files…',(i+1)+' / '+list.length+' · '+file.name,i,list.length);await uploadYield();
+   const file=list[i];uploadProgress('Scanning files…',(i+1)+' / '+list.length+' · '+file.name,i,list.length);await uploadYield();checkImportCancelled();
    try{
     if(/\.zip$/i.test(file.name)){
      const z=await JSZip.loadAsync(file.originalFile||file),csv=Object.values(z.files).filter(item=>!item.dir&&/\.csv$/i.test(item.name)&&!item.name.includes('__MACOSX'));
-     if(!csv.length)throw Error('No CSV recordings found in ZIP');
+     checkImportCancelled();if(!csv.length)throw Error('No CSV recordings found in ZIP');
      for(const item of csv)jobs.push({file,name:file.webkitRelativePath?file.webkitRelativePath+'/'+item.name:item.name,read:()=>item.async('string')});
     }else if(/\.csv$/i.test(file.name))jobs.push({file,name:recordingUploadPath(file),read:()=>file.text()});
     else throw Error('Unsupported recording file; choose a FED CSV or ZIP');
-   }catch(e){logs.push(file.name+' · '+e.message);uploadWarnings.push(file.name+' — '+e.message)}
+   }catch(e){if(e.name==='AbortError')throw e;logs.push(file.name+' · '+e.message);uploadWarnings.push(file.name+' — '+e.message)}
   }
   const acceptedSources=new Set();
   for(const job of jobs){
-   uploadProgress('Importing recordings · '+done+' / '+jobs.length,job.name,done,jobs.length);await uploadYield();
+   uploadProgress('Importing recordings · '+done+' / '+jobs.length,job.name,done,jobs.length);await uploadYield();checkImportCancelled();
    try{
     if(names.has(job.name))throw Error('already loaded');
-    const txt=await job.read(),f=parse(job.name,txt);f.contentFingerprint=await recordingFingerprint(txt);
+    const txt=await job.read();checkImportCancelled();const f=parse(job.name,txt);f.contentFingerprint=await recordingFingerprint(txt);checkImportCancelled();
     if(names.has(job.name))throw Error('already loaded');names.add(job.name);pending.push(f);acceptedSources.add(job.file);
-   }catch(e){skipped++;logs.push(job.name+' · '+e.message);if(e.message!=='already loaded')uploadWarnings.push(job.name+' — '+e.message)}
+   }catch(e){if(e.name==='AbortError')throw e;skipped++;logs.push(job.name+' · '+e.message);if(e.message!=='already loaded')uploadWarnings.push(job.name+' — '+e.message)}
    done++;
   }
+  await uploadYield();checkImportCancelled();setImportCancellable(false);
   sources=[...acceptedSources].map(file=>file.webkitRelativePath||file.name);
   files.push(...pending);
   if(key.length){
@@ -66,8 +70,8 @@ async function load(list){
   loadedSources.push(...sources);uploadProgress('Updating analysis…',pending.length+' new recordings loaded');await uploadYield();render();
   if(pending.length){uploadProgress('Saving dataset locally…','Keeping recordings available in this browser');await uploadYield();await rememberDataset()}
   uploadProgress('Import complete',pending.length+' recordings loaded'+(skipped?' · '+skipped+' skipped':'')+(uploadWarnings.length?' · '+uploadWarnings.length+' warnings':''),1,1);
- }catch(e){uploadProgress('Import interrupted',e.message);console.error(e);render()}
- finally{importingFED=false;$('fileInput').disabled=false}
+ }catch(e){if(e.name==='AbortError'){uploadWarnings=previousWarnings;logs.length=logStart;uploadProgress('Import cancelled','No new recordings added. Previously loaded data retained.',0,1)}else{uploadProgress('Import interrupted',e.message);console.error(e);render()}}
+ finally{importingFED=false;setImportCancellable(false);$('fileInput').disabled=false}
 }
 // Capture directory entries synchronously during the drop event; read every batch of children.
 async function droppedRecordingFiles(transfer){
@@ -76,7 +80,7 @@ async function droppedRecordingFiles(transfer){
  const fallback=Array.from(transfer.files||[]),out=[];
  const allowed=p=>/\.(csv|zip)$/i.test(p)&&!p.split('/').some(v=>v==='__MACOSX'||v.startsWith('.'));
  function add(file,path){if(file&&allowed(path))out.push({name:file.name,webkitRelativePath:path===file.name?'':path,text:()=>file.text(),arrayBuffer:()=>file.arrayBuffer(),originalFile:file})}
- async function walk(entry,path){if(entry.name.startsWith('.')||entry.name==='__MACOSX')return;const full=path?path+'/'+entry.name:entry.name;if(entry.isFile){if(allowed(full))add(await new Promise((ok,fail)=>entry.file(ok,fail)),full);return}if(entry.isDirectory){const reader=entry.createReader();while(true){const batch=await new Promise((ok,fail)=>reader.readEntries(ok,fail));if(!batch.length)break;for(const child of batch)await walk(child,full)}}}
+ async function walk(entry,path){checkImportCancelled();if(entry.name.startsWith('.')||entry.name==='__MACOSX')return;const full=path?path+'/'+entry.name:entry.name;if(entry.isFile){if(allowed(full))add(await new Promise((ok,fail)=>entry.file(ok,fail)),full);return}if(entry.isDirectory){const reader=entry.createReader();while(true){checkImportCancelled();const batch=await new Promise((ok,fail)=>reader.readEntries(ok,fail));checkImportCancelled();if(!batch.length)break;for(const child of batch)await walk(child,full)}}}
  if(entries.some(x=>x.entry)){for(const x of entries){if(x.entry)await walk(x.entry,'');else if(x.file)add(x.file,x.file.name)}}else for(const file of fallback)add(file,file.webkitRelativePath||file.name);
- return out;
+ checkImportCancelled();return out;
 }
