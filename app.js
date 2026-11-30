@@ -1289,7 +1289,7 @@ function reconcileProtocols(){
  select.value=selectedProtocol;
  select.hidden=counts.size<2;
  $('protocolMessage').textContent=(banditVariants.length>1?'Warning: mixed Bandit schedules ('+banditVariants.join(', ')+'). Review before pooling. ':'')+(selectedProtocol?'Multiple task types loaded. Analyzing '+selectedProtocol+' only.':'Mixed task types detected. Choose a task type to analyze.');
- document.querySelector('[data-tab="Analysis"]').textContent=selectedProtocol?selectedProtocol+' Analysis':'Analysis';
+ document.querySelector('[data-tab="Analysis"]').textContent=/^Bandit\s+\d+(?:\.\d+)?\/\d+(?:\.\d+)?$/.test(selectedProtocol)?'Bandit Analysis ('+selectedProtocol.replace(/^Bandit\s+/,'').replace('/',':')+')':selectedProtocol?selectedProtocol+' Analysis':'Analysis';
  for(const tab of document.querySelectorAll('.top-nav [data-panel="plots"]'))tab.disabled=counts.size>1&&!selectedProtocol;
  if(counts.size>1&&!selectedProtocol)page=0;
 }
