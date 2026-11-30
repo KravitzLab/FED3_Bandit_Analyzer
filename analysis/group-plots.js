@@ -12,8 +12,8 @@ function barTestAnnotations(test, primaryGroupOnly) {
   return [
     {...base, xanchor: 'right', xshift: -3, text: prefix + test.name + ' ·'},
     {
-      ...base, xanchor: 'left', yshift: 4, text: test.pLabel,
-      bordercolor: 'rgba(128,128,128,0.55)', borderwidth: 1, borderpad: 2
+      ...base, xanchor: 'left', text: test.pLabel,
+      font: {...base.font, color: '#a5414b'}
     }
   ];
 }
