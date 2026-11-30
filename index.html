@@ -7,7 +7,7 @@
 
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('fed3-theme')==='light'?'light':'dark'}catch(e){document.documentElement.dataset.theme='dark'}</script>
 <style>html{background:#1b2535;color-scheme:dark}html[data-theme="light"]{background:#f5f8fc;color-scheme:light}</style>
-<link rel="stylesheet" href="styles.css?v=1.24.2"><link rel="stylesheet" href="dark.css?v=1.24.2" id="darkStyles">
+<link rel="stylesheet" href="styles.css?v=1.24.3"><link rel="stylesheet" href="dark.css?v=1.24.3" id="darkStyles">
 <script>document.getElementById('darkStyles').disabled=document.documentElement.dataset.theme==='light';</script><style>
 html,body{height:100%;overflow:hidden}
 body{display:flex;flex-direction:column;min-height:0;height:100dvh}
@@ -17,20 +17,29 @@ body>.app-navigation{flex:0 0 auto;width:100%;padding-bottom:0;min-height:0}
 .app-scroll{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column}
 .app-scroll>.app-content{flex:1 0 auto;width:100%;padding-top:14px;padding-bottom:24px;min-height:0}
 .app-scroll>.app-credit{flex:0 0 auto}
-#shortCount:not(:empty){margin-left:10px}
 @media(max-height:450px){body>header{padding-top:8px;padding-bottom:8px}.app-navigation{padding-top:4px}.app-navigation .nav{padding-top:5px;padding-bottom:5px}}
 </style><style>
-.compact-sync{display:flex;align-items:center;gap:24px;flex-wrap:wrap;margin:6px 0 24px;padding:6px 0 10px;border-bottom:0}
-.compact-sync-labels{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
-.compact-sync-labels>label{margin:0;white-space:nowrap}
-.compact-sync #syncSliders{flex:1 1 240px;min-width:0;max-width:520px;margin:0 8px}
-.compact-sync .range-control{margin:0 0 9px}
-.compact-sync .sync-clock-ticks{position:relative;height:14px;margin:-5px 8px 0;font-size:10px;color:var(--mute)}
-.compact-sync .sync-clock-ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap}
-.slice-controls{margin-top:12px!important;margin-bottom:0!important}
-.slice-controls .range-control{margin-bottom:0}
-.compact-histograms{margin-top:4px!important;margin-bottom:4px!important}
-@media(max-width:760px){.compact-sync{gap:8px}.compact-sync #syncSliders{max-width:none;flex-basis:100%}}
+.dashboard-topbar .analysis-group-summary:has(.selection-title){flex-direction:column;align-items:flex-start;gap:0}
+.selection-title{margin:0;font-size:18px}
+.selection-preview{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:6px;font-size:13px}
+.selection-preview span,.selection-notes,.sync-clock-ticks{color:var(--mute)}
+.selection-layout{display:grid;gap:14px;max-width:960px;margin-top:14px}
+.selection-limits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.selection-card{min-width:0;margin:0;padding:10px 14px 12px;border:1px solid var(--line);border-radius:8px}
+.selection-card legend{padding:0 5px;font-size:14px;font-weight:600}
+.selection-card .edge-options{flex-wrap:wrap;gap:8px 16px;margin-bottom:10px}
+.selection-card .range-control{margin:0}
+.selection-card .range-control:has(input:disabled){opacity:.55}
+.selection-option,.selection-card .edge-options label{display:inline-flex;align-items:center;gap:6px;font-size:13px}
+.selection-card input:is([type=radio],[type=checkbox]){flex:none;width:auto;min-height:0;margin:0}
+.selection-notes{margin:7px 0 0;font-size:12px}
+.selection-notes:empty,.selection-clock[hidden]{display:none}
+.selection-clock{display:grid;grid-template-columns:auto minmax(0,320px);align-items:center;gap:8px 18px;margin-top:12px;font-size:13px}
+.sync-clock-ticks{position:relative;height:14px;margin:0 8px;font-size:10px}
+.sync-clock-ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+@media(max-width:620px){
+ .selection-limits,.selection-clock{grid-template-columns:1fr}
+}
 </style><style>#forgetLastDataset[hidden]{display:none!important}</style><style>.sidebar-bottom-actions .clear-recordings{display:flex;justify-content:center;margin:8px 0 0;padding:0}.sidebar-bottom-actions .clear-recordings #clearBtn{width:auto;min-width:0;font-size:10px;padding:4px 9px;line-height:1.2}</style><style>
 #uploadSidebarOptions{gap:9px}
 #uploadSidebarOptions .sidebar-upload-card{border:0;padding:0;margin:0}
@@ -50,12 +59,7 @@ body>.app-navigation{flex:0 0 auto;width:100%;padding-bottom:0;min-height:0}
 #uploadSidebarOptions .upload-utilities #clearBtn{color:var(--ink);margin-left:auto!important}
 #uploadSidebarOptions [hidden]{display:none!important}
 </style><style>
-.compact-sync{display:grid;grid-template-columns:auto minmax(160px,320px) auto;justify-content:start;gap:clamp(14px,3vw,42px);padding-inline:0}
-.compact-sync #syncSliders{width:100%;max-width:320px;margin:0}
-.compact-sync>label{white-space:nowrap;margin:0}
-.layout.slicer-layout .slice-charts{width:86%;max-width:1040px;margin-left:auto!important;margin-right:auto!important;column-gap:clamp(24px,6vw,88px)}
-@media(max-width:760px){.compact-sync{display:flex;justify-content:flex-start;gap:12px;padding-inline:0}.compact-sync #syncSliders{flex:1 1 160px;max-width:280px}.layout.slicer-layout .slice-charts{width:96%;column-gap:24px}}
-</style><style>#datasetCacheStatus{overflow-wrap:anywhere}#alternateLoaders button:disabled{opacity:.65}</style><style>
+#datasetCacheStatus{overflow-wrap:anywhere}#alternateLoaders button:disabled{opacity:.65}</style><style>
 .meal-controls{width:84%;max-width:780px;margin:12px auto 16px;column-gap:clamp(24px,7vw,90px)}
 .meal-controls .range-control{margin-bottom:0}
 .meal-plots{width:92%;max-width:940px;margin:0 auto;column-gap:clamp(20px,4vw,48px);grid-template-columns:minmax(0,1.65fr) minmax(0,1fr)}
@@ -124,35 +128,35 @@ html[data-theme="dark"] #analysisFilters .permanent-colors{border-color:#313336}
 <div id="analysisFilters"></div></div></aside>
 <main>
 <section class="panel active" id="upload"><div class="card"><h3>Loaded recordings</h3><div class="tip" id="keyMessage" hidden></div><section class="duplicate-review" id="duplicateReview" aria-labelledby="duplicateTitle" hidden></section><div id="uploadPreviewControls" hidden style="margin:8px 0 0;font-size:12px"><label><input type="checkbox" id="uploadAbsoluteTime"> Plot with absolute date and time</label></div><div class="plot" id="uploadPelletPreview" hidden></div><div class="tablebox" id="uploadList"></div></div></section><section class="panel" id="keyPanel"><div class="card fullwidth-key-editor" id="metadataEditor"><section id="quickGroupBuilder" hidden><div class="quick-group-heading"><strong>Quick grouping</strong><button id="groupByFolder" type="button">Group by ZIP folder</button><span id="groupCounts" role="status"></span></div><div class="quick-group-fields"><input id="groupFilter" type="text" placeholder="Filter filenames (e.g. Chow)" aria-label="Filter filenames"><label><input id="groupSelectAll" type="checkbox"> Select matching files</label><input id="groupName" type="text" list="groupNames" placeholder="Group name (e.g. Chow)" aria-label="Group name"><datalist id="groupNames"></datalist><button id="assignGroup" type="button" disabled>Assign group</button><span id="groupSelectionCount"></span><button id="clearGroupSelection" type="button">Clear selection</button></div></section><div class="key-toolbar"><div class="key-toolbar-title"><h3 id="keyExclusionCount" aria-live="polite">0 of 0 recordings excluded</h3><span id="keyQCReport" class="qc-reasons" aria-live="polite"></span></div><div class="key-toolbar-controls"><div class="field"><label>Add key column</label><div class="inline"><div><input id="newColumn" placeholder="e.g. Sex, Diet, Condition" type="text"/></div><button id="addColumn">Add</button></div></div><div class="actions"><button id="resetKey" title="Reset the editable metadata key.">Reset</button><button id="exportKey" title="Download the current editable metadata key as CSV.">Export key</button></div></div></div><div class="tablebox" id="keyTable"></div></div><div class="hidden" id="filesTable"><p style="padding:15px">No files loaded yet.</p></div></section>
-<section class="panel" id="plots"><div class="card"><div class="dashboard-topbar"><div id="summary" class="analysis-group-summary"></div><div class="actions dashboard-export-actions"><button id="pngZip">Download PNG ZIP</button><button id="pdf">Download PDF ZIP</button><button id="metricsCSV">Download Metrics CSV</button><button id="circCSV" style="display:none" disabled>Download hourly CSV</button><button id="exportUpdatedKey" style="display:none">Export Updated Key</button></div></div><div id="body"></div></div></section></main></div></div><footer class="app-credit">Created by Lex Kravitz with ChatGPT, 2026. <button type="button" style="margin-left:12px;font-size:10px;padding:4px 8px" onclick="window.open('https://github.com/KravitzLab/FEDViz/wiki','_blank','noopener,noreferrer')">User guide</button><button type="button" style="margin-left:8px;font-size:10px;padding:4px 8px" onclick="window.open('https://github.com/KravitzLab/FEDViz/issues/new','_blank','noopener,noreferrer')">Report bugs or new ideas</button> <button type="button" id="resetSettings" style="margin-left:8px;font-size:10px;padding:4px 8px" title="Restore default analysis settings">Reset settings</button><button type="button" id="runValidation" style="margin-left:8px;font-size:10px;padding:4px 8px">Run validation tests</button> <span class="app-version" style="margin-left:8px">v.1.24.2</span></footer></div><dialog id="metricDefinitionsDialog" aria-labelledby="metricDefinitionsTitle"><div class="definitions-header"><h2 id="metricDefinitionsTitle">Metric definitions</h2><form method="dialog"><button type="submit">Close</button></form></div><div id="metricDefinitionsBody"></div></dialog><dialog id="validationDialog" aria-labelledby="validationTitle"><div class="validation-header"><h2 id="validationTitle">FEDViz validation suite</h2><form method="dialog"><button>Close</button></form></div><p id="validationSummary" role="status"></p><div id="validationResults"></div><button id="validationDownload" type="button">Download validation report</button></dialog><script src="vendor/papaparse.min.js"></script><script src="vendor/xlsx.min.js"></script><script src="vendor/plotly.min.js"></script><script src="vendor/numeric.min.js"></script><script src="vendor/jstat.min.js"></script><script src="vendor/jspdf.min.js"></script><script src="vendor/svg2pdf.umd.min.js"></script><script src="vendor/jspdf.plugin.autotable.min.js"></script><script src="vendor/jszip.min.js"></script><script src="theme.js?v=1.24.2"></script><script src="core/state.js?v=1.24.2"></script>
-<script src="core/parser.js?v=1.24.2"></script>
-<script src="analysis/bandit.js?v=1.24.2"></script>
-<script src="analysis/pr1.js?v=1.24.2"></script>
-<script src="analysis/metrics.js?v=1.24.2"></script>
-<script src="core/metadata.js?v=1.24.2"></script>
-<script src="core/upload.js?v=1.24.2"></script>
-<script src="core/plotting.js?v=1.24.2"></script>
-<script src="core/demo.js?v=1.24.2"></script>
-<script src="analysis/statistics-model.js?v=1.24.2"></script>
-<script src="core/ui.js?v=1.24.2"></script>
-<script src="core/sidebar.js?v=1.24.2"></script>
-<script src="analysis/statistics.js?v=1.24.2"></script>
-<script src="definitions.js?v=1.24.2"></script>
-<script src="analysis/group-plots.js?v=1.24.2"></script>
-<script src="analysis/reversals.js?v=1.24.2"></script>
-<script src="analysis/statistics-table.js?v=1.24.2"></script>
-<script src="core/quality-control.js?v=1.24.2"></script>
-<script src="core/selection.js?v=1.24.2"></script>
-<script src="analysis/correlations.js?v=1.24.2"></script>
-<script src="analysis/pca.js?v=1.24.2"></script>
-<script src="analysis/circadian.js?v=1.24.2"></script>
-<script src="analysis/meals.js?v=1.24.2"></script>
-<script src="analysis/fr1.js?v=1.24.2"></script>
-<script src="analysis/pr1-plot.js?v=1.24.2"></script>
-<script src="core/dashboard.js?v=1.24.2"></script>
-<script src="exports.js?v=1.24.2"></script>
-<script src="core/events.js?v=1.24.2"></script>
-<script src="core/protocols.js?v=1.24.2"></script>
-<script src="storage.js?v=1.24.2"></script>
-<script src="validation.js?v=1.24.2"></script>
-<script src="bootstrap.js?v=1.24.2"></script></body></html>
+<section class="panel" id="plots"><div class="card"><div class="dashboard-topbar"><div id="summary" class="analysis-group-summary"></div><div class="actions dashboard-export-actions"><button id="pngZip">Download PNG ZIP</button><button id="pdf">Download PDF ZIP</button><button id="metricsCSV">Download Metrics CSV</button><button id="circCSV" style="display:none" disabled>Download hourly CSV</button><button id="exportUpdatedKey" style="display:none">Export Updated Key</button></div></div><div id="body"></div></div></section></main></div></div><footer class="app-credit">Created by Lex Kravitz with ChatGPT, 2026. <button type="button" style="margin-left:12px;font-size:10px;padding:4px 8px" onclick="window.open('https://github.com/KravitzLab/FEDViz/wiki','_blank','noopener,noreferrer')">User guide</button><button type="button" style="margin-left:8px;font-size:10px;padding:4px 8px" onclick="window.open('https://github.com/KravitzLab/FEDViz/issues/new','_blank','noopener,noreferrer')">Report bugs or new ideas</button> <button type="button" id="resetSettings" style="margin-left:8px;font-size:10px;padding:4px 8px" title="Restore default analysis settings">Reset settings</button><button type="button" id="runValidation" style="margin-left:8px;font-size:10px;padding:4px 8px">Run validation tests</button> <span class="app-version" style="margin-left:8px">v.1.24.3</span></footer></div><dialog id="metricDefinitionsDialog" aria-labelledby="metricDefinitionsTitle"><div class="definitions-header"><h2 id="metricDefinitionsTitle">Metric definitions</h2><form method="dialog"><button type="submit">Close</button></form></div><div id="metricDefinitionsBody"></div></dialog><dialog id="validationDialog" aria-labelledby="validationTitle"><div class="validation-header"><h2 id="validationTitle">FEDViz validation suite</h2><form method="dialog"><button>Close</button></form></div><p id="validationSummary" role="status"></p><div id="validationResults"></div><button id="validationDownload" type="button">Download validation report</button></dialog><script src="vendor/papaparse.min.js"></script><script src="vendor/xlsx.min.js"></script><script src="vendor/plotly.min.js"></script><script src="vendor/numeric.min.js"></script><script src="vendor/jstat.min.js"></script><script src="vendor/jspdf.min.js"></script><script src="vendor/svg2pdf.umd.min.js"></script><script src="vendor/jspdf.plugin.autotable.min.js"></script><script src="vendor/jszip.min.js"></script><script src="theme.js?v=1.24.3"></script><script src="core/state.js?v=1.24.3"></script>
+<script src="core/parser.js?v=1.24.3"></script>
+<script src="analysis/bandit.js?v=1.24.3"></script>
+<script src="analysis/pr1.js?v=1.24.3"></script>
+<script src="analysis/metrics.js?v=1.24.3"></script>
+<script src="core/metadata.js?v=1.24.3"></script>
+<script src="core/upload.js?v=1.24.3"></script>
+<script src="core/plotting.js?v=1.24.3"></script>
+<script src="core/demo.js?v=1.24.3"></script>
+<script src="analysis/statistics-model.js?v=1.24.3"></script>
+<script src="core/ui.js?v=1.24.3"></script>
+<script src="core/sidebar.js?v=1.24.3"></script>
+<script src="analysis/statistics.js?v=1.24.3"></script>
+<script src="definitions.js?v=1.24.3"></script>
+<script src="analysis/group-plots.js?v=1.24.3"></script>
+<script src="analysis/reversals.js?v=1.24.3"></script>
+<script src="analysis/statistics-table.js?v=1.24.3"></script>
+<script src="core/quality-control.js?v=1.24.3"></script>
+<script src="core/selection.js?v=1.24.3"></script>
+<script src="analysis/correlations.js?v=1.24.3"></script>
+<script src="analysis/pca.js?v=1.24.3"></script>
+<script src="analysis/circadian.js?v=1.24.3"></script>
+<script src="analysis/meals.js?v=1.24.3"></script>
+<script src="analysis/fr1.js?v=1.24.3"></script>
+<script src="analysis/pr1-plot.js?v=1.24.3"></script>
+<script src="core/dashboard.js?v=1.24.3"></script>
+<script src="exports.js?v=1.24.3"></script>
+<script src="core/events.js?v=1.24.3"></script>
+<script src="core/protocols.js?v=1.24.3"></script>
+<script src="storage.js?v=1.24.3"></script>
+<script src="validation.js?v=1.24.3"></script>
+<script src="bootstrap.js?v=1.24.3"></script></body></html>
