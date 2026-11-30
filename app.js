@@ -491,26 +491,32 @@ const SYNC_DAY=86400000,SYNC_MIN=60000;
 function syncActive(){return slice.syncMode!=='None'}
 function clockLabel(minute){return String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0')}
 function dateLabel(day){return finite(day)?new Date(day*SYNC_DAY).toISOString().slice(0,10):'No timestamp data'}
-function alignedStart(f){
- const first=profile(f).first;if(!finite(first))return NaN;
- if(slice.syncMode==='DateTime')return finite(slice.syncDay)?slice.syncDay*SYNC_DAY+slice.syncMinute*SYNC_MIN:NaN;
- if(slice.syncMode==='ClockTime'){let t=Math.floor(first/SYNC_DAY)*SYNC_DAY+slice.syncMinute*SYNC_MIN;if(t<first)t+=SYNC_DAY;return t}
- return first;
+function syncEnd(){return syncActive()&&(slice.timeEdge==='Last'||slice.trialEdge==='Last')}
+function alignedBounds(f){
+ const p=profile(f);let start=p.first,end=p.last;
+ if(!syncActive())return {start,end};
+ if(!finite(start)||!finite(end))return {start:NaN,end:NaN};
+ const last=syncEnd(),anchor=last?end:start;
+ let t;
+ if(slice.syncMode==='DateTime')t=finite(slice.syncDay)?slice.syncDay*SYNC_DAY+slice.syncMinute*SYNC_MIN:NaN;
+ else {t=Math.floor(anchor/SYNC_DAY)*SYNC_DAY+slice.syncMinute*SYNC_MIN;if(last&&t>anchor)t-=SYNC_DAY;if(!last&&t<anchor)t+=SYNC_DAY}
+ if(last)end=t;else start=t;
+ return {start,end};
 }
+function alignedStart(f){return alignedBounds(f).start}
 function alignedRows(f){
  if(!syncActive())return f.rows;
- const t=alignedStart(f);return f.rows.filter(r=>finite(r.t)&&r.t>=t);
+ const {start,end}=alignedBounds(f);return f.rows.filter(r=>finite(r.t)&&r.t>=start&&r.t<=end);
 }
 function sliceRows(f){
  if(slice.mode==='All data'&&!syncActive())return f.rows;
- const rows=alignedRows(f),p=profile(f),trialCount=rows.filter(choice).length,trialN=slice.trialN??trialCount,minutes=(slice.timeN??Infinity)*60;
- const start=alignedStart(f);
+ const rows=alignedRows(f),{start,end}=alignedBounds(f),trialCount=rows.filter(choice).length,trialN=slice.trialN??trialCount,minutes=(slice.timeN??Infinity)*60;
  let n=0;
  return rows.filter(r=>{
    if(choice(r))n++;
    if(modeTrials()&&trialN<trialCount&&(slice.trialEdge==='First'?n>trialN:n<=trialCount-trialN))return false;
    if(!modeTime())return true;
-   const elapsed=(slice.timeEdge==='First'?r.t-start:p.last-r.t)/60000;
+   const elapsed=(slice.timeEdge==='First'?r.t-start:end-r.t)/60000;
    return finite(elapsed)&&elapsed>=0&&elapsed<=minutes;
  });
 }
@@ -523,11 +529,11 @@ function qcSlice(f){
  qcSliceCache.set(f,{key,source:f.rows,value});return value;
 }
 function sliceFile(f){
- const rows=sliceRows(f),p=profile(f),start=alignedStart(f);
+ const rows=sliceRows(f),p=profile(f),{start,end}=alignedBounds(f);
  if(slice.mode==='All data'&&!syncActive())return f;
  let out={...f,rows,profile:null,secondsOK:f.secondsOK&&rows.every(r=>finite(r.t))};
- let first=Math.max(p.first,start),last=p.last;
- if(modeTime()){if(slice.timeEdge==='First')last=Math.min(last,start+slice.timeN*3600000);else first=Math.max(first,p.last-slice.timeN*3600000)}
+ let first=Math.max(p.first,start),last=Math.min(p.last,end);
+ if(modeTime()){if(slice.timeEdge==='First')last=Math.min(last,start+slice.timeN*3600000);else first=Math.max(first,end-slice.timeN*3600000)}
  if(modeTrials()){
   const choices=alignedRows(f).filter(choice);
   if(choices.length>slice.trialN){
@@ -539,12 +545,12 @@ function sliceFile(f){
  calc(out);return out;
 }
 function meetsWindow(f,checkLength=false){
- const p=profile(f),start=alignedStart(f);
- if(syncActive()&&(!finite(start)||p.last<start||(modeTime()&&p.first>start+slice.timeN*3600000)))return false;
+ const p=profile(f),{start,end}=alignedBounds(f);
+ if(syncActive()&&(!finite(start)||!finite(end)||end<start||p.last<start||p.first>end))return false;
  if(!slice.requireFull&&!checkLength)return true;
- if(syncActive()&&p.first>start)return false;
+ if(syncActive()&&(p.first>start||p.last<end))return false;
  if(slice.mode==='All data')return true;
- const trials=syncActive()?alignedRows(f).filter(choice).length:p.trials,minutes=(p.last-start)/60000;
+ const trials=syncActive()?alignedRows(f).filter(choice).length:p.trials,minutes=(end-start)/60000;
  return (!modeTrials()||trials>=slice.trialN)&&(!modeTime()||(finite(minutes)&&minutes>=60*slice.timeN));
 }
 function analyzed(){return active().filter(f=>meetsWindow(f)).map(sliceFile).filter(f=>profile(f).trials>0)}
@@ -565,17 +571,17 @@ function slicer(){
   return '<div><div class="edge-options">'+['First','Last'].map(edge=>'<label><input type="radio" name="'+key+'Edge" value="'+edge+'" '+(slice[key+'Edge']===edge?'checked':'')+'> '+edge+'</label>').join('')+'</div>'+rangeControl(key+'N',label,step,max,count,step)+'</div>';
  }
  $('summary').innerHTML='<span id="sliceCounts"></span><span id="shortCount"></span><label class="slice-include"><input type="checkbox" id="includeShort" '+(!slice.requireFull?'checked':'')+'> Include incomplete files in analysis</label>';
- $('body').innerHTML='<div class="compact-sync"><div class="compact-sync-labels"><label for="syncMinute" style="font-weight:600">Start analysis at <output id="syncMinuteValue">'+clockLabel(slice.syncMinute)+'</output></label></div><div id="syncSliders"><div><label class="range-control"><input aria-label="Start analysis time" type="range" id="syncMinute" min="0" max="1380" step="60" value="'+slice.syncMinute+'"></label><div class="sync-clock-ticks" aria-hidden="true">'+[0,6,12,18,23].map(h=>'<span style="left:'+(100*h/23)+'%">'+clockLabel(h*60)+'</span>').join('')+'</div></div></div><label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="noSync" '+(!syncActive()?'checked':'')+'> Don’t synchronize by circadian time</label></div><div class="slice-charts slice-controls">'+windowControl('trial','Trials to analyze',trialMax,25)+windowControl('time','Hours to analyze',hourMax,12)+'</div><div class="slice-charts compact-histograms"><div><div id="trialHist"></div></div><div><div id="timeHist"></div></div></div>';
+ $('body').innerHTML='<div class="compact-sync"><div class="compact-sync-labels"><label for="syncMinute" style="font-weight:600"><span id="syncDirection">'+(syncEnd()?'Align end at':'Align start at')+'</span> <output id="syncMinuteValue">'+clockLabel(slice.syncMinute)+'</output></label></div><div id="syncSliders"><div><label class="range-control"><input aria-label="Circadian alignment time" type="range" id="syncMinute" min="0" max="1380" step="60" value="'+slice.syncMinute+'"></label><div class="sync-clock-ticks" aria-hidden="true">'+[0,6,12,18,23].map(h=>'<span style="left:'+(100*h/23)+'%">'+clockLabel(h*60)+'</span>').join('')+'</div></div></div><label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="noSync" '+(!syncActive()?'checked':'')+'> Don’t synchronize by circadian time</label></div><div class="slice-charts slice-controls">'+windowControl('trial','Trials to analyze',trialMax,25)+windowControl('time','Hours to analyze',hourMax,12)+'</div><div class="slice-charts compact-histograms"><div><div id="trialHist"></div></div><div><div id="timeHist"></div></div></div>';
  function refresh(){
   const aligned=syncActive();
   $('syncSliders').style.opacity=aligned?'1':'.45';
   $('noSync').checked=!aligned;
   $('syncMinute').disabled=!aligned||!firsts.length;
-  $('syncMinuteValue').textContent=clockLabel(slice.syncMinute);
+  $('syncMinuteValue').textContent=clockLabel(slice.syncMinute);$('syncDirection').textContent=syncEnd()?'Align end at':'Align start at';
   for(const k of ['trial','time']){
     const off=k==='trial'?!modeTrials():!modeTime();
     $(k+'N').disabled=off;
-    document.querySelectorAll('[name='+k+'Edge]').forEach(el=>{el.checked=slice[k+'Edge']===el.value;el.disabled=aligned&&el.value==='Last'});
+    document.querySelectorAll('[name='+k+'Edge]').forEach(el=>{el.checked=slice[k+'Edge']===el.value;el.disabled=false});
   }
   $('includeShort').disabled=slice.mode==='All data'&&!aligned;
   if(modeTrials()&&slice.trialN===null)slice.trialN=trialMax;if(modeTime()&&slice.timeN===null)slice.timeN=hourMax;
@@ -592,25 +598,25 @@ function slicer(){
   let shortCount=0,noStart=0;
   for(const f of fs){
    if(meetsWindow(f,true))continue;
-   const p=profile(f),start=alignedStart(f),valid=finite(start)&&finite(p.last);
-   const minutes=valid?Math.max(0,(p.last-Math.max(start,p.first))/60000):NaN;
+   const p=profile(f),{start,end}=alignedBounds(f),valid=finite(start)&&finite(end);
+   const minutes=valid?Math.max(0,(Math.min(end,p.last)-Math.max(start,p.first))/60000):NaN;
    const trials=aligned?alignedRows(f).filter(choice).length:p.trials;
    const tooShort=(modeTime()&&valid&&minutes<60*slice.timeN)||(modeTrials()&&trials<slice.trialN);
    if(tooShort)shortCount++;
    else noStart++;
   }
   if(limits.length&&(shortCount||!noStart))notes.push(shortCount+' '+(shortCount===1?'file is':'files are')+' shorter than '+limits.join(' or '));
-  if(noStart)notes.push(noStart+' '+(noStart===1?'file does':'files do')+' not cover the selected start time');
+  if(noStart)notes.push(noStart+' '+(noStart===1?'file does':'files do')+' not cover the selected alignment time');
   $('shortCount').textContent=notes.length?notes.join(' · '):'';
  }
  function updateMode(){slice.mode=slice.trialEdge?(slice.timeEdge?'Both':'Trials'):(slice.timeEdge?'Time':'All data')}
- $('noSync').onchange=e=>{slice.syncMode=e.target.checked?'None':'ClockTime';if(syncActive()){if(slice.timeEdge==='Last')slice.timeEdge='First';if(slice.trialEdge==='Last')slice.trialEdge='First'}updateMode();refresh()};
+ $('noSync').onchange=e=>{slice.syncMode=e.target.checked?'None':'ClockTime';if(syncActive()&&slice.trialEdge&&slice.timeEdge)slice.trialEdge=slice.timeEdge;updateMode();refresh()};
  $('syncMinute').oninput=e=>{slice.syncMinute=+e.target.value;$('syncMinuteValue').textContent=clockLabel(slice.syncMinute)};
  $('syncMinute').onchange=refresh;
  $('includeShort').onchange=e=>{slice.requireFull=!e.target.checked;refresh()};
  for(const k of ['trial','time']){
    $(k+'N').oninput=e=>{slice[k+'N']=+e.target.value;$(k+'NValue').textContent=e.target.value;refresh()};
-   document.querySelectorAll('[name='+k+'Edge]').forEach(el=>el.onclick=()=>{slice[k+'Edge']=slice[k+'Edge']===el.value?null:el.value;updateMode();refresh()});
+   document.querySelectorAll('[name='+k+'Edge]').forEach(el=>el.onclick=()=>{slice[k+'Edge']=slice[k+'Edge']===el.value?null:el.value;if(syncActive()&&slice[k+'Edge']){const other=k==='trial'?'time':'trial';if(slice[other+'Edge'])slice[other+'Edge']=slice[k+'Edge']}updateMode();refresh()});
  }
  refresh();
 }
@@ -949,7 +955,7 @@ function restorePreferences(snapshot){
   slice.syncMode=v.syncMode==='None'?'None':v.syncMode==='DateTime'&&finite(v.syncDay)?'DateTime':'ClockTime';slice.syncDay=finite(v.syncDay)?v.syncDay:null;slice.syncMinute=Math.round(bounded(v.syncMinute,0,1380,1080)/60)*60;
   slice.requireFull=v.requireFull!==false;
   for(const k of ['trial','time'])slice[k+'Edge']=['First','Last'].includes(v[k+'Edge'])?v[k+'Edge']:null;
-  if(syncActive())for(const k of ['trial','time'])if(slice[k+'Edge']==='Last')slice[k+'Edge']='First';
+  if(syncActive()&&slice.trialEdge&&slice.timeEdge)slice.trialEdge=slice.timeEdge;
   slice.mode=slice.trialEdge?(slice.timeEdge?'Both':'Trials'):(slice.timeEdge?'Time':'All data');
   slice.trialN=Math.round(bounded(v.trialN,25,100000000,300)/25)*25;slice.timeN=Math.round(bounded(v.timeN,12,1000000,36)/12)*12;
   qc.trials=Math.round(bounded(p.trials,0,100000000,0));qc.hours=Math.round(bounded(p.hours,0,1000000,0));banditSwitchMin=Math.round(bounded(p.banditSwitchMin,0,1000000,1));qc.switches=banditSwitchMin;
@@ -1066,7 +1072,7 @@ readDatasetState().then(state=>{datasetAvailable=!!state;if(state)datasetNotice(
 
 const VIZ_FORMAT='FEDViz-session',VIZ_SCHEMA=1;
 function sessionSnapshot(){
- return {format:VIZ_FORMAT,schema:VIZ_SCHEMA,appVersion:'1.18.1',created:new Date().toISOString(),preferences:preferenceSnapshot(),theme:document.documentElement.dataset.theme,view,page,picked:[...picked],demoMode,logs:[...logs],uploadWarnings:[...uploadWarnings],state:metadataSnapshot(null),recordings:files.map(f=>({name:f.name,rows:f.rows,baseMeta:{...f.baseMeta},sessionType:f.sessionType,secondsOK:f.secondsOK,contentFingerprint:f.contentFingerprint}))};
+ return {format:VIZ_FORMAT,schema:VIZ_SCHEMA,appVersion:'1.18.2',created:new Date().toISOString(),preferences:preferenceSnapshot(),theme:document.documentElement.dataset.theme,view,page,picked:[...picked],demoMode,logs:[...logs],uploadWarnings:[...uploadWarnings],state:metadataSnapshot(null),recordings:files.map(f=>({name:f.name,rows:f.rows,baseMeta:{...f.baseMeta},sessionType:f.sessionType,secondsOK:f.secondsOK,contentFingerprint:f.contentFingerprint}))};
 }
 async function saveVizSession(){
  if(!files.length)return;
