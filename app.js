@@ -50,7 +50,25 @@ function timingMetrics(rows){
  return {RetrievalTime:median(rows.map(r=>r.rt).filter(x=>finite(x)&&x>=0&&x<10)),PokeTime:median(rows.map(r=>r.pt).filter(x=>finite(x)&&x>0&&x<1))};
 }
 function calc(f){let a=f.rows,b=a.filter(r=>!skip.has(r.e)),p=a.filter(choice),count=e=>a.reduce((n,r)=>n+(r.e===e),0),diff=(k,fallback)=>b.length&&b.every(r=>finite(r[k]))?b.slice(1).reduce((s,r,i)=>{let d=r[k]-b[i][k];return s+(d<0||(k!=='pc'&&d>1)?1:d)},0):fallback;let pellets=count('Pellet'),pokes=p.length,times=a.map(r=>r.t).filter(finite),span=times.length?(times.reduce((x,y)=>Math.max(x,y))-times.reduce((x,y)=>Math.min(x,y)))/86400000:0;let observedDays=finite(f.observedStart)&&finite(f.alignedEnd)?(f.alignedEnd-f.observedStart)/86400000:span;let daily=observedDays>0?pellets/observedDays:NaN;let target=p.filter(r=>['Right','Left'].includes(r.rich));let active=target.filter(r=>r.e===r.rich).length;f.m={...behavior(a),Total_pellets:pellets,Total_pokes:pokes,PokesPerPellet:pellets?pokes/pellets:NaN,...timingMetrics(a),Daily_Pellets:daily,Recording_hours:times.length?span*24:NaN,Active_Pokes:target.length?active:NaN,Inactive_Pokes:target.length?target.length-active:NaN,Accuracy:active/target.length,LeftinTimeOut:count('LeftinTimeOut'),'Left Poke with Pellet':count('LeftWithPellet'),Right_Poke:count('Right')};for(let side of ['Day','Night']){let subset=a.filter(r=>{let h=new Date(r.t).getUTCHours(),light=day<night?h>=day&&h<night:h>=day||h<night;return finite(h)&&light===(side==='Day')});for(let [k,v] of Object.entries(behavior(subset)))f.m[k+'_'+side]=v}if(isPR1(f))Object.assign(f.m,prMetrics(a));if(isFR1(f)||isPR1(f)){for(const k of Object.keys(f.m))if(k.startsWith('PeakAccuracy'))delete f.m[k];f.windows=[]}else f.windows=rev(a,11)}
-function match(f){if(!key.length)return;let base=stem(f.name),hits=key.filter(k=>k.filename&&stem(k.filename)===base);if(!hits.length){const token=k=>String(k.id||k.Mouse_ID||'').toLowerCase();let ids=key.filter(k=>!k.filename&&token(k));const known=String(f.meta.id||f.meta.Mouse_ID||'').toLowerCase();hits=ids.filter(k=>known&&token(k)===known);if(!hits.length){hits=ids.filter(k=>base.includes(token(k)));hits=hits.filter(r=>!hits.some(s=>token(s).length>token(r).length))}}f.status=hits.length===1?'Matched':hits.length?'Ambiguous':'Unmatched';if(hits.length===1){let {filename,...meta}=hits[0];Object.assign(f.meta,meta)}}
+function normalizedKeyPath(v){return String(v||'').trim().replace(/\\/g,'/').replace(/^\.\//,'').replace(/\.csv$/i,'').toLowerCase()}
+function keyMatches(f,entries,recordings){
+ const path=normalizedKeyPath(f.name),base=stem(f.name);
+ let hits=entries.filter(k=>k.filename&&normalizedKeyPath(k.filename)===path);
+ if(hits.length)return hits;
+ hits=entries.filter(k=>k.filename&&stem(k.filename)===base);
+ if(hits.length){
+  if(recordings.filter(other=>stem(other.name)===base).length>1)return null;
+  return hits;
+ }
+ const ids=entries.filter(k=>!k.filename&&(k.id||k.Mouse_ID));
+ const token=k=>String(k.Mouse_ID||k.id||'').trim().toLowerCase();
+ const known=[f.meta.Mouse_ID,f.meta.id].map(x=>String(x||'').trim().toLowerCase()).filter(Boolean);
+ hits=ids.filter(k=>known.includes(token(k)));if(hits.length)return hits;
+ const parts=base.split(/[^a-z0-9]+/).filter(Boolean);
+ return ids.filter(k=>token(k)===base||parts.includes(token(k)));
+}
+function match(f,recordings=files){if(!key.length)return;const hits=keyMatches(f,key,recordings);f.status=hits===null||hits.length>1?'Ambiguous':hits.length===1?'Matched':'Unmatched';if(hits?.length===1){const {filename,...meta}=hits[0];Object.assign(f.meta,meta)}}
+
 function keyRow(r){let out={},canonical={exclude:'Exclude',id:'id',group:'Group',filename:'filename',file:'filename',mouseid:'Mouse_ID',sessiontype:'Session_type',sex:'Sex',genotype:'Genotype',strain:'Strain',weight5friday:'Weight5_Friday',weightbaseline:'Weight_Baseline',weightfinal:'Weight_Final',weightgain:'Weight_gain',weightgainpct:'Weight_gain_pct'};for(let [k,v] of Object.entries(r)){let n=norm(k);if(n&&v!=null&&String(v).trim())out[canonical[n]||k.replace(/\$/g,'').trim()]=String(v).trim()}return out}
 async function recordingFingerprint(raw){
  // Ignore BOM, newline style, and trailing blank lines, but retain every CSV field and its order.
@@ -67,7 +85,7 @@ async function recordingFingerprint(raw){
 }
 let loadedSources=[];
 let uploadWarnings=[];
-async function load(list){if(datasetBusy)return;if(demoMode){alert('Clear the synthetic sample before loading recordings.');return}let pending=[],sources=[];uploadWarnings=[];async function add(name,txt){try{if([...files,...pending].some(f=>f.name===name))throw Error('already loaded');let f=parse(name,txt);f.contentFingerprint=await recordingFingerprint(txt);if(files.some(other=>other.name===name))throw Error('already loaded');match(f);calc(f);pending.push(f)}catch(e){logs.push(name+' · '+e.message);if(e.message!=='already loaded')uploadWarnings.push(name+' — '+e.message)}}for(let file of list){try{const before=pending.length;if(/\.zip$/i.test(file.name)){let z=await JSZip.loadAsync(file),csv=Object.values(z.files).filter(item=>!item.dir&&/\.csv$/i.test(item.name)&&!item.name.includes('__MACOSX'));if(!csv.length)throw Error('No CSV recordings found in ZIP');for(let item of csv)await add(item.name,await item.async('string'))}else if(/\.csv$/i.test(file.name))await add(file.name,await file.text());else throw Error('Unsupported recording file; choose a FED CSV or ZIP');if(pending.length>before)sources.push(file.webkitRelativePath||file.name)}catch(e){logs.push(file.name+' · '+e.message);uploadWarnings.push(file.name+' — '+e.message)}}files.push(...pending);loadedSources.push(...sources);render();if(pending.length)await rememberDataset()}
+async function load(list){if(datasetBusy)return;if(demoMode){alert('Clear the synthetic sample before loading recordings.');return}let pending=[],sources=[];uploadWarnings=[];async function add(name,txt){try{if([...files,...pending].some(f=>f.name===name))throw Error('already loaded');let f=parse(name,txt);f.contentFingerprint=await recordingFingerprint(txt);if(files.some(other=>other.name===name))throw Error('already loaded');pending.push(f)}catch(e){logs.push(name+' · '+e.message);if(e.message!=='already loaded')uploadWarnings.push(name+' — '+e.message)}}for(let file of list){try{const before=pending.length;if(/\.zip$/i.test(file.name)){let z=await JSZip.loadAsync(file),csv=Object.values(z.files).filter(item=>!item.dir&&/\.csv$/i.test(item.name)&&!item.name.includes('__MACOSX'));if(!csv.length)throw Error('No CSV recordings found in ZIP');for(let item of csv)await add(item.name,await item.async('string'))}else if(/\.csv$/i.test(file.name))await add(file.name,await file.text());else throw Error('Unsupported recording file; choose a FED CSV or ZIP');if(pending.length>before)sources.push(file.webkitRelativePath||file.name)}catch(e){logs.push(file.name+' · '+e.message);uploadWarnings.push(file.name+' — '+e.message)}}files.push(...pending);if(key.length){for(const f of pending){match(f,files);calc(f)}for(const f of files){if(pending.includes(f)||f.status!=='Matched')continue;const hits=keyMatches(f,key,files);if(hits===null){f.meta={...f.baseMeta};f.status='Ambiguous';calc(f)}}}loadedSources.push(...sources);render();if(pending.length)await rememberDataset()}
 const group=(f,col)=>col?col.split(' ⊕ ').map(c=>String(f.meta[c]||'Unassigned')).join(' | '):'All',palette=['#3975ae','#bf5956','#478d76','#8b6bab','#b78332','#587b85'],uniqueGroups=(fs,c)=>uniq(fs.map(f=>group(f,c))).sort((a,b)=>Number(/^(wt|ctrl|control)$/i.test(b))-Number(/^(wt|ctrl|control)$/i.test(a))||a.localeCompare(b)),section=(title,html)=>'<section><h2>'+esc(title)+'</h2>'+html+'</section>',btn=(label,id)=>'<button id="'+id+'">'+esc(label)+'</button>',plotDiv=id=>'<div class="plot" id="'+id+'"></div>',active=()=>selectedFiles().filter(f=>!excludedFile(f)),summary=f=>({filename:f.name,...f.meta,...f.m,...mealMetrics(f),Weight:num(f.meta.Weight5_Friday),...(f.rl||{}),...Object.fromEntries(metadataMetrics().map(k=>[k,metadataNumber(f.meta[k])]))});
 function plot(id,data,x,y,extra={}){if(!data.some(t=>(t.x||t.y||[]).length)){ $(id).innerHTML='<p>No eligible observations for this view.</p>';return}Plotly.newPlot(id,data,{height:370,margin:{l:75,r:30,t:25,b:85},font:{family:'Inter, Arial',color:'#21364c'},colorway:palette,legend:{orientation:'h',y:-.24},xaxis:{title:x,showline:true,showgrid:false,zeroline:false,automargin:true},yaxis:{title:y,showline:true,showgrid:false,zeroline:false,automargin:true},...extra},{responsive:true,displayModeBar:id==='pcaLoadings'?false:'hover',displaylogo:false,toImageButtonOptions:{format:'png',scale:3,filename:'FED3_'+id},modeBarButtonsToAdd:[{name:'Download SVG',icon:Plotly.Icons.disk,click:gd=>Plotly.downloadImage(gd,{format:'svg',filename:'FED3_'+id})}]})}
 function demo(){
@@ -206,18 +224,26 @@ function applyQuickGroup(targets,groupFor){
  for(const f of targets)f.meta.Group=groupFor(f);
  gx='Group';autoGroup=false;quickGroupSelection.clear();quickGroupAnchor=null;$('groupFilter').value='';savePreferences();render();rememberMetadata();
 }
+const rtcCache=new WeakMap();
+function rtcIssues(f){
+ const cached=rtcCache.get(f);if(cached?.rows===f.rows)return cached.issues;
+ const earliest=Date.UTC(2015,0,1),latest=Date.now()+7*86400000,issues=[];
+ let invalid=0,backward=0,outside=0,previous=NaN;
+ for(const r of f.rows){if(!finite(r.t)){invalid++;continue}if(r.t<earliest||r.t>latest)outside++;if(finite(previous)&&r.t<previous)backward++;previous=r.t}
+ if(invalid)issues.push(invalid+' invalid timestamps');
+ if(backward)issues.push(backward+' backward timestamp transitions');
+ if(outside)issues.push(outside+' timestamps before 2015 or more than 7 days in the future');
+ rtcCache.set(f,{rows:f.rows,issues});return issues;
+}
 function uploadView(){duplicateReview();const warning=$('uploadWarning');warning.hidden=!uploadWarnings.length;warning.textContent=uploadWarnings.length?(uploadWarnings.length===1?'Not a FED recording: ':'Invalid FED files: ')+uploadWarnings.slice(0,3).map(w=>w.split(' — ')[0]).join(', ')+(uploadWarnings.length>3?' + '+(uploadWarnings.length-3)+' more':''):'';warning.title=uploadWarnings.join('\n');
  $('clearBtn').disabled=!files.length;$('message').textContent=files.length?(demoMode?'Synthetic sample · ':'')+files.length+' recordings loaded':'';$('message').className='upload-success';$('keyMessage').hidden=!logs.length;$('keyMessage').textContent=logs.join(' • ');$('loadSampleData').disabled=!!files.length;
  uploadPelletPreview();
  const duplicates=new Set(duplicateGroups().flat());
- const latest=Date.now()+7*86400000,earliest=Date.UTC(2015,0,1);
  $('uploadList').innerHTML=files.length?'<table><thead><tr><th>Filename</th><th>Session type</th><th>Trials</th><th>Hours</th><th>Warnings</th></tr></thead><tbody>'+files.map(f=>{
   const p=profile(f),warnings=[],details=[];
   if(duplicates.has(f)){warnings.push('Duplicate file');details.push('Identical CSV content in another loaded recording.')}
-  let invalid=0,backward=0,outside=0,previous=NaN;
-  for(const r of f.rows){if(!finite(r.t)){invalid++;continue}if(r.t<earliest||r.t>latest)outside++;if(finite(previous)&&r.t<previous)backward++;previous=r.t}
-  const rtc=invalid||backward||outside;
-  if(rtc){warnings.push('Possible RTC issue');if(invalid)details.push(invalid+' invalid timestamps');if(backward)details.push(backward+' backward timestamp transitions');if(outside)details.push(outside+' timestamps before 2015 or more than 7 days in the future')}
+  const rtcDetails=rtcIssues(f),rtc=rtcDetails.length>0;
+  if(rtc){warnings.push('Possible RTC issue');details.push(...rtcDetails)}
   const cls=rtc&&duplicates.has(f)?'upload-warning-both':rtc?'upload-warning-rtc':duplicates.has(f)?'upload-warning-duplicate':'';
   return '<tr class="'+cls+'" title="'+esc(details.join(' · '))+'"><td>'+esc(f.name)+'</td><td>'+esc(f.meta.Session_type||f.sessionType||'Unknown')+'</td><td>'+p.trials+'</td><td>'+(finite(p.minutes)?(p.minutes/60).toFixed(1):'—')+'</td><td>'+esc(warnings.join(' · '))+'</td></tr>'
  }).join('')+'</tbody></table>':'<p>Load FED recordings or try the synthetic sample to begin.</p>';
@@ -334,7 +360,7 @@ function revChart(fs){
  plot('reversal',[...bands,...curves],'Trial relative to switch','P(high-probability choice)',{xaxis:{title:'Trial relative to switch',range:[-10,10],autorange:false,showline:true,showgrid:false,zeroline:false,automargin:true},yaxis:{title:'P(high-probability choice)',range:[0,1],autorange:false,showline:true,showgrid:false,zeroline:false,automargin:true},shapes:[chanceLine,{type:'line',xref:'x',x0:0,x1:0,yref:'paper',y0:0,y1:1,line:{color:'#d62728',width:1.5,dash:'dash'}}],legend:{orientation:'h',x:0.5,xanchor:'center',y:1.03,yanchor:'bottom'},margin:{l:75,r:30,t:52,b:55}});
 }
 function statistics(fs){const ids=fs.map(f=>String(f.meta.Mouse_ID||f.meta.id||'').trim()).filter(Boolean),repeated=ids.length!==new Set(ids).size;let g=uniqueGroups(fs,gx),twoOnly=g.length===2&&(!gh||uniqueGroups(fs,gh).length<=1);if(!g.includes(ref))ref=g[0]||'';let pairs=g.flatMap((a,i)=>g.slice(i+1).map(b=>[a,b]));let html='<div class="actions">'+field('Comparisons',sel('mode',['Reference group','Select pairs'],pairMode))+field('Reference group',sel('ref',g,ref))+'</div>';if(twoOnly)html='';else if(pairMode==='Select pairs')html+=pairs.map((p,i)=>'<label><input type="checkbox" data-pair="'+i+'" '+(comparePairs.has(JSON.stringify(p))?'checked':'')+'> '+esc(p.join(' vs '))+'</label> ').join('');statRows=[];for(let m of picked){let pts=fs.map(f=>({y:summary(f)[m],f:[group(f,gx),group(f,gh)]})).filter(r=>finite(r.y));let comparisonLabel=(a,b)=>[a,b].map(g=>g+' ('+pts.filter(r=>r.f[0]===g).length+')').join(' vs ');let add=(lab,rs)=>rs.forEach(r=>statRows.push({Metric:m,Comparison:lab,...r}));if(!twoOnly)add('Omnibus',modelStats(pts,[gx||'Group',gh||'Hue']));for(let [a,b] of pairs){if(!twoOnly&&pairMode==='Select pairs'){if(comparePairs.has(JSON.stringify([a,b])))add(comparisonLabel(a,b),modelStats(pts.filter(r=>[a,b].includes(r.f[0])),[gx||'Group',gh||'Hue']));continue}if(!twoOnly&&a!==ref&&b!==ref)continue;let u=pts.filter(r=>r.f[0]===a).map(r=>r.y),v=pts.filter(r=>r.f[0]===b).map(r=>r.y);if(Math.min(u.length,v.length)<2)continue;let s=jStat.variance(u,true)/u.length,t=jStat.variance(v,true)/v.length,df=(s+t)**2/(s*s/(u.length-1)+t*t/(v.length-1)),score=(mean(u)-mean(v))/Math.sqrt(s+t);if(finite(score))add(comparisonLabel(a,b),[{Effect:'Welch t-test',t:score,df,p:2*jStat.studentt.cdf(-Math.abs(score),df)}])}}$('statsBlock').innerHTML='<h2>Statistical comparisons</h2>'+(twoOnly?'<p>Two-sided Welch t-tests. One observation per included file. Repeated mouse IDs may violate independence.</p>':'<p>One observation per included file. Omnibus tests use type II ANOVA. Reference t-tests use two-sided Welch tests. Repeated mouse IDs may violate independence. Select pairs for subset ANOVAs.</p>')+(repeated?'<p class="circadian-duration-warning">Warning: repeated mouse IDs detected; file-level tests may violate independence.</p>':'')+'<div class="stats-controls-row"><div class="stats-comparison-controls">'+html+'</div>'+btn('Download statistics CSV','statOut')+'</div>'+table(statRows.map((r,i)=>({...r,Metric:i>0&&statRows[i-1].Metric===r.Metric?'':r.Metric})),true);if(!twoOnly){$('mode').onchange=e=>{pairMode=e.target.value;dashboard()};$('ref').onchange=e=>{ref=e.target.value;dashboard()};}document.querySelectorAll('[data-pair]').forEach(el=>el.onchange=()=>{let key=JSON.stringify(pairs[el.dataset.pair]);if(el.checked)comparePairs.add(key);else comparePairs.delete(key);dashboard()});bind('statOut',()=>save('Bandit_statistics',statRows))}
-const qcDefaults=Object.freeze({trials:0,switches:1,hours:0});
+const qcDefaults=Object.freeze({trials:0,switches:1,hours:0,excludeRTC:true});
 const qc={...qcDefaults};
 const sliceDefaults=Object.freeze({mode:'All data',requireFull:true,trialEdge:null,trialN:300,timeEdge:null,timeN:36,syncMode:'ClockTime',syncMinute:1080,syncDay:null});
 const slice={...sliceDefaults};
@@ -362,7 +388,7 @@ function pr1Only(fs=selectedFiles()){return fs.length>0&&fs.every(isPR1)}
 function nonSwitchingOnly(fs=selectedFiles()){return fs.length>0&&fs.every(f=>isFR1(f)||isPR1(f))}
 function fr1Only(fs=selectedFiles()){return fs.length>0&&fs.every(isFR1)}
 function qcHours(f){const o=sliceFile(f),p=profile(o);return finite(o.observedStart)&&finite(o.alignedEnd)?Math.max(0,(o.alignedEnd-o.observedStart)/3600000):finite(p.minutes)?p.minutes/60:0}
-function failures(f){const p=profile(qcSlice(f)),r=[];if(qc.hours>0&&qcHours(f)<qc.hours-1e-9)r.push('Too little time');if(p.trials<qc.trials)r.push('Too few trials');if(!isFR1(f)&&!isPR1(f)&&p.switches<banditSwitchMin)r.push('Too few switches');return r}
+function failures(f){const p=profile(qcSlice(f)),r=[];if(qc.excludeRTC&&rtcIssues(f).length)r.push('Possible RTC issue');if(key.length&&f.status==='Ambiguous')r.push('Ambiguous key match');if(qc.hours>0&&qcHours(f)<qc.hours-1e-9)r.push('Too little time');if(p.trials<qc.trials)r.push('Too few trials');if(!isFR1(f)&&!isPR1(f)&&p.switches<banditSwitchMin)r.push('Too few switches');return r}
 function keyExcludes(f){return /^(1(?:\.0+)?|true|yes|y|x|exclude[d]?)$/i.test(String(f.meta.Exclude??'').trim())}
 function excludedFile(f){return failures(f).length>0||(overrides.get(f.name)??keyExcludes(f))}
 function reasons(f){let r=failures(f);if(keyExcludes(f)&&overrides.get(f.name)!==false)r.unshift('Key');if(overrides.get(f.name)===true)r.push('Manually excluded');return r}
@@ -379,7 +405,7 @@ function rangeControl(id,label,min,max,value,step=1){
  return '<label class="range-control" for="'+id+'"><span>'+esc(label)+' <output id="'+id+'Value">'+value+'</output></span><input type="range" id="'+id+'" min="'+min+'" max="'+max+'" value="'+value+'" step="'+step+'"></label>';
 }
 function maximum(values,min){return values.reduce((a,b)=>finite(b)?Math.max(a,b):a,min)}
-const qcColors={'Too little time':['var(--qc-teal-border,#afd7cb)','var(--qc-teal-bg,#eefaf6)','var(--qc-teal-ink,#397864)'],'Key':['var(--qc-purple-border,#d8c8eb)','var(--qc-purple-bg,#f7f2fc)','var(--qc-purple-ink,#69508d)'],'Too few switches':['var(--qc-amber-border,#e8cd9d)','var(--qc-amber-bg,#fff8eb)','var(--qc-amber-ink,#8a642c)'],'Too few trials':['var(--qc-blue-border,#b4d9e9)','var(--qc-blue-bg,#eff8fc)','var(--qc-blue-ink,#356780)'],'Manually excluded':['var(--qc-pink-border,#e7b9c5)','var(--qc-pink-bg,#fdf1f4)','var(--qc-pink-ink,#91536a)']};
+const qcColors={'Ambiguous key match':['var(--qc-purple-border,#d8c8eb)','var(--qc-purple-bg,#f7f2fc)','var(--qc-purple-ink,#69508d)'],'Possible RTC issue':['var(--qc-red-border,#efb5b5)','var(--qc-red-bg,#fff0f0)','var(--qc-red-ink,#a12f2f)'],'Too little time':['var(--qc-teal-border,#afd7cb)','var(--qc-teal-bg,#eefaf6)','var(--qc-teal-ink,#397864)'],'Key':['var(--qc-purple-border,#d8c8eb)','var(--qc-purple-bg,#f7f2fc)','var(--qc-purple-ink,#69508d)'],'Too few switches':['var(--qc-amber-border,#e8cd9d)','var(--qc-amber-bg,#fff8eb)','var(--qc-amber-ink,#8a642c)'],'Too few trials':['var(--qc-blue-border,#b4d9e9)','var(--qc-blue-bg,#eff8fc)','var(--qc-blue-ink,#356780)'],'Manually excluded':['var(--qc-pink-border,#e7b9c5)','var(--qc-pink-bg,#fdf1f4)','var(--qc-pink-ink,#91536a)']};
 function qcStyle(reason){const [border,bg,ink]=qcColors[reason]||({'Recording gaps':['var(--qc-amber-border,#e8cd9d)','var(--qc-amber-bg,#fff8eb)','var(--qc-amber-ink,#8a642c)'],'Invalid timestamps':['var(--qc-purple-border,#d8c8eb)','var(--qc-purple-bg,#f7f2fc)','var(--qc-purple-ink,#69508d)'],'Counter resets':['var(--qc-blue-border,#b4d9e9)','var(--qc-blue-bg,#eff8fc)','var(--qc-blue-ink,#356780)'],'Potential pellet jam':['var(--qc-red-border,#efb5b5)','var(--qc-red-bg,#fff0f0)','var(--qc-red-ink,#a12f2f)']})[reason.split(' · ')[0]]||['#cbd5e1','#f8fafc','#64748b'];return '--qc-border:'+border+';--qc-bg:'+bg+';--qc-ink:'+ink}
 function qcChip(reason,n){return '<span class="qc-chip" style="'+qcStyle(reason)+'">'+esc(reason)+(n===undefined?'':' ('+n+')')+'</span>'}
 function qcReport(){
@@ -460,10 +486,10 @@ function exportKeyRow(f){
  if(excluded){
   if(overrides.get(f.name)===true)add('Manual exclusion');
   if(rs.includes('Too few switches'))add('Insufficient switches');
-  if(rs.includes('Too few trials'))add('Insufficient trials');
+  if(rs.includes('Too few trials'))add('Insufficient trials');if(rs.includes('Too little time'))add('Insufficient duration');if(rs.includes('Possible RTC issue'))add('Possible RTC issue');
   if(investigationWarnings(f).some(([reason])=>reason==='Recording gaps'))add('Recording gap >8 h');
  }else if(overrides.get(f.name)===false){
-  for(let i=notes.length-1;i>=0;i--)if(['manual exclusion','insufficient switches','insufficient trials','recording gap >8 h'].includes(notes[i].toLowerCase()))notes.splice(i,1);
+  for(let i=notes.length-1;i>=0;i--)if(['manual exclusion','insufficient switches','insufficient trials','insufficient duration','possible rtc issue','recording gap >8 h'].includes(notes[i].toLowerCase()))notes.splice(i,1);
  }
  const row={filename:f.name,Session_type:f.meta.Session_type??'',Group:f.meta.Group??'',Exclude:excluded?'Yes':'No',...f.meta};row.filename=f.name;row.Exclude=excluded?'Yes':'No';
  if(notesKey!=='Notes')delete row[notesKey];
@@ -474,9 +500,10 @@ function inspect(){
  bind('exportUpdatedKey',()=>save('FEDViz_key',files.map(exportKeyRow)));
  const retained=new Set();
  const scoped=selectedFiles(),ps=scoped.map(f=>profile(qcSlice(f)));if(nonSwitchingOnly())qc.switches=0;
- $('body').innerHTML='<div id="qcReport" aria-live="polite"></div><div class="qc-grid">'+rangeControl('qTrials','Minimum trials',0,maximum(ps.map(p=>p.trials),qc.trials||1),qc.trials)+rangeControl('qSwitch','Minimum switches',0,maximum(ps.map(p=>p.switches),Math.max(3,qc.switches)),qc.switches)+rangeControl('qHours','Minimum time (hours)',0,Math.max(1,qc.hours,Math.ceil(maximum(scoped.map(qcHours),0))),qc.hours,1)+'</div><div id="investigationList"></div><div class="qc-group-legend" aria-label="Group colors">'+uniqueGroups(scoped,gx).map(g=>'<span><i style="background:'+esc(color(g))+'"></i>'+esc(g)+'</span>').join('')+'</div><div class="inspect-grid">'+scoped.map(f=>{const i=files.indexOf(f);return '<article class="trace-card" id="card'+i+'"><div class="trace-header"><h3>'+esc(subject(f))+' · '+esc(group(f,gx))+'</h3><div class="trace-note">'+profile(qcSlice(f)).trials+' trials · '+profile(qcSlice(f)).switches+' switches</div></div><div id="trace'+i+'"></div><div class="trace-status"></div></article>'}) .join('')+ '</div>';
+ $('body').innerHTML='<div id="qcReport" aria-live="polite"></div><div class="qc-grid">'+rangeControl('qTrials','Minimum trials',0,maximum(ps.map(p=>p.trials),qc.trials||1),qc.trials)+rangeControl('qSwitch','Minimum switches',0,maximum(ps.map(p=>p.switches),Math.max(3,qc.switches)),qc.switches)+rangeControl('qHours','Minimum time (hours)',0,Math.max(1,qc.hours,Math.ceil(maximum(scoped.map(qcHours),0))),qc.hours,1)+'</div><label style="display:block;margin:8px 0;font-size:12px"><input type="checkbox" id="qRTC" '+(qc.excludeRTC?'checked':'')+'> Exclude possible RTC issues</label><div id="investigationList"></div><div class="qc-group-legend" aria-label="Group colors">'+uniqueGroups(scoped,gx).map(g=>'<span><i style="background:'+esc(color(g))+'"></i>'+esc(g)+'</span>').join('')+'</div><div class="inspect-grid">'+scoped.map(f=>{const i=files.indexOf(f);return '<article class="trace-card" id="card'+i+'"><div class="trace-header"><h3>'+esc(subject(f))+' · '+esc(group(f,gx))+'</h3><div class="trace-note">'+profile(qcSlice(f)).trials+' trials · '+profile(qcSlice(f)).switches+' switches</div></div><div id="trace'+i+'"></div><div class="trace-status"></div></article>'}) .join('')+ '</div>';
  function update(refreshList=true){scoped.forEach(f=>{const i=files.indexOf(f);let c=$('card'+i);const excluded=excludedFile(f),rs=excluded?reasons(f):[];c.classList.toggle('excluded-card',excluded);c.style.removeProperty('--qc-border');c.style.removeProperty('--qc-bg');c.style.removeProperty('border-image');if(rs.length){const palettes=rs.map(r=>qcColors[r]||['#cbd5e1','#f8fafc','#64748b']);c.style.setProperty('--qc-border',palettes[0][0]);c.style.setProperty('--qc-bg',rs.length===1?palettes[0][1]:'var(--qc-mixed-bg,#faf9fc)');if(rs.length>1){const stops=palettes.flatMap((p,j)=>[p[0]+' '+100*j/palettes.length+'%',p[0]+' '+100*(j+1)/palettes.length+'%']).join(',');c.style.setProperty('--qc-border','transparent');c.style.background='linear-gradient(var(--qc-mixed-bg,#faf9fc),var(--qc-mixed-bg,#faf9fc)) padding-box,linear-gradient(90deg,'+stops+') border-box'}else c.style.removeProperty('background')}else c.style.removeProperty('background');c.querySelector('.trace-status').innerHTML=excluded?'Excluded · '+rs.map(r=>qcChip(r)).join(' '):''});$('qcReport').innerHTML=qcReport();updateSummary();updateExcludeLink();const list=$('investigationList');if(!refreshList)return;list.querySelectorAll('.js-plotly-plot').forEach(p=>Plotly.purge(p));list.innerHTML=investigationList(retained);bindInvestigationPlots();document.querySelectorAll('[data-qc-exclude]').forEach(el=>el.onchange=()=>{const f=files[el.dataset.qcExclude];retained.add(f);setExclude(f,el.checked);update(false)})}
  for(const [id,k] of [['qTrials','trials'],['qSwitch','switches'],['qHours','hours']])$(id).oninput=e=>{qc[k]=+e.target.value;if(k==='switches'&&!nonSwitchingOnly())banditSwitchMin=qc.switches;savePreferences();$(id+'Value').textContent=qc[k];update()};
+ $('qRTC').onchange=e=>{qc.excludeRTC=e.target.checked;savePreferences();update()};
  if(nonSwitchingOnly())$('qSwitch').disabled=true;
  scoped.forEach(f=>{const i=files.indexOf(f);
  const a=qcSlice(f).rows.filter(choice),x=a.map((_,k)=>k+1),y=[];let left=0;
@@ -550,7 +577,7 @@ function meetsWindow(f,checkLength=false){
  if(!slice.requireFull&&!checkLength)return true;
  if(syncActive()&&(p.first>start||p.last<end))return false;
  if(slice.mode==='All data')return true;
- const trials=syncActive()?alignedRows(f).filter(choice).length:p.trials,minutes=(end-start)/60000;
+ const trials=modeTrials()?profile(qcSlice(f)).trials:p.trials,minutes=(end-start)/60000;
  return (!modeTrials()||trials>=slice.trialN)&&(!modeTime()||(finite(minutes)&&minutes>=60*slice.timeN));
 }
 function analyzed(){return active().filter(f=>meetsWindow(f)).map(sliceFile).filter(f=>profile(f).trials>0)}
@@ -562,7 +589,7 @@ function hist(id,full,retained,units,range,max){
  Plotly.react(id,data,{height:190,barmode:'overlay',margin:{l:42,r:10,t:27,b:35},legend:{orientation:'h',x:0,y:1.04,yanchor:'bottom',font:{size:10}},font:{size:10},xaxis:{title:units,range:[0,n*width],showgrid:false},yaxis:{title:'Recordings',rangemode:'tozero',showgrid:false},shapes:range?[{type:'rect',xref:'x',yref:'paper',x0:range[0],x1:range[1],y0:0,y1:1,layer:'below',line:{width:0},fillcolor:'rgba(240,173,56,.28)'}]:[]},{displayModeBar:false,responsive:true});
 }
 function slicer(){
- const fs=selectedFiles().filter(f=>!(overrides.get(f.name)??keyExcludes(f))),ps=fs.map(profile),all=selectedFiles().map(profile);
+ const candidates=selectedFiles().filter(f=>!qc.excludeRTC||!rtcIssues(f).length),fs=candidates.filter(f=>!(overrides.get(f.name)??keyExcludes(f))),ps=fs.map(profile),all=candidates.map(profile);
  const nt=maximum(all.map(p=>p.trials),1),hours=maximum(all.map(p=>p.minutes/60),0.01);
  const trialMax=Math.max(300,slice.trialN??300,25*Math.ceil(nt/25)),hourMax=Math.max(36,slice.timeN??36,12*Math.ceil(hours/12));
  const firsts=all.map(p=>p.first).filter(finite);
@@ -594,13 +621,13 @@ function slicer(){
   const durations=usable.map(p=>p.minutes/60).filter(finite);
   const averageHours=durations.length?mean(durations).toFixed(1):'N/A';
   $('sliceCounts').textContent=retainedCount?'Including an average of '+averageTrials+' trials'+(durations.length?' at '+averageHours+' hours':'')+' per file.':'No recordings retained.';
-  const notes=[],limits=[...(modeTime()?[slice.timeN+' hours']:[]),...(modeTrials()?[slice.trialN+' trials']:[])];
+  const notes=[];if(qc.excludeRTC&&candidates.length<selectedFiles().length)notes.push((selectedFiles().length-candidates.length)+' files excluded for possible RTC issues');const limits=[...(modeTime()?[slice.timeN+' hours']:[]),...(modeTrials()?[slice.trialN+' trials']:[])];
   let shortCount=0,noStart=0;
   for(const f of fs){
    if(meetsWindow(f,true))continue;
    const p=profile(f),{start,end}=alignedBounds(f),valid=finite(start)&&finite(end);
    const minutes=valid?Math.max(0,(Math.min(end,p.last)-Math.max(start,p.first))/60000):NaN;
-   const trials=aligned?alignedRows(f).filter(choice).length:p.trials;
+   const trials=modeTrials()?profile(qcSlice(f)).trials:p.trials;
    const tooShort=(modeTime()&&valid&&minutes<60*slice.timeN)||(modeTrials()&&trials<slice.trialN);
    if(tooShort)shortCount++;
    else noStart++;
@@ -733,7 +760,7 @@ function circProfile(f,metrics){
  let first=Infinity,last=-Infinity;
  for(const r of rows){first=Math.min(first,r.t);last=Math.max(last,r.t)}
  if(finite(f.observedStart))first=f.observedStart;if(finite(f.alignedEnd))last=f.alignedEnd;
- if(last<=first)return null;
+ if(last<=first||last-first>366*24*H)return null;
  const bins=new Map();
  for(let h=Math.floor(first/H);h<=Math.floor(last/H);h++){
   const exposure=(Math.min(last,(h+1)*H)-Math.max(first,h*H))/H;
@@ -758,14 +785,17 @@ function circProfile(f,metrics){
  for(const [h,b] of bins){
   const a=b.rows,p=a.filter(choice),target=p.filter(r=>r.rich==='Left'||r.rich==='Right'),correct=target.filter(r=>r.e===r.rich).length;
   const count=e=>a.reduce((n,r)=>n+(r.e===e),0),pellets=count('Pellet'),v={Total_pokes:p.length,Total_pellets:pellets,Active_Pokes:target.length?correct:NaN,Inactive_Pokes:target.length?target.length-correct:NaN,Accuracy:target.length?correct/target.length:NaN,PokesPerPellet:pellets?p.length/pellets:NaN,...timingMetrics(a),LeftinTimeOut:count('LeftinTimeOut'),'Left Poke with Pellet':count('LeftWithPellet'),Right_Poke:count('Right'),Left_Poke:count('Left')};
-  if(needBehavior){const z=behaviorHours.get(h);if(z)Object.assign(v,{'Win-stay':z.wins?z.stays/z.wins:NaN,'Lose-shift':z.loss?z.shifts/z.loss:NaN,PeakAccuracy:mean(z.peak)})}
+  const z=behaviorHours.get(h);if(needBehavior&&z)Object.assign(v,{'Win-stay':z.wins?z.stays/z.wins:NaN,'Lose-shift':z.loss?z.shifts/z.loss:NaN,PeakAccuracy:mean(z.peak)});
   if(needPR&&isPR1(f))Object.assign(v,prMetrics(a));
-  if(needMeal&&secondsOK(f)){const z=mealHours.get(h)||{inside:0,outside:0,sizes:[],durations:[],ipi:[]},n=z.inside+z.outside;Object.assign(v,{Meal_count:z.sizes.length,Meal_mean_size:mean(z.sizes),Meal_mean_duration_s:mean(z.durations),Meal_pellets_within:z.inside,Meal_pellets_outside:z.outside,Meal_pct_within:n?100*z.inside/n:NaN,Meal_pct_outside:n?100*z.outside/n:NaN,Meal_mean_IPI_s:mean(z.ipi),Meal_median_IPI_s:median(z.ipi)})}
+  const meal=needMeal&&secondsOK(f)?(mealHours.get(h)||{inside:0,outside:0,sizes:[],durations:[],ipi:[]}):null;
+  if(meal){const z=meal,n=z.inside+z.outside;Object.assign(v,{Meal_count:z.sizes.length,Meal_mean_size:mean(z.sizes),Meal_mean_duration_s:mean(z.durations),Meal_pellets_within:z.inside,Meal_pellets_outside:z.outside,Meal_pct_within:n?100*z.inside/n:NaN,Meal_pct_outside:n?100*z.outside/n:NaN,Meal_mean_IPI_s:mean(z.ipi),Meal_median_IPI_s:median(z.ipi)})}
   const out=clock[((h%24)+24)%24];out.exposure+=b.exposure;
   for(const m of metrics){
+   if(m==='PokesPerPellet'){out.sums[m]=(out.sums[m]||0)+p.length;out.weights[m]=(out.weights[m]||0)+pellets;continue}
    if(!finite(v[m]))continue;
-   const weight=circCountMetrics.has(m)?b.exposure:1;
-   out.sums[m]=(out.sums[m]||0)+v[m];out.weights[m]=(out.weights[m]||0)+weight;
+   const countMetric=circCountMetrics.has(m),den={Accuracy:target.length,'Win-stay':z?.wins,'Lose-shift':z?.loss,PeakAccuracy:z?.peak.length,Meal_pct_within:meal?meal.inside+meal.outside:0,Meal_pct_outside:meal?meal.inside+meal.outside:0,Meal_mean_size:meal?.sizes.length,Meal_mean_duration_s:meal?.durations.length,Meal_mean_IPI_s:meal?.ipi.length};
+   const weight=countMetric?b.exposure:(den[m]??1);if(!(weight>0))continue;
+   out.sums[m]=(out.sums[m]||0)+v[m]*(countMetric?1:weight);out.weights[m]=(out.weights[m]||0)+weight;
   }
  }
  return clock;
@@ -945,7 +975,7 @@ function reconcileProtocols(){
 
 function protocolDefaults(mode){return mode==='PR1'?['Total_pokes','Total_pellets','Demand_alpha_FR','MedianBreakPoint']:defaultMetrics.filter(m=>mode!=='FR1'||m!=='PeakAccuracy')}
 function applyProtocolPreferences(){const mode=protocolMode();picked=Array.isArray(metricPrefs[mode])?[...metricPrefs[mode]]:protocolDefaults(mode);qc.switches=nonSwitchingOnly()?0:banditSwitchMin}
-function preferenceSnapshot(){return {uploadAbsoluteTime:$('uploadAbsoluteTime').checked,slice:{...slice},trials:qc.trials,hours:qc.hours,banditSwitchMin,gx,gh,autoGroup,autoSex,metricPrefs,colors,mealGap,mealMinimum,mealBin,mealMax,circLightsOff,pairMode,ref,comparePairs:[...comparePairs]}}
+function preferenceSnapshot(){return {uploadAbsoluteTime:$('uploadAbsoluteTime').checked,slice:{...slice},trials:qc.trials,hours:qc.hours,excludeRTC:qc.excludeRTC,banditSwitchMin,gx,gh,autoGroup,autoSex,metricPrefs,colors,mealGap,mealMinimum,mealBin,mealMax,circLightsOff,pairMode,ref,comparePairs:[...comparePairs]}}
 function savePreferences(){try{localStorage.setItem(PREF_KEY,JSON.stringify(preferenceSnapshot()))}catch(e){}}
 function restorePreferences(snapshot){
  try{
@@ -958,7 +988,7 @@ function restorePreferences(snapshot){
   if(syncActive()&&slice.trialEdge&&slice.timeEdge)slice.trialEdge=slice.timeEdge;
   slice.mode=slice.trialEdge?(slice.timeEdge?'Both':'Trials'):(slice.timeEdge?'Time':'All data');
   slice.trialN=Math.round(bounded(v.trialN,25,100000000,300)/25)*25;slice.timeN=Math.round(bounded(v.timeN,12,1000000,36)/12)*12;
-  qc.trials=Math.round(bounded(p.trials,0,100000000,0));qc.hours=Math.round(bounded(p.hours,0,1000000,0));banditSwitchMin=Math.round(bounded(p.banditSwitchMin,0,1000000,1));qc.switches=banditSwitchMin;
+  qc.trials=Math.round(bounded(p.trials,0,100000000,0));qc.hours=Math.round(bounded(p.hours,0,1000000,0));qc.excludeRTC=p.excludeRTC!==false;banditSwitchMin=Math.round(bounded(p.banditSwitchMin,0,1000000,1));qc.switches=banditSwitchMin;
   if(typeof p.gx==='string')gx=p.gx;if(typeof p.gh==='string')gh=p.gh;autoGroup=p.autoGroup!==false;autoSex=p.autoSex===true;
   for(const mode of ['Bandit','FR1','PR1'])if(Array.isArray(p.metricPrefs?.[mode]))metricPrefs[mode]=p.metricPrefs[mode].filter(x=>typeof x==='string');
   for(const [k,v] of Object.entries(p.colors||{}))if(!['__proto__','constructor','prototype'].includes(k)&&/^#[0-9a-f]{6}$/i.test(v))colors[k]=v;
@@ -1072,7 +1102,7 @@ readDatasetState().then(state=>{datasetAvailable=!!state;if(state)datasetNotice(
 
 const VIZ_FORMAT='FEDViz-session',VIZ_SCHEMA=1;
 function sessionSnapshot(){
- return {format:VIZ_FORMAT,schema:VIZ_SCHEMA,appVersion:'1.18.5',created:new Date().toISOString(),preferences:preferenceSnapshot(),theme:document.documentElement.dataset.theme,view,page,picked:[...picked],demoMode,logs:[...logs],uploadWarnings:[...uploadWarnings],state:metadataSnapshot(null),recordings:files.map(f=>({name:f.name,rows:f.rows,baseMeta:{...f.baseMeta},sessionType:f.sessionType,secondsOK:f.secondsOK,contentFingerprint:f.contentFingerprint}))};
+ return {format:VIZ_FORMAT,schema:VIZ_SCHEMA,appVersion:'1.19.0',created:new Date().toISOString(),preferences:preferenceSnapshot(),theme:document.documentElement.dataset.theme,view,page,picked:[...picked],demoMode,logs:[...logs],uploadWarnings:[...uploadWarnings],state:metadataSnapshot(null),recordings:files.map(f=>({name:f.name,rows:f.rows,baseMeta:{...f.baseMeta},sessionType:f.sessionType,secondsOK:f.secondsOK,contentFingerprint:f.contentFingerprint}))};
 }
 async function saveVizSession(){
  if(!files.length)return;
