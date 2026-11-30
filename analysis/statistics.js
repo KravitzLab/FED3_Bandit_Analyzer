@@ -1,10 +1,10 @@
 // FEDViz — analysis/statistics.js
 function barTest(samples) {
   const groups = samples.filter(v => v.length);
-  if (groups.length < 2) return '';
+  if (groups.length < 2) return null;
   const two = groups.length === 2;
   const name = two ? 'Welch t-test' : 'One-way ANOVA';
-  const unavailable = reason => name + ' · ' + reason;
+  const unavailable = reason => ({label: name + ' · ' + reason});
   if (groups.some(v => v.length < 2)) return unavailable('insufficient n');
   const means = groups.map(mean);
   const ss = groups.map((v,i) => v.reduce((sum,x) => sum+(x-means[i])**2,0));
@@ -26,6 +26,7 @@ function barTest(samples) {
     p = jStat.ibeta(d2/(d2+d1*f),d2/2,d1/2);
   }
   if (!Number.isFinite(p)) return unavailable('undefined');
-  return name + ' · ' + (p < 0.0001 ? 'p < 0.0001' : 'p = '+Number(p.toPrecision(3)));
+  const pLabel = p < 0.0001 ? 'p < 0.0001' : 'p = ' + Number(p.toPrecision(3));
+  return {label: name + ' · ' + pLabel, name, p, pLabel};
 }
 const chanceLine={type:'line',xref:'paper',x0:0,x1:1,yref:'y',y0:0.5,y1:0.5,line:{color:'#bfc3c8',width:1,dash:'dash'}};
