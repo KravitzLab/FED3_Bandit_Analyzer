@@ -93,7 +93,7 @@ let loadedSources=[];
 let uploadWarnings=[];
 async function load(list){if(datasetBusy)return;if(demoMode){alert('Clear the synthetic sample before loading recordings.');return}let pending=[],sources=[];uploadWarnings=[];async function add(name,txt){try{if([...files,...pending].some(f=>f.name===name))throw Error('already loaded');let f=parse(name,txt);f.contentFingerprint=await recordingFingerprint(txt);if(files.some(other=>other.name===name))throw Error('already loaded');pending.push(f)}catch(e){logs.push(name+' · '+e.message);if(e.message!=='already loaded')uploadWarnings.push(name+' — '+e.message)}}for(let file of list){try{const before=pending.length;if(/\.zip$/i.test(file.name)){let z=await JSZip.loadAsync(file),csv=Object.values(z.files).filter(item=>!item.dir&&/\.csv$/i.test(item.name)&&!item.name.includes('__MACOSX'));if(!csv.length)throw Error('No CSV recordings found in ZIP');for(let item of csv)await add(item.name,await item.async('string'))}else if(/\.csv$/i.test(file.name))await add(file.name,await file.text());else throw Error('Unsupported recording file; choose a FED CSV or ZIP');if(pending.length>before)sources.push(file.webkitRelativePath||file.name)}catch(e){logs.push(file.name+' · '+e.message);uploadWarnings.push(file.name+' — '+e.message)}}files.push(...pending);if(key.length){for(const f of pending){match(f,files);calc(f)}for(const f of files){if(pending.includes(f)||f.status!=='Matched')continue;const hits=keyMatches(f,key,files);if(hits===null){f.meta={...f.baseMeta};f.status='Ambiguous';calc(f)}}}loadedSources.push(...sources);render();if(pending.length)await rememberDataset()}
 const group=(f,col)=>col?col.split(' ⊕ ').map(c=>String(f.meta[c]||'Unassigned')).join(' | '):'All',palette=['#3975ae','#bf5956','#478d76','#8b6bab','#b78332','#587b85'],uniqueGroups=(fs,c)=>uniq(fs.map(f=>group(f,c))).sort((a,b)=>Number(/^(wt|ctrl|control)$/i.test(b))-Number(/^(wt|ctrl|control)$/i.test(a))||a.localeCompare(b)),section=(title,html)=>'<section><h2>'+esc(title)+'</h2>'+html+'</section>',btn=(label,id)=>'<button id="'+id+'">'+esc(label)+'</button>',plotDiv=id=>'<div class="plot" id="'+id+'"></div>',active=()=>selectedFiles().filter(f=>!excludedFile(f)),summary=f=>({filename:f.name,...f.meta,...f.m,...mealMetrics(f),Weight:num(f.meta.Weight5_Friday),...(f.rl||{}),...Object.fromEntries(metadataMetrics().map(k=>[k,metadataNumber(f.meta[k])]))});
-function plot(id,data,x,y,extra={}){if(!data.some(t=>(t.x||t.y||[]).length)){ $(id).innerHTML='<p>No eligible observations for this view.</p>';return}Plotly.newPlot(id,data,{height:370,margin:{l:75,r:30,t:25,b:85},font:{family:'Inter, Arial',color:'#21364c'},colorway:palette,legend:{orientation:'h',y:-.24},xaxis:{title:x,showline:true,showgrid:false,zeroline:false,automargin:true},yaxis:{title:y,showline:true,showgrid:false,zeroline:false,automargin:true},...extra},{responsive:true,displayModeBar:id==='pcaLoadings'?false:'hover',displaylogo:false,toImageButtonOptions:{format:'png',scale:3,filename:'FED3_'+id},modeBarButtonsToAdd:[{name:'Download SVG',icon:Plotly.Icons.disk,click:gd=>Plotly.downloadImage(gd,{format:'svg',filename:'FED3_'+id})}]})}
+function plot(id,data,x,y,extra={}){if(!data.some(t=>(t.x||t.y||[]).length)){ $(id).innerHTML='<p>No eligible observations for this view.</p>';return}Plotly.newPlot(id,data,{height:370,margin:{l:75,r:30,t:25,b:85},font:{family:'Inter, Arial',color:'#21364c'},colorway:palette,legend:{orientation:'h',y:-.24},xaxis:{title:x,showline:true,showgrid:false,zeroline:false,automargin:true},yaxis:{title:y,showline:true,showgrid:false,zeroline:false,automargin:true},...extra},{responsive:true,displayModeBar:data.some(t=>t.type==='bar'||t.type==='histogram')?false:'hover',displaylogo:false,toImageButtonOptions:{format:'png',scale:3,filename:'FED3_'+id},modeBarButtonsToAdd:[{name:'Download SVG',icon:Plotly.Icons.disk,click:gd=>Plotly.downloadImage(gd,{format:'svg',filename:'FED3_'+id})}]})}
 function demo(){
  if(files.length)return;demoMode=true;
  const start=Date.UTC(2025,0,1,18),duration=48*3600000;
@@ -288,7 +288,7 @@ function sidebar(){
  document.querySelectorAll('#plotSidebarOptions > .field').forEach(el=>el.style.display=analysis?'':'none');
  if(!analysis){$('analysisFilters').innerHTML=qcTab?exclusionPanel():'';if(qcTab)bindExclusions();return}
  let c=cols();for(let [id,val,set] of [['plotQuickGroup',gx,v=>{gx=v;autoGroup=false}],['plotQuickGroupSecond',gh,v=>{gh=v;autoSex=false}]]){let el=$(id);el.innerHTML=opts(uniq(['',...c,...(val?[val]:[])]),val);el.options[0].textContent=id==='plotQuickGroup'?'All recordings':'None';el.onchange=()=>{set(el.value);render()}}
-let groups=uniqueGroups(selectedFiles(),gx),names=view==='Circadian'?allNames().filter(circMetricSupported):allNames();names=[...defaultMetrics.filter(m=>names.includes(m)),...names.filter(m=>!defaultMetrics.includes(m))];$('analysisFilters').innerHTML=(view==='Meal analysis'?'':'<details open><summary>Metrics to plot</summary><div class="metric-scroll">'+names.map((m,i)=>'<label><input type="checkbox" data-met="'+i+'" '+(picked.includes(m)?'checked':'')+'> '+esc(['PeakAccuracy','Recording_hours'].includes(m)?axisLabel(m):m)+'</label>').join('')+'</div></details>')+'<section class="permanent-colors" aria-label="Colors"><div class="permanent-colors-title">Colors</div>'+groups.map((g,i)=>'<label><input type="color" data-color="'+i+'" value="'+(colors[g]||palette[i%6])+'"> '+esc(g)+'</label>').join('')+'</section>';document.querySelectorAll('[data-met]').forEach(el=>el.onchange=()=>{let m=names[el.dataset.met];picked=el.checked?[...picked,m]:picked.filter(v=>v!==m);metricPrefs[protocolMode()]=[...picked];savePreferences();dashboard()});document.querySelectorAll('[data-color]').forEach(el=>el.onchange=()=>{colors[groups[el.dataset.color]]=el.value;dashboard()})}
+let groups=uniqueGroups(selectedFiles(),gx),names=view==='Circadian'?allNames().filter(circMetricSupported):allNames();names=[...defaultMetrics.filter(m=>names.includes(m)),...names.filter(m=>!defaultMetrics.includes(m))];$('analysisFilters').innerHTML=(view==='Meal analysis'?'':'<details open><summary>Metrics to plot <a href="#metricDefinitionsDialog" id="metricDefinitionsLink" class="metric-definitions-link">Definitions</a></summary><div class="metric-scroll">'+names.map((m,i)=>'<label><input type="checkbox" data-met="'+i+'" '+(picked.includes(m)?'checked':'')+'> '+esc(['PeakAccuracy','Recording_hours'].includes(m)?axisLabel(m):m)+'</label>').join('')+'</div></details>')+'<section class="permanent-colors" aria-label="Colors"><div class="permanent-colors-title">Colors</div>'+groups.map((g,i)=>'<label><input type="color" data-color="'+i+'" value="'+(colors[g]||palette[i%6])+'"> '+esc(g)+'</label>').join('')+'</section>';if($('metricDefinitionsLink'))$('metricDefinitionsLink').onclick=e=>{e.preventDefault();e.stopPropagation();showMetricDefinitions()};document.querySelectorAll('[data-met]').forEach(el=>el.onchange=()=>{let m=names[el.dataset.met];picked=el.checked?[...picked,m]:picked.filter(v=>v!==m);metricPrefs[protocolMode()]=[...picked];savePreferences();dashboard()});document.querySelectorAll('[data-color]').forEach(el=>el.onchange=()=>{colors[groups[el.dataset.color]]=el.value;dashboard()})}
 function color(g){return colors[g]||palette[Math.max(0,uniqueGroups(selectedFiles(),gx).indexOf(g))%palette.length]}
 function barTest(samples) {
   const groups = samples.filter(v => v.length);
@@ -320,6 +320,243 @@ function barTest(samples) {
   return name + ' · ' + (p < 0.0001 ? 'p < 0.0001' : 'p = '+Number(p.toPrecision(3)));
 }
 const chanceLine={type:'line',xref:'paper',x0:0,x1:1,yref:'y',y0:0.5,y1:0.5,line:{color:'#bfc3c8',width:1,dash:'dash'}};
+const metricDefinitions=[
+ [
+  "Recording & feeding",
+  [
+   [
+    "Total_pokes",
+    "N(Left) + N(Right)",
+    "Number of recorded left and right choice events; timeout and other specialized poke events are not included."
+   ],
+   [
+    "Total_pellets",
+    "N(Pellet)",
+    "Number of recorded Pellet events, not the final pellet counter or the number of PelletTaken events."
+   ],
+   [
+    "PokesPerPellet",
+    "Total_pokes / Total_pellets",
+    "Average number of choice pokes per recorded pellet; undefined if no pellets."
+   ],
+   [
+    "Daily_Pellets",
+    "Total_pellets × 24 / observed hours",
+    "Pellet intake extrapolated to 24 hours; uses the retained observation window when sliced."
+   ],
+   [
+    "Recording_hours",
+    "(max(valid timestamp) − min(valid timestamp)) / 3,600,000",
+    "Elapsed hours between the first and last retained event timestamps (timestamps in milliseconds)."
+   ],
+   [
+    "RetrievalTime",
+    "median(RTᵢ : 0 ≤ RTᵢ < 10)",
+    "Median recorded pellet retrieval time; values outside 0 to less than 10 seconds are excluded."
+   ],
+   [
+    "PokeTime",
+    "median(PTᵢ : 0 < PTᵢ < 1)",
+    "Median recorded poke duration; only positive durations shorter than one second are included."
+   ],
+   [
+    "LeftinTimeOut",
+    "N(LeftinTimeOut)",
+    "Count of events with this exact timeout label."
+   ],
+   [
+    "Left Poke with Pellet",
+    "N(LeftWithPellet)",
+    "Count of left pokes recorded with a pellet present, using the exact event label."
+   ],
+   [
+    "Right_Poke",
+    "N(Right)",
+    "Count of right choice events."
+   ],
+   [
+    "Left_Poke",
+    "N(Left) within retained completed-run PR1 rows",
+    "Count of left choices in the PR1-specific retained rows; in circadian analysis, count of Left events in each hour."
+   ]
+  ]
+ ],
+ [
+  "Choice behavior",
+  [
+   [
+    "Accuracy",
+    "N(choice = rich side) / N(choices with known rich side)",
+    "Fraction of classifiable choices directed to the high-probability or active port. Unknown rich sides are excluded; this is not the fraction of rewarded choices."
+   ],
+   [
+    "Active_Pokes",
+    "N(choice = rich side)",
+    "Number of classifiable choices to the high-probability or active port."
+   ],
+   [
+    "Inactive_Pokes",
+    "N(classifiable choices) − Active_Pokes",
+    "Number of classifiable choices to the low-probability or inactive port."
+   ],
+   [
+    "PeakAccuracy",
+    "mean over eligible reversals [ (1/10) Σ I(choice = rich side) for trials −10…−1 ]",
+    "Mean pre-reversal accuracy across reversals with ten stable choices before and after the switch, all in the same segment. Includes the final pre-switch trial; not the maximum observed accuracy."
+   ],
+   [
+    "Win-stay",
+    "N(rewarded choice followed by same port) / N(eligible rewarded choices)",
+    "Probability of repeating a rewarded choice. Adjacent choices must be in the same segment and 0–120 seconds apart; a Pellet event following a choice before the next choice marks a reward."
+   ],
+   [
+    "Lose-shift",
+    "N(unrewarded choice followed by opposite port) / N(eligible unrewarded choices)",
+    "Probability of switching ports after an unrewarded choice, using the same pairing rules."
+   ]
+  ]
+ ],
+ [
+  "PR1 demand & breakpoints",
+  [
+   [
+    "MedianBreakPoint",
+    "median(B₁,…,Bₖ)",
+    "Median positive Block_Pellet_Count immediately before a reset to zero within the same segment."
+   ],
+   [
+    "MaxBreakPoint",
+    "max(Block_Pellet_Count in retained PR1 rows)",
+    "Largest block pellet counter value before the final completed-run reset; not necessarily the maximum completed breakpoint."
+   ],
+   [
+    "Numberofblocks",
+    "Σ I(BPCᵢ > 0 and BPCᵢ₊₁ = 0 and same segment)",
+    "Number of completed blocks identified by positive-to-zero counter transitions."
+   ],
+   [
+    "Demand_Q0_raw",
+    "Q₀ in Q(P) = Q₀ / [1 + (P/α)^β]",
+    "Estimated consumption at zero price, in raw pellet-event counts."
+   ],
+   [
+    "Demand_alpha_raw",
+    "α in Q(P) = Q₀ / [1 + (P/α)^β]",
+    "Price at which the raw fitted curve reaches half its estimated maximum consumption."
+   ],
+   [
+    "Demand_beta_raw",
+    "β in Q(P) = Q₀ / [1 + (P/α)^β]",
+    "Shape parameter controlling how steeply raw consumption falls with price."
+   ],
+   [
+    "Demand_alpha_FR",
+    "α in Qnorm(P) = 100 / [1 + (P/α)^β]",
+    "Price at which the normalized fitted curve reaches 50% of its fixed upper asymptote."
+   ],
+   [
+    "Demand_beta_FR",
+    "β in Qnorm(P) = 100 / [1 + (P/α)^β]",
+    "Shape parameter of the normalized demand curve."
+   ]
+  ]
+ ],
+ [
+  "Meals & interpellet intervals",
+  [
+   [
+    "Meal_count",
+    "N(runs with size ≥ minimum pellets)",
+    "Number of pellet runs meeting the selected minimum meal size."
+   ],
+   [
+    "Meal_mean_size",
+    "Σ meal sizes / Meal_count",
+    "Average number of pellets per qualifying meal."
+   ],
+   [
+    "Meal_mean_duration_s",
+    "mean(last pellet time − first pellet time)",
+    "Average meal duration in seconds."
+   ],
+   [
+    "Meal_pellets_within",
+    "Σ sizes of qualifying meals",
+    "Number of meal-analysis pellet events belonging to qualifying meals."
+   ],
+   [
+    "Meal_pellets_outside",
+    "N(meal-analysis pellet events) − Meal_pellets_within",
+    "Number of pellet events in runs too small to qualify as meals (grazing)."
+   ],
+   [
+    "Meal_pct_within",
+    "100 × Meal_pellets_within / (Meal_pellets_within + Meal_pellets_outside)",
+    "Percentage of meal-analysis pellets consumed in qualifying meals."
+   ],
+   [
+    "Meal_pct_outside",
+    "100 × Meal_pellets_outside / (Meal_pellets_within + Meal_pellets_outside)",
+    "Percentage of meal-analysis pellets consumed outside qualifying meals."
+   ],
+   [
+    "Meal_mean_IPI_s",
+    "mean(positive consecutive within-segment pellet intervals)",
+    "Mean interpellet interval in seconds, including intervals between meals."
+   ],
+   [
+    "Meal_median_IPI_s",
+    "median(positive consecutive within-segment pellet intervals)",
+    "Median interpellet interval in seconds, including intervals between meals."
+   ]
+  ]
+ ],
+ [
+  "Metadata",
+  [
+   [
+    "Weight",
+    "numeric value of Weight5_Friday",
+    "Numeric value imported from this metadata field; not calculated from the recording."
+   ],
+   [
+    "Weight_Baseline",
+    "imported baseline weight",
+    "User-supplied baseline weight; units are defined by the metadata key."
+   ],
+   [
+    "Weight_Final",
+    "imported final weight",
+    "User-supplied final weight; units are defined by the metadata key."
+   ],
+   [
+    "Weight_gain",
+    "imported value; conventionally final − baseline",
+    "Imported weight change; FEDViz does not recompute or verify it."
+   ],
+   [
+    "Weight_gain_pct",
+    "imported value; conventionally 100 × (final − baseline) / baseline",
+    "Imported percentage weight change; FEDViz does not recompute or verify it."
+   ]
+  ]
+ ]
+];
+function showMetricDefinitions(){
+ const dialog=$('metricDefinitionsDialog'),out=$('metricDefinitionsBody');
+ const known=new Set(metricDefinitions.flatMap(([,rows])=>rows.map(r=>r[0])));
+ const extra=allNames().filter(m=>!known.has(m));
+ const sections=metricDefinitions.map(([heading,rows])=>[heading,rows]);
+ if(extra.length)sections.push(['Other imported numeric metrics',extra.map(m=>[m,'numeric value from metadata or recording metric','Displayed as supplied; no independent mathematical derivation is defined in FEDViz for this field.'])]);
+ const notes={
+ 'Choice behavior':'I(condition) = 1 when true and 0 otherwise. Ratios are undefined when the denominator is zero. Rich side comes from High_prob_poke, active port for FR1/PR1, or the right-side reward probability.',
+ 'PR1 demand & breakpoints':'PR1 metrics use rows through the final observed same-segment counter reset; the unfinished tail is excluded. Price P is positive Block_Pellet_Count, Q is the count of Pellet events at that price, and normalized Q = 100 × Q / Q at the lowest observed price. Fits minimize squared residuals and require at least five completed blocks and three distinct prices.',
+ 'Meals & interpellet intervals':'A run continues while consecutive pellet intervals are shorter than the chosen meal cutoff. PelletTaken is used in segments containing that event; otherwise Pellet is used. Equal timestamps are skipped, and segment boundaries break runs. Recordings without demonstrable seconds resolution are excluded. Meal percentages use these meal-specific events, not necessarily Total_pellets.',
+ 'Metadata':'Additional numeric columns are imported directly, not computed by FEDViz.'
+ };
+ out.innerHTML='<p>Definitions reflect the current implementation. N(event) means the number of rows with that event. Metrics generally use the retained recording window; missing or undefined values are omitted from group summaries.</p>'+sections.map(([heading,rows])=>'<section><h3>'+esc(heading)+'</h3>'+(notes[heading]?'<p>'+esc(notes[heading])+'</p>':'')+'<table><thead><tr><th>Metric</th><th>Mathematical definition</th><th>Plain language</th></tr></thead><tbody>'+rows.map(([m,formula,plain])=>'<tr><td><strong>'+esc(axisLabel(m))+'</strong>'+(axisLabel(m)!==m?'<small>'+esc(m)+'</small>':'')+'</td><td class="metric-formula">'+esc(formula)+'</td><td>'+esc(plain)+'</td></tr>').join('')+'</tbody></table></section>').join('')+'<section><h3>Circadian aggregation</h3><p>Count metrics: events divided by observed hours in each clock-hour bin; phase estimates multiply the pooled hourly rate by 12. Accuracy, win-stay, lose-shift and meal percentages pool their numerators and denominators; other metrics use their applicable weights or means of hourly values. Group plots average available recording-level values.</p></section>';
+ if(!dialog.open)dialog.showModal();
+}
 function axisLabel(m){return ({Demand_alpha_FR:'Alpha (FR)',MedianBreakPoint:'Median breakpoint',Meal_pct_within:'Pellets within meals (%)',Meal_pct_outside:'Grazing pellets (%)',Total_pokes:'Total pokes',Total_pellets:'Total pellets',Accuracy:'Total Accuracy',PeakAccuracy:'Pre-rev accuracy',Recording_hours:'Recording duration (hours)',Weight_Baseline:'Baseline weight',Weight_Final:'Final weight',Weight_gain:'Weight gain',Weight_gain_pct:'Weight gain (%)'})[m]||m}
 function plotMetric(id,m,fs,extra={}){let groups=uniqueGroups(fs,gx),hues=uniqueGroups(fs,gh),samples=groups.map(g=>fs.filter(f=>group(f,gx)===g).map(f=>summary(f)[m]).filter(finite)),testLabel=barTest(samples),data=[{type:'bar',x:groups.map((_,i)=>i),y:samples.map(mean),marker:{color:groups.map(color)},opacity:.45,showlegend:false}];for(let [i,h] of hues.entries()){let sub=fs.filter(f=>group(f,gh)===h&&finite(summary(f)[m]));const grayKey=!!gh&&gh.toLowerCase()==='sex',symbol=['circle','x','diamond','square'][i%4];data.push({mode:'markers',x:sub.map((f,j)=>groups.indexOf(group(f,gx))+((j*0.61803399)%1-.5)*.25),y:sub.map(f=>summary(f)[m]),text:sub.map(f=>esc(f.name)),name:h,showlegend:!!gh&&!grayKey,legendgroup:h,marker:{size:9,opacity:0.5,color:sub.map(f=>color(group(f,gx))),symbol,line:{color:'#233448',width:1}}});if(grayKey&&sub.length)data.push({type:'scatter',mode:'markers',x:[null],y:[null],name:h,legendgroup:h,showlegend:true,hoverinfo:'skip',marker:{size:9,color:'#808080',symbol,line:{color:'#434343',width:1}}})}if(!fs.some(f=>finite(summary(f)[m]))){$(id).innerHTML='<p class="empty-state">No eligible values.</p>';return}plot(id,data,'',m,{height:testLabel?330:300,legend:{orientation:'h',x:.5,xanchor:'center',y:testLabel?1.15:1.02,yanchor:'bottom'},annotations:testLabel?[{xref:'paper',yref:'paper',x:0.5,y:1,xanchor:'center',yanchor:'bottom',yshift:7,text:(gh&&hues.length>1?'Primary group only · ':'')+testLabel,showarrow:false,font:{size:13,color:'#233448'}}]:[],margin:{l:55,r:12,t:testLabel?72:42,b:45},xaxis:{tickmode:'array',tickvals:groups.map((_,i)=>i),ticktext:groups.map((g,i)=>esc(g)+'<br><span style="font-size:10px">n='+samples[i].length+'</span>'),showgrid:false,zeroline:false},yaxis:{title:axisLabel(m),automargin:true,showline:true,showgrid:false,zeroline:false,...(m.includes('Accuracy')?{range:[0,1]}:m.startsWith('Meal_pct_')?{rangemode:'tozero'}:{})},shapes:m.includes('Accuracy')?[chanceLine]:[],bargap:.38,...extra})}
 // Extend eligible reversals without requiring 30 uninterrupted trials on both sides.
