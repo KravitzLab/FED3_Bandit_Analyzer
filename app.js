@@ -327,57 +327,57 @@ const metricDefinitions=[
    [
     "Total_pokes",
     "N(Left) + N(Right)",
-    "Number of recorded left and right choice events; timeout and other specialized poke events are not included."
+    "How many times did the mouse poke either port? We count ordinary Left and Right events, but not pokes during timeout or other specially labeled events."
    ],
    [
     "Total_pellets",
     "N(Pellet)",
-    "Number of recorded Pellet events, not the final pellet counter or the number of PelletTaken events."
+    "How many pellets did the device record as delivered? We count Pellet events rather than reading the final pellet counter. This is not necessarily the number of pellets retrieved or eaten."
    ],
    [
     "PokesPerPellet",
     "Total_pokes / Total_pellets",
-    "Average number of choice pokes per recorded pellet; undefined if no pellets."
+    "How many pokes did it take, on average, to earn one pellet? Higher values mean more pokes per pellet. If no pellets were recorded, this metric is undefined."
    ],
    [
     "Daily_Pellets",
     "Total_pellets × 24 / observed hours",
-    "Pellet intake extrapolated to 24 hours; uses the retained observation window when sliced."
+    "How many pellets would the mouse earn in 24 hours if it continued at its observed rate? This is an estimate, not necessarily an actual day's intake. It uses the selected observation window."
    ],
    [
     "Recording_hours",
     "(max(valid timestamp) − min(valid timestamp)) / 3,600,000",
-    "Elapsed hours between the first and last retained event timestamps (timestamps in milliseconds)."
+    "How long is the retained recording? This is the time between its first and last valid event timestamps, in hours."
    ],
    [
     "RetrievalTime",
     "median(RTᵢ : 0 ≤ RTᵢ < 10)",
-    "Median recorded pellet retrieval time; values outside 0 to less than 10 seconds are excluded."
+    "How long did the mouse typically take to retrieve a pellet? We use the median recorded retrieval time, keeping values from zero up to (but not including) 10 seconds."
    ],
    [
     "PokeTime",
     "median(PTᵢ : 0 < PTᵢ < 1)",
-    "Median recorded poke duration; only positive durations shorter than one second are included."
+    "How long did the mouse typically hold its nose in the port? We use the median recorded poke duration, keeping only values greater than zero and shorter than one second."
    ],
    [
     "LeftinTimeOut",
     "N(LeftinTimeOut)",
-    "Count of events with this exact timeout label."
+    "How often did the mouse poke the left port during timeout? We count events labeled LeftinTimeOut."
    ],
    [
     "Left Poke with Pellet",
     "N(LeftWithPellet)",
-    "Count of left pokes recorded with a pellet present, using the exact event label."
+    "How often did the mouse poke the left port while a pellet was present? We count events labeled LeftWithPellet."
    ],
    [
     "Right_Poke",
     "N(Right)",
-    "Count of right choice events."
+    "How many ordinary right-port pokes were recorded?"
    ],
    [
     "Left_Poke",
     "N(Left) within retained completed-run PR1 rows",
-    "Count of left choices in the PR1-specific retained rows; in circadian analysis, count of Left events in each hour."
+    "How many ordinary left-port pokes were recorded? For PR1, this metric uses rows through the last completed run; for circadian plots, it counts left pokes in each hour."
    ]
   ]
  ],
@@ -387,32 +387,32 @@ const metricDefinitions=[
    [
     "Accuracy",
     "N(choice = rich side) / N(choices with known rich side)",
-    "Fraction of classifiable choices directed to the high-probability or active port. Unknown rich sides are excluded; this is not the fraction of rewarded choices."
+    "How often did the mouse choose the better port? In a bandit task, this is the higher-reward-probability port; in FR1 or PR1, it is the active port. For example, 0.8 means 80% of choices with a known correct side were correct. It does not mean 80% of choices earned a pellet."
    ],
    [
     "Active_Pokes",
     "N(choice = rich side)",
-    "Number of classifiable choices to the high-probability or active port."
+    "How many times did the mouse choose the better or active port? Choices where the correct side is unknown are not counted."
    ],
    [
     "Inactive_Pokes",
     "N(classifiable choices) − Active_Pokes",
-    "Number of classifiable choices to the low-probability or inactive port."
+    "How many times did the mouse choose the other port? Choices where the correct side is unknown are not counted."
    ],
    [
     "PeakAccuracy",
     "mean over eligible reversals [ (1/10) Σ I(choice = rich side) for trials −10…−1 ]",
-    "Mean pre-reversal accuracy across reversals with ten stable choices before and after the switch, all in the same segment. Includes the final pre-switch trial; not the maximum observed accuracy."
+    "How well was the mouse performing just before the reward contingencies switched? We average accuracy across the ten choices immediately before each eligible reversal, including the last choice before the switch. A reversal must have ten choices on either side with a stable rewarded side within each block and no segment boundary. Despite its original name, this is not the highest accuracy observed."
    ],
    [
     "Win-stay",
     "N(rewarded choice followed by same port) / N(eligible rewarded choices)",
-    "Probability of repeating a rewarded choice. Adjacent choices must be in the same segment and 0–120 seconds apart; a Pellet event following a choice before the next choice marks a reward."
+    "After earning a pellet, how often did the mouse choose the same port again? For example, 0.75 means it stayed on 75% of eligible rewarded choices. We compare consecutive choices in the same recording segment, no more than two minutes apart. A Pellet event between choices marks the earlier choice as rewarded."
    ],
    [
     "Lose-shift",
     "N(unrewarded choice followed by opposite port) / N(eligible unrewarded choices)",
-    "Probability of switching ports after an unrewarded choice, using the same pairing rules."
+    "After a choice that did not earn a pellet, how often did the mouse try the opposite port? We use the same consecutive-choice and two-minute rules as win-stay."
    ]
   ]
  ],
@@ -422,42 +422,42 @@ const metricDefinitions=[
    [
     "MedianBreakPoint",
     "median(B₁,…,Bₖ)",
-    "Median positive Block_Pellet_Count immediately before a reset to zero within the same segment."
+    "What was the mouse's typical breakpoint across completed PR1 runs? We take the median block pellet counter value just before it resets to zero within the same recording segment."
    ],
    [
     "MaxBreakPoint",
     "max(Block_Pellet_Count in retained PR1 rows)",
-    "Largest block pellet counter value before the final completed-run reset; not necessarily the maximum completed breakpoint."
+    "What was the highest block pellet counter reached in the retained PR1 data? We exclude the unfinished final run. This value is the highest observed counter, which may differ from the highest completed breakpoint."
    ],
    [
     "Numberofblocks",
     "Σ I(BPCᵢ > 0 and BPCᵢ₊₁ = 0 and same segment)",
-    "Number of completed blocks identified by positive-to-zero counter transitions."
+    "How many PR1 blocks did the mouse complete? A block is counted when its positive pellet counter resets to zero within the same recording segment."
    ],
    [
     "Demand_Q0_raw",
     "Q₀ in Q(P) = Q₀ / [1 + (P/α)^β]",
-    "Estimated consumption at zero price, in raw pellet-event counts."
+    "How many pellets does the fitted demand curve predict at zero cost? This is an estimated value from the raw pellet counts, not a directly measured free-feeding total."
    ],
    [
     "Demand_alpha_raw",
     "α in Q(P) = Q₀ / [1 + (P/α)^β]",
-    "Price at which the raw fitted curve reaches half its estimated maximum consumption."
+    "At what price does the fitted raw consumption curve fall to half of its estimated zero-cost level? A larger alpha means this halfway point occurs at a higher price."
    ],
    [
     "Demand_beta_raw",
     "β in Q(P) = Q₀ / [1 + (P/α)^β]",
-    "Shape parameter controlling how steeply raw consumption falls with price."
+    "How abruptly does the fitted raw consumption curve fall as the price increases? Larger beta values give a steeper transition around alpha."
    ],
    [
     "Demand_alpha_FR",
     "α in Qnorm(P) = 100 / [1 + (P/α)^β]",
-    "Price at which the normalized fitted curve reaches 50% of its fixed upper asymptote."
+    "At what price does the normalized demand curve fall to 50% of its fixed upper level? A larger alpha means consumption is maintained to a higher price."
    ],
    [
     "Demand_beta_FR",
     "β in Qnorm(P) = 100 / [1 + (P/α)^β]",
-    "Shape parameter of the normalized demand curve."
+    "How sharply does the normalized demand curve fall around its halfway point? Larger beta values mean a sharper drop."
    ]
   ]
  ],
@@ -467,47 +467,47 @@ const metricDefinitions=[
    [
     "Meal_count",
     "N(runs with size ≥ minimum pellets)",
-    "Number of pellet runs meeting the selected minimum meal size."
+    "How many meals did the mouse have? Pellets close together in time form a run, and a run counts as a meal only if it meets your minimum pellet setting."
    ],
    [
     "Meal_mean_size",
     "Σ meal sizes / Meal_count",
-    "Average number of pellets per qualifying meal."
+    "How many pellets were in a typical meal, on average? Only runs that qualify as meals contribute."
    ],
    [
     "Meal_mean_duration_s",
     "mean(last pellet time − first pellet time)",
-    "Average meal duration in seconds."
+    "How long did a meal last, on average? We measure the time from its first pellet to its last pellet, in seconds."
    ],
    [
     "Meal_pellets_within",
     "Σ sizes of qualifying meals",
-    "Number of meal-analysis pellet events belonging to qualifying meals."
+    "How many pellets were part of a meal that met your minimum meal size?"
    ],
    [
     "Meal_pellets_outside",
     "N(meal-analysis pellet events) − Meal_pellets_within",
-    "Number of pellet events in runs too small to qualify as meals (grazing)."
+    "How many pellets were eaten or retrieved in small runs that did not qualify as meals? We refer to these as grazing pellets, based on your selected meal settings."
    ],
    [
     "Meal_pct_within",
     "100 × Meal_pellets_within / (Meal_pellets_within + Meal_pellets_outside)",
-    "Percentage of meal-analysis pellets consumed in qualifying meals."
+    "What percentage of the pellets used in meal analysis belonged to meals? For example, 80% means four out of every five analyzed pellets were part of a qualifying meal."
    ],
    [
     "Meal_pct_outside",
     "100 × Meal_pellets_outside / (Meal_pellets_within + Meal_pellets_outside)",
-    "Percentage of meal-analysis pellets consumed outside qualifying meals."
+    "What percentage of the pellets used in meal analysis were outside meals? A higher value means feeding was more fragmented according to your chosen meal settings. This is the complement of the percentage within meals."
    ],
    [
     "Meal_mean_IPI_s",
     "mean(positive consecutive within-segment pellet intervals)",
-    "Mean interpellet interval in seconds, including intervals between meals."
+    "How many seconds elapsed between consecutive pellet events, on average? This includes long gaps between meals, so unusually long pauses can increase the mean."
    ],
    [
     "Meal_median_IPI_s",
     "median(positive consecutive within-segment pellet intervals)",
-    "Median interpellet interval in seconds, including intervals between meals."
+    "What was the typical time between consecutive pellet events, in seconds? The median is less sensitive to long pauses than the mean and includes both within-meal and between-meal intervals."
    ]
   ]
  ],
@@ -517,27 +517,27 @@ const metricDefinitions=[
    [
     "Weight",
     "numeric value of Weight5_Friday",
-    "Numeric value imported from this metadata field; not calculated from the recording."
+    "The value supplied in the Weight5_Friday column of your metadata key. FEDViz reads this value rather than estimating body weight from behavior."
    ],
    [
     "Weight_Baseline",
     "imported baseline weight",
-    "User-supplied baseline weight; units are defined by the metadata key."
+    "The starting body weight entered in your metadata key, in the units you used when recording it."
    ],
    [
     "Weight_Final",
     "imported final weight",
-    "User-supplied final weight; units are defined by the metadata key."
+    "The ending body weight entered in your metadata key, in the units you used when recording it."
    ],
    [
     "Weight_gain",
     "imported value; conventionally final − baseline",
-    "Imported weight change; FEDViz does not recompute or verify it."
+    "How much body weight changed during the study, as supplied in your metadata key. Normally this is final weight minus baseline weight; FEDViz does not recalculate it."
    ],
    [
     "Weight_gain_pct",
     "imported value; conventionally 100 × (final − baseline) / baseline",
-    "Imported percentage weight change; FEDViz does not recompute or verify it."
+    "How much body weight changed relative to starting weight, as a percentage supplied in your metadata key. Normally a value of 10 means a 10% gain; FEDViz does not recalculate it."
    ]
   ]
  ]
@@ -549,14 +549,14 @@ function showMetricDefinitions(){
  const available=new Set(allNames().filter(m=>(view!=='Circadian'||circMetricSupported(m))&&values.some(v=>finite(v[m]))));
  const extra=[...available].filter(m=>!known.has(m));
  const sections=metricDefinitions.map(([heading,rows])=>[heading,rows.filter(r=>available.has(r[0]))]).filter(([,rows])=>rows.length);
- if(extra.length)sections.push(['Other imported numeric metrics',extra.map(m=>[m,'numeric value from metadata or recording metric','Displayed as supplied; no independent mathematical derivation is defined in FEDViz for this field.'])]);
+ if(extra.length)sections.push(['Other imported numeric metrics',extra.map(m=>[m,'numeric value from metadata or recording metric','This value comes from your own data or metadata. FEDViz displays it as provided; check your source for its meaning and units.'])]);
  const notes={
- 'Choice behavior':'I(condition) = 1 when true and 0 otherwise. Ratios are undefined when the denominator is zero. Rich side comes from High_prob_poke, active port for FR1/PR1, or the right-side reward probability.',
- 'PR1 demand & breakpoints':'PR1 metrics use rows through the final observed same-segment counter reset; the unfinished tail is excluded. Price P is positive Block_Pellet_Count, Q is the count of Pellet events at that price, and normalized Q = 100 × Q / Q at the lowest observed price. Fits minimize squared residuals and require at least five completed blocks and three distinct prices.',
- 'Meals & interpellet intervals':'A run continues while consecutive pellet intervals are shorter than the chosen meal cutoff. PelletTaken is used in segments containing that event; otherwise Pellet is used. Equal timestamps are skipped, and segment boundaries break runs. Recordings without demonstrable seconds resolution are excluded. Meal percentages use these meal-specific events, not necessarily Total_pellets.',
+ 'Choice behavior':'The rich side is the port with the higher reward probability (or the active port in FR1/PR1). FEDViz identifies it from the recording. In the equations, I(condition) is 1 when the condition is true and 0 otherwise. If there are no eligible choices for a ratio, no value is reported.',
+ 'PR1 demand & breakpoints':'As the price of a pellet increases, we fit a curve describing how consumption changes. Here P is the positive Block_Pellet_Count and Q is the number of Pellet events at that price. For normalized fits, consumption at the lowest observed price is set to 100%. Fits minimize squared error and require at least five completed blocks and three distinct prices. PR1-specific metrics exclude the unfinished tail after the last completed block.',
+ 'Meals & interpellet intervals':'You decide what counts as a meal using the meal interval and minimum pellet settings. Pellets separated by less than the interval are grouped together; a gap at or above the interval starts a new run. We use PelletTaken when present in a segment, otherwise Pellet. Events with equal timestamps are skipped, and a new recording segment starts a new run. Files without demonstrable seconds resolution cannot be used for meal analysis. Consequently, the meal pellet total may differ from Total_pellets.',
  'Metadata':'Additional numeric columns are imported directly, not computed by FEDViz.'
  };
- out.innerHTML='<p>Showing metrics with at least one valid value in the current analysis selection. N(event) means the number of rows with that event. Metrics generally use the retained recording window; missing or undefined values are omitted from group summaries.</p>'+sections.map(([heading,rows])=>'<section><h3>'+esc(heading)+'</h3>'+(notes[heading]?'<p>'+esc(notes[heading])+'</p>':'')+'<table><thead><tr><th>Metric</th><th>Mathematical definition</th><th>Plain language</th></tr></thead><tbody>'+rows.map(([m,formula,plain])=>'<tr><td><strong>'+esc(axisLabel(m))+'</strong>'+(axisLabel(m)!==m?'<small>'+esc(m)+'</small>':'')+'</td><td class="metric-formula">'+esc(formula)+'</td><td>'+esc(plain)+'</td></tr>').join('')+'</tbody></table></section>').join('')+'<section><h3>Circadian aggregation</h3><p>Count metrics: events divided by observed hours in each clock-hour bin; phase estimates multiply the pooled hourly rate by 12. Accuracy, win-stay, lose-shift and meal percentages pool their numerators and denominators; other metrics use their applicable weights or means of hourly values. Group plots average available recording-level values.</p></section>';
+ out.innerHTML='<p>These are the metrics available for your current data selection. Each definition explains what the number tells you and how FEDViz calculates it. N(event) means the number of recorded events of that type. Calculations generally use your selected recording window; missing or undefined values do not contribute to group averages.</p>'+sections.map(([heading,rows])=>'<section><h3>'+esc(heading)+'</h3>'+(notes[heading]?'<p>'+esc(notes[heading])+'</p>':'')+'<table><thead><tr><th>Metric</th><th>Mathematical definition</th><th>What does it mean?</th></tr></thead><tbody>'+rows.map(([m,formula,plain])=>'<tr><td><strong>'+esc(axisLabel(m))+'</strong>'+(axisLabel(m)!==m?'<small>'+esc(m)+'</small>':'')+'</td><td class="metric-formula">'+esc(formula)+'</td><td>'+esc(plain)+'</td></tr>').join('')+'</tbody></table></section>').join('')+'<section><h3>Circadian aggregation</h3><p>For hourly count plots, FEDViz divides the number of events by the amount of recording time available in each clock-hour bin. Day and night counts estimate a 12-hour total from the observed hourly rate. Accuracy, win-stay, lose-shift and meal percentages combine the underlying counts before calculating the ratio. Other metrics use their relevant weights or hourly averages. Group plots average the available values from individual recordings.</p></section>';
  if(!available.size)out.innerHTML='<p>No metrics have valid values in the current analysis selection. Load recordings or review data selection and exclusions.</p>';
  if(!dialog.open)dialog.showModal();
 }
