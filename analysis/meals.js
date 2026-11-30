@@ -1,0 +1,44 @@
+// FEDViz — analysis/meals.js
+let mealGap=60,mealMinimum=2,mealBin=10,mealMax=1000;
+const mealKeys=['Meal_count','Meal_mean_size','Meal_mean_duration_s','Meal_pellets_within','Meal_pellets_outside','Meal_pct_within','Meal_pct_outside','Meal_mean_IPI_s','Meal_median_IPI_s'];
+function secondsOK(f){return f.secondsOK===true}
+function mealData(f){
+ const metrics=Object.fromEntries(mealKeys.map(k=>[k,NaN]));
+ if(!secondsOK(f))return {metrics,ipi:[],eligible:false};
+ const rows=f.rows;const takenSegments=new Set(rows.filter(r=>r.e==='PelletTaken').map(r=>r.concat));
+ let runs=[],run=[],ipi=[],intervals=[],prev=null,prevSegment=null,prevPelletCounter=NaN;
+ const finish=()=>{if(run.length)runs.push(run);run=[]};
+ for(const r of rows){if(r.e==='Startup'){finish();prev=null;prevPelletCounter=NaN}if(r.e!==(takenSegments.has(r.concat)?'PelletTaken':'Pellet'))continue;if(!finite(r.t)){finish();prev=null;continue}const dt=prev===null?NaN:(r.t-prev)/1000;const same=prevSegment===r.concat;
+ if(!finite(dt)||dt<0||!same){finish()}else{if(dt===0&&!(finite(r.pc)&&finite(prevPelletCounter)&&r.pc>prevPelletCounter))continue;if(dt>0){ipi.push(dt);intervals.push({t:r.t,dt})}if(dt>=mealGap)finish()}
+ run.push(r.t);prev=r.t;prevSegment=r.concat;prevPelletCounter=r.pc;}
+ finish();const meals=runs.filter(r=>r.length>=mealMinimum),n=runs.reduce((s,r)=>s+r.length,0),inside=meals.reduce((s,r)=>s+r.length,0);
+ Object.assign(metrics,{Meal_count:meals.length,Meal_mean_size:mean(meals.map(r=>r.length)),Meal_mean_duration_s:mean(meals.map(r=>(r.at(-1)-r[0])/1000)),Meal_pellets_within:inside,Meal_pellets_outside:n-inside,Meal_pct_within:n?100*inside/n:NaN,Meal_pct_outside:n?100*(n-inside)/n:NaN,Meal_mean_IPI_s:mean(ipi),Meal_median_IPI_s:median(ipi)});
+ return {metrics,ipi,eligible:true,runs,meals,intervals};
+}
+const mealCache=new WeakMap();
+function mealMetrics(f){let c=mealCache.get(f),key=mealGap+'|'+mealMinimum;if(!c||c.key!==key){c={key,data:mealData(f)};mealCache.set(f,c)}return c.data.metrics}
+function mealAnalysis(fs){
+ const good=fs.filter(secondsOK),bad=fs.filter(f=>!secondsOK(f)),excluded=bad;
+ $('summary').innerHTML=bad.length?'<div class="meal-warning-block"><span class="meal-warning">Warning: '+bad.length+' of '+fs.length+' files lack seconds resolution<br>and cannot be used for meal analysis.</span><span class="meal-warning-help" tabindex="0" title="FED3 timestamp data should contain MM:DD:YYYY hh:mm:ss. These files are missing the seconds information. They were likely opened and resaved in Excel. If possible, please replace them with the raw FED3 files to fix this issue." aria-label="FED3 timestamp data should contain MM:DD:YYYY hh:mm:ss. These files are missing the seconds information. They were likely opened and resaved in Excel. If possible, please replace them with the raw FED3 files to fix this issue.">?</span>'+(bad.length?'<details><summary>Files excluded from meal analysis: '+bad.length+'</summary><p>'+bad.map(f=>esc(f.name)).join('<br>')+'</p></details>':'')+'</div>':good.length+' eligible recordings';
+ $('metricsCSV').disabled=!good.length;
+ $('body').innerHTML='<div class="grid2 meal-controls">'+rangeControl('mealGap','Maximum within-meal interval (minutes; exclusive)',0.5,10,mealGap/60,0.5)+rangeControl('mealMinimum','Minimum pellets per meal',1,10,mealMinimum,1)+'</div><div class="circadian-row meal-plots">'+plotDiv('mealIPI')+plotDiv('mealOutside')+'</div>';
+ for(const [id,set] of [['mealGap',v=>mealGap=Math.round(v*60)],['mealMinimum',v=>mealMinimum=Math.round(v)]]){
+  $(id).oninput=e=>{$(id+'Value').textContent=e.target.value};
+  $(id).onchange=e=>{const v=Number(e.target.value);if(finite(v)&&v>0)set(v);mealAnalysis(fs)};
+ }
+ const perDecade=Math.min(50,Math.max(1,mealBin)),upper=Math.max(1/60+.000001,mealMax),low=0.1,logLow=Math.log10(low),logHigh=Math.log10(upper),n=Math.max(1,Math.ceil((logHigh-logLow)*perDecade)),edges=Array.from({length:n+1},(_,i)=>10**(logLow+(logHigh-logLow)*i/n)),x=edges.slice(0,-1).map((a,i)=>(a+edges[i+1])/2),width=edges.slice(0,-1).map((a,i)=>edges[i+1]-a);let traces=[];
+ for(const g of uniqueGroups(good,gx))for(const h of uniqueGroups(good.filter(f=>group(f,gx)===g),gh)){
+ const vs=good.filter(f=>group(f,gx)===g&&group(f,gh)===h).map(f=>mealData(f).ipi.filter(dt=>dt>0)).filter(a=>a.length);if(!vs.length)continue;
+ const hist=vs.map(a=>{let b=Array(n).fill(0);for(const dt of a){let m=dt/60;if(m<low||m>upper)continue;let i=Math.min(n-1,Math.max(0,Math.floor((Math.log10(m)-logLow)/(logHigh-logLow)*n)));b[i]++}return b.map(v=>100*v/a.length)});
+ const name=gh?g+' | '+h:g,groupIndex=gh?uniqueGroups(good,gh).indexOf(h)%4:0;
+ traces.push({type:'bar',x,width,y:x.map((_,i)=>mean(hist.map(b=>b[i]))),name,legendgroup:name,marker:{color:color(g),pattern:{shape:['','/','x','.'][groupIndex]}},opacity:.45});
+ // Gaussian KDE in log10(minutes), equally weighted by recording, scaled to percent per histogram bin.
+ const weights=new Map(),bw=.12,binWidth=(logHigh-logLow)/n;
+ for(const a of vs){const w=1/(vs.length*a.length);for(const dt of a)weights.set(dt,(weights.get(dt)||0)+w);}
+ const kdeLog=Array.from({length:241},(_,i)=>logLow+(logHigh-logLow)*i/240),kdeY=Array(kdeLog.length).fill(0),scale=100*binWidth/(bw*Math.sqrt(2*Math.PI));
+ for(const [dt,w] of weights){const z=Math.log10(dt/60);for(let i=0;i<kdeLog.length;i++){const u=(kdeLog[i]-z)/bw;if(Math.abs(u)<=5)kdeY[i]+=w*Math.exp(-.5*u*u)*scale;}}
+ traces.push({type:'scatter',mode:'lines',x:kdeLog.map(z=>10**z),y:kdeY,name:name+' KDE',legendgroup:name,showlegend:false,line:{color:color(g),width:2.5,dash:['solid','dash','dot','dashdot'][groupIndex]},hovertemplate:'%{x:.3g} min<br>KDE: %{y:.2f}%<extra>'+esc(name)+'</extra>'});}
+ plot('mealIPI',traces,'Interpellet interval (minutes)','Intervals (%)',{height:250,margin:{l:55,r:18,t:52,b:48},legend:{orientation:'h',x:.5,xanchor:'center',y:1.05,yanchor:'bottom'},barmode:'overlay',bargap:0,xaxis:{type:'log',range:[logLow,logHigh],title:'Interpellet interval (minutes)',showgrid:false,showline:true,dtick:1},yaxis:{title:'Intervals (%)',showgrid:false,showline:true,rangemode:'tozero'},annotations:[{xref:'x',yref:'paper',x:Math.log10(mealGap/60),y:0.98,xanchor:'right',yanchor:'top',xshift:-10,text:'Meals',showarrow:false,font:{size:12,color:'#233448'}},{xref:'x',yref:'paper',x:Math.log10(mealGap/60),y:0.98,xanchor:'left',yanchor:'top',xshift:10,text:'Grazing',showarrow:false,font:{size:12,color:'#233448'}}],shapes:[{type:'line',xref:'x',yref:'paper',x0:mealGap/60,x1:mealGap/60,y0:0,y1:1,line:{color:'#d62728',dash:'dash',width:2}}]});
+ plotMetric('mealOutside','Meal_pct_outside',good,{height:250,margin:{l:55,r:12,t:65,b:42}});
+}
+
