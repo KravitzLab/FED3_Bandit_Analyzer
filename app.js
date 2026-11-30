@@ -1578,6 +1578,8 @@ async function showValidation(){
  download.disabled=false;
 }
 $('validationDialog').addEventListener('close',()=>{validationRun++});
+// Dismiss on a backdrop click, but not when dragging from within the dialog.
+{const dialog=$('validationDialog');let backdropDown=false;const outside=e=>{const r=dialog.getBoundingClientRect();return e.target===dialog&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)};dialog.addEventListener('pointerdown',e=>{backdropDown=outside(e)});dialog.addEventListener('click',e=>{if(backdropDown&&outside(e))dialog.close();backdropDown=false});}
 
 bind('runValidation',showValidation);
 bind('saveSession',saveVizSession);
