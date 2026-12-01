@@ -2,7 +2,7 @@
 (()=>{
  const button=document.getElementById('mouseModeToggle'),template=document.getElementById('mousePatrol'),header=template.parentElement,logo=header.querySelector('.fedviz-logo');
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
- let enabled=false,raf=0,last=0,mice=[];
+ let enabled=false,raf=0,last=0,mice=[],encounters=[];
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
  const limits=()=>({max:Math.max(0,header.clientWidth-66),y:Math.max(0,header.clientHeight-38)});
  function next(m){
@@ -11,10 +11,35 @@
   else m.target=Math.random()*max;
  }
  function draw(m){const {max,y}=limits();m.x=clamp(m.x,0,max);m.el.style.transform='translate('+m.x.toFixed(1)+'px,'+Math.max(0,y-m.lane)+'px)';m.svg.style.transform='scaleX('+m.dir+')'}
+ // Brief nose-to-nose greetings, then either follow or head off separately.
+ function social(dt){
+  const {max}=limits();
+  for(const m of mice)m.cooldown=Math.max(0,m.cooldown-dt);
+  for(const e of encounters){
+   e.time-=dt;
+   if(e.time<=0){
+    const {a,b}=e;
+    for(const m of [a,b]){m.social=false;m.cooldown=5+Math.random()*4;m.wait=0;m.el.classList.remove('sniffing');next(m)}
+    if(Math.random()<.35){const dest=Math.random()*max;a.target=dest;b.target=clamp(dest+(a.x<b.x?48:-48),0,max)}
+    else {a.target=clamp(a.x-90-Math.random()*160,0,max);b.target=clamp(b.x+90+Math.random()*160,0,max)}
+   }
+  }
+  encounters=encounters.filter(e=>e.time>0);
+  for(let i=0;i<mice.length;i++)for(let j=i+1;j<mice.length;j++){
+   let a=mice[i],b=mice[j];if(a.x>b.x)[a,b]=[b,a];
+   if(a.social||b.social||a.cooldown||b.cooldown||b.x-a.x>51)continue;
+   const center=clamp((a.x+b.x)/2,22,Math.max(22,max-22));
+   a.x=clamp(center-22,0,max);b.x=clamp(center+22,0,max);a.dir=1;b.dir=-1;
+   for(const m of [a,b]){m.social=true;m.el.classList.remove('walking');m.el.classList.add('sniffing')}
+   encounters.push({a,b,time:1.1+Math.random()*1.6});
+  }
+ }
  function tick(now){
   if(!enabled||document.hidden||reduced.matches)return;
   const dt=last?Math.min(.05,(now-last)/1000):0;last=now;
+  social(dt);
   for(const m of mice){
+   if(m.social){draw(m);continue}
    if(m.wait>0){m.wait-=dt;m.el.classList.remove('walking');m.el.classList.add('sniffing');if(m.wait<=0){m.el.classList.remove('sniffing');next(m)}}
    else{const distance=m.target-m.x;if(Math.abs(distance)<2){m.wait=.8+Math.random()*2;m.el.classList.remove('walking');m.el.classList.add('sniffing')}
     else{m.dir=distance>0?1:-1;m.x+=m.dir*Math.min(Math.abs(distance),m.speed*dt);m.el.classList.add('walking')}}
@@ -23,15 +48,15 @@
   raf=requestAnimationFrame(tick);
  }
  function stop(){cancelAnimationFrame(raf);raf=0;last=0;for(const m of mice)m.el.classList.remove('walking','sniffing')}
- function resume(){stop();if(enabled&&!document.hidden&&!reduced.matches)raf=requestAnimationFrame(tick)}
+ function resume(){stop();for(const m of mice)if(m.social)m.el.classList.add('sniffing');if(enabled&&!document.hidden&&!reduced.matches)raf=requestAnimationFrame(tick)}
  function set(on){
-  stop();for(const m of mice)m.el.remove();mice=[];enabled=on;
+  stop();for(const m of mice)m.el.remove();mice=[];encounters=[];enabled=on;
   button.setAttribute('aria-pressed',String(on));button.title=on?'Turn off mouse mode':'Turn on mouse mode';button.setAttribute('aria-label',button.title);
   if(on){
    const count=1+Math.floor(Math.random()*4),{max}=limits();
    for(let i=0;i<count;i++){
     const el=template.cloneNode(true);el.removeAttribute('id');el.hidden=false;header.append(el);
-    const m={el,svg:el.querySelector('svg'),x:max*(i+.5)/count,target:0,wait:Math.random()*1.5,dir:1,speed:28+Math.random()*24,lane:i%2*9};
+    const m={el,svg:el.querySelector('svg'),x:max*(i+.5)/count,target:0,wait:Math.random()*1.5,dir:1,speed:28+Math.random()*24,lane:i%2*9,social:false,cooldown:0};
     m.svg.style.filter=['none','brightness(1.18)','brightness(.83)','sepia(.18)'][i];mice.push(m);next(m);draw(m);
    }
    resume();
