@@ -19,3 +19,23 @@ function keyMatches(f,entries,recordings){
 function match(f,recordings=files){if(!key.length)return;const hits=keyMatches(f,key,recordings);f.status=hits===null||hits.length>1?'Ambiguous':hits.length===1?'Matched':'Unmatched';if(hits?.length===1){const {filename,...meta}=hits[0];Object.assign(f.meta,meta)}}
 
 function keyRow(r){let out={},canonical={exclude:'Exclude',id:'id',group:'Group',filename:'filename',file:'filename',mouseid:'Mouse_ID',sessiontype:'Session_type',sex:'Sex',genotype:'Genotype',strain:'Strain',weight5friday:'Weight5_Friday',weightbaseline:'Weight_Baseline',weightfinal:'Weight_Final',weightgain:'Weight_gain',weightgainpct:'Weight_gain_pct'};for(let [k,v] of Object.entries(r)){let n=norm(k);if(n&&v!=null&&String(v).trim())out[canonical[n]||k.replace(/\$/g,'').trim()]=String(v).trim()}return out}
+
+// Prefer explicit identifiers. Strip only recognizable recording dates, task labels and FED device prefixes when a subject label remains.
+function inferredMouseID(filename){
+ const base=String(filename||'').split(/[\\/]/).pop().replace(/\.csv$/i,'');
+ let id=base.replace(/(^|[_ -])(?:20\d{2}[-_]\d{2}[-_]\d{2}|20\d{6}|\d{6})(?=$|[_ -])/g,'$1').replace(/(^|[_ -])(?:FR1|PR1|PRexp|PR|ProgRev|Bandit\d*|FREE_FEED)(?=$|[_ -])/gi,'$1').replace(/[_ -]+$/,'').replace(/[_ -]{2,}/g,'_');
+ const subject=id.replace(/^FED\d+[_ -]+/i,'');
+ // A device number, date or run number alone is not a reliable animal identifier.
+ if(subject&&/[a-z]/i.test(subject)&&/\d/.test(subject)&&!/^(?:WT|HET|KO|CTRL|HFD|CHOW|M|F)$/i.test(subject))return subject;
+ return base;
+}
+function fillMissingMouseIDs(recordings){
+ for(const f of recordings){
+  if(String(f.meta.Mouse_ID||'').trim()&&f.meta.Mouse_ID!==f.generatedMouseID)continue;
+  const explicit=String(f.meta.id||'').trim();
+  // Keep inferred IDs recording-specific when the same inferred label is shared by different files.
+  const guess=inferredMouseID(f.name);
+  const collision=recordings.some(o=>o!==f&&inferredMouseID(o.name).toLowerCase()===guess.toLowerCase());
+  f.meta.Mouse_ID=explicit||(collision?f.name.replace(/\.csv$/i,''):guess);f.generatedMouseID=f.meta.Mouse_ID;
+ }
+}
