@@ -27,7 +27,7 @@ function selectedSwitchMinimum(){return selectedFiles().some(isBandit)?banditSwi
 function isFreeFeed(f){return /free/i.test(effectiveSession(f))}
 function freeFeedOnly(fs=selectedFiles()){return fs.length>0&&fs.every(isFreeFeed)}
 function isFR1(f){return /^FR1$/i.test(effectiveSession(f))}
-function isPR1(f){return /^PR1$/i.test(effectiveSession(f))}
+function isPR1(f){return isPRSession(effectiveSession(f))}
 function pr1Only(fs=selectedFiles()){return fs.length>0&&fs.every(isPR1)}
 function nonSwitchingOnly(fs=selectedFiles()){return fs.length>0&&fs.every(f=>isFR1(f)||isPR1(f))}
 function fr1Only(fs=selectedFiles()){return fs.length>0&&fs.every(isFR1)}
