@@ -1,17 +1,17 @@
 # FEDViz
 
-A free, browser-based tool for analyzing FR1, PR1, and two-armed bandit behavioral data collected with FED3 devices.
+A free, browser-based tool for analyzing data collected with FED3 devices.
 
 **[Launch FEDViz](https://kravitzlab.github.io/FEDViz/)**
 
 ## Features
 
 - Upload multiple CSV recordings and assign experimental groups.
-- Calculate accuracy, peak accuracy, win-stay, lose-shift, and other behavioral metrics.
+- Calculate accuracy, win-stay, lose-shift, and other behavioral metrics.
 - Visualize individual recordings, reversal-aligned performance, cumulative pellet intake, and PR1 demand curves.
 - Perform group comparisons and statistical analyses.
 - Export figures and analyzed data.
 
 All processing occurs locally in your browser. No installation required.
 
-Developed by the [Kravitz Lab](https://github.com/KravitzLab) at Washington University in St. Louis.
+Created by [Lex Kravitz](https://github.com/KravitzLab) with ChatGPT.
