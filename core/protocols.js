@@ -29,6 +29,7 @@ function reconcileProtocols(){
  select.dataset.protocols=JSON.stringify(options);
  select.setAttribute('aria-valuetext',selectedProtocol||'Choose session type');
  $('protocolSlider').hidden=counts.size<2;
+ $('protocolSlider').style.width=Math.max(130,Math.max(1,options.length-1)*96+34)+'px';
  $('protocolTicks').innerHTML=options.map((p,i)=>'<button type="button" class="protocol-tick'+(p===selectedProtocol?' selected':'')+'" data-protocol-index="'+i+'" aria-pressed="'+(p===selectedProtocol)+'">'+(esc(p)+' <small>('+counts.get(p)+')</small>')+'</button>').join('');
  $('protocolTicks').querySelectorAll('button').forEach(b=>b.onclick=()=>{select.value=b.dataset.protocolIndex;select.dispatchEvent(new Event('change'))});
  const message=$('protocolMessage');message.classList.toggle('protocol-warning',counts.size>1||banditVariants.length>1||selectedProtocol.startsWith('Bandit mixed'));
