@@ -47,7 +47,15 @@ function dailyBuckets(records,metrics,primary,secondary){
 let dailyShowRaw=false;
 function dailySEM(values){if(values.length<2)return null;const m=mean(values);return Math.sqrt(values.reduce((s,v)=>s+(v-m)**2,0)/(values.length-1)/values.length)}
 function dailyAnalysis(fs){
- const records=dailyDataset(fs),available=new Set(dailyMetricNames(records)),metrics=picked.filter(m=>available.has(m)),days=uniq(records.map(r=>r.dailyDay)).sort((a,b)=>a-b),groups=uniqueGroups(fs,gx),hues=uniqueGroups(fs,gh),buckets=dailyBuckets(records,metrics,gx,gh),groupColors=new Map(groups.map(g=>[g,color(g)]));
+ const records=dailyDataset(fs),days=uniq(records.map(r=>r.dailyDay)).sort((a,b)=>a-b);
+ if(days.length<3){
+  $('summary').textContent=records.length+' complete recording-days';
+  $('metricsCSV').disabled=!records.length;
+  $('pngZip').disabled=$('pdf').disabled=true;
+  $('body').innerHTML='<p class="daily-insufficient" role="status">Daily Analysis requires more than 2 complete days (6 pm–6 pm). Only '+days.length+' complete '+(days.length===1?'day is':'days are')+' available in the current selection.</p>';
+  return;
+ }
+ const available=new Set(dailyMetricNames(records)),metrics=picked.filter(m=>available.has(m)),groups=uniqueGroups(fs,gx),hues=uniqueGroups(fs,gh),buckets=dailyBuckets(records,metrics,gx,gh),groupColors=new Map(groups.map(g=>[g,color(g)]));
  $('summary').textContent=records.length+' complete recording-days · '+new Set(records.map(r=>r.name)).size+' of '+fs.length+' recordings';
  $('metricsCSV').disabled=!records.length;
  $('pngZip').disabled=$('pdf').disabled=!records.length||!metrics.length;
