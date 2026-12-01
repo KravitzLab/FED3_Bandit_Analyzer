@@ -116,9 +116,9 @@ async function forgetLastDataset(){
 }
 $('protocolSelect').oninput=e=>{const p=JSON.parse(e.target.dataset.protocols||'[]')[Number(e.target.value)]||'';e.target.setAttribute('aria-valuetext',p||'Choose session type');$('protocolTicks').querySelectorAll('button').forEach(b=>{const active=b.dataset.protocolIndex===e.target.value;b.classList.toggle('selected',active);b.setAttribute('aria-pressed',String(active))})};$('protocolSelect').onchange=e=>{selectedProtocol=JSON.parse(e.target.dataset.protocols||'[]')[Number(e.target.value)]||'';applyProtocolPreferences();applyDefaultSynchronization();render();rememberMetadata()};
 $('groupFilter').oninput=quickGroupUI;$('groupName').oninput=quickGroupUI;
-$('groupSelectAll').onchange=e=>{const query=$('groupFilter').value.trim().toLowerCase();for(const f of files.filter(f=>f.name.toLowerCase().includes(query))){if(e.target.checked)quickGroupSelection.add(f.name);else quickGroupSelection.delete(f.name)}quickGroupUI()};
-bind('assignGroup',()=>{const name=$('groupName').value.trim();if(name)applyQuickGroup(files.filter(f=>quickGroupSelection.has(f.name)),()=>name)});
-bind('groupByFolder',()=>applyQuickGroup(files.filter(f=>groupFolder(f)),groupFolder));
+$('groupSelectAll').onchange=e=>{const query=$('groupFilter').value.trim().toLowerCase();for(const f of selectedFiles().filter(f=>f.name.toLowerCase().includes(query))){if(e.target.checked)quickGroupSelection.add(f.name);else quickGroupSelection.delete(f.name)}quickGroupUI()};
+bind('assignGroup',()=>{const name=$('groupName').value.trim();if(name)applyQuickGroup(selectedFiles().filter(f=>quickGroupSelection.has(f.name)),()=>name)});
+bind('groupByFolder',()=>applyQuickGroup(selectedFiles().filter(f=>groupFolder(f)),groupFolder));
 bind('clearGroupSelection',()=>{quickGroupSelection.clear();quickGroupAnchor=null;quickGroupUI()});
 bind('loadLastDataset',loadLastDataset);bind('forgetLastDataset',forgetLastDataset);
 readDatasetState().then(state=>{datasetAvailable=!!state;if(state)datasetNotice(describeLastDataset(state));updateDatasetButtons()}).catch(()=>{datasetNotice('Local dataset storage unavailable.');updateDatasetButtons()});
