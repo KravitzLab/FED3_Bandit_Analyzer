@@ -4,52 +4,67 @@ function plot(id,data,x,y,extra={}){if(!data.some(t=>(t.x||t.y||[]).length)){ $(
 
 // Export the actual displayed trace values (including individual points, CIs and fits).
 function pythonPlotCode(id,data,layout){
- const clean=JSON.stringify({data,layout},(k,v)=>ArrayBuffer.isView(v)?Array.from(v):v);
- const encoded=JSON.stringify(clean);
- return [
- '# FEDViz plot: '+id,
- '# Install dependencies: pip install pandas plotly',
- '# Edit df to change the plotted values, and edit fig.update_layout / update_traces to customize.',
- 'import json',
- 'import pandas as pd',
- 'import plotly.graph_objects as go',
- '',
- 'spec = json.loads('+encoded+')',
- 'traces = spec["data"]',
- '',
- '# One row per plotted point. Trace IDs preserve separate groups, bands and paired lines.',
- 'frames = []',
- 'for i, trace in enumerate(traces):',
- '    x, y = trace.get("x"), trace.get("y")',
- '    n = max(len(x) if x is not None else 0, len(y) if y is not None else 0)',
- '    if n:',
- '        frame = pd.DataFrame({"trace": [i] * n, "group": [trace.get("name", "")] * n})',
- '        for key, values in (("x", x), ("y", y)):',
- '            if values is not None and len(values) == n:',
- '                frame[key] = pd.Series(values, dtype=object)',
- '        if isinstance(trace.get("text"), list) and len(trace["text"]) == n:',
- '            frame["text"] = pd.Series(trace["text"], dtype=object)',
- '        frames.append(frame)',
- 'df = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()',
- '',
- '# Rebuild traces from the dataframe, retaining original styling and annotations.',
- 'fig = go.Figure(layout=spec["layout"], skip_invalid=True)',
- 'for i, trace in enumerate(traces):',
- '    trace = dict(trace)',
- '    if not df.empty:',
- '        points = df.loc[df["trace"] == i]',
- '        for key in ("x", "y", "text"):',
- '            if isinstance(trace.get(key), list) and key in points and len(trace[key]) == len(points):',
- '                trace[key] = points[key].where(points[key].notna(), None).tolist()',
- '    fig.add_trace(go.Figure(data=[trace], skip_invalid=True).data[0])',
- '',
- '# Customize here, for example:',
- '# fig.update_layout(template="simple_white", font_size=14)',
- '# fig.update_traces(marker_size=7, selector=dict(mode="markers"))',
- '# df.to_csv("plot_data.csv", index=False)',
- 'fig.show()',
- ''
- ].join('\n');
+ const py=v=>v===null||v===undefined||(typeof v==='number'&&!Number.isFinite(v))?'None':typeof v==='boolean'?(v?'True':'False'):typeof v==='number'?String(v):typeof v==='string'?JSON.stringify(v):Array.isArray(v)||ArrayBuffer.isView(v)?'['+Array.from(v,py).join(', ')+']':'{'+Object.entries(v).map(([k,x])=>py(k)+': '+py(x)).join(', ')+'}';
+ const plain=v=>String(v?.text??v??'').replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]*>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'");
+ const arr=v=>Array.isArray(v)||ArrayBuffer.isView(v),at=(v,i)=>arr(v)?v[i]:v;
+ const css=v=>{if(typeof v!=='string')return null;const m=v.match(/^rgba?\(([^)]+)\)$/);if(!m)return v;const a=m[1].split(',').map(Number);return '#'+a.slice(0,3).map(n=>Math.max(0,Math.min(255,Math.round(n))).toString(16).padStart(2,'0')).join('')};
+ const lines=['# FEDViz: '+id,'# pip install pandas matplotlib seaborn','import pandas as pd','import matplotlib.pyplot as plt','import seaborn as sns','','# Data used in the figure (one row per plotted point).','df = ['];
+ const specs=[];
+ data.forEach((t,i)=>{
+  const x=t.x||[],y=t.y||[],n=Math.max(x.length||0,y.length||0);
+  const mode=t.mode||'lines',kind=t.type==='bar'?'bar':t.type==='histogram'?'histogram':t.fill==='tonexty'?'band':mode.includes('lines')&&mode.includes('markers')?'line+points':mode.includes('markers')?'points':'line';
+  const name=plain(t.name||t.legendgroup||''),color=css(at(t.marker?.color,0)||t.line?.color)||palette[i%palette.length];
+  const invisible=kind==='line'&&t.line?.width===0;
+  specs.push({kind,name,color,label:t.showlegend!==false&&!!name,alpha:t.opacity??(kind==='bar'?.45:1),width:t.line?.width??1.8,dash:({'dash':'--','dot':':','dashdot':'-.'})[t.line?.dash]||'-',marker:({'circle':'o','x':'x','diamond':'D','square':'s','triangle-up':'^'})[at(t.marker?.symbol,0)]||'o',size:t.marker?.size??8,pointAlpha:t.marker?.opacity??.7,horizontal:t.orientation==='h',invisible,fillAlpha:Number(String(t.fillcolor||'').match(/rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)/)?.[1]||.2),pattern:({'/':'/','x':'x','.':'.'})[t.marker?.pattern?.shape]||''});
+  for(let j=0;j<n;j++){
+   const row={trace:i,group:name,x:x[j]??null,y:y[j]??null};
+   if(arr(t.text))row.subject=plain(t.text[j]);
+   if(arr(t.customdata))row.n=t.customdata[j];
+   if(arr(t.marker?.color))row.color=css(t.marker.color[j]);
+   if(t.width!==undefined)row.width=at(t.width,j);
+   lines.push('    '+py(row)+',');
+  }
+ });
+ lines.push(']','df = pd.DataFrame(df)','','# Plot settings — change these to customize the figure.','sns.set_theme(style="ticks", context="notebook")','fig, ax = plt.subplots(figsize=(6, 4))','');
+ const sub=i=>'df[df["trace"] == '+i+']';
+ specs.forEach((s,i)=>{
+  if(s.invisible)return;
+  lines.push('# '+(s.name||s.kind)+' (trace '+i+')','d = '+sub(i));
+  const label=s.label?', label='+py(s.name):'',col='color='+py(s.color),pointColor=arr(data[i].marker?.color)?'d["color"].fillna('+py(s.color)+')':py(s.color);
+  if(s.kind==='bar'){
+   const width=data[i].width!==undefined?'d["width"]':String(Math.max(.1,1-(layout.bargap??.35)));
+   let shift=0;if(layout.barmode==='group'&&s.horizontal){const bars=specs.filter(z=>z.kind==='bar'&&z.horizontal);shift=(bars.indexOf(s)-(bars.length-1)/2)*.35}
+   if(s.horizontal&&shift){lines.push('positions = list(range(len(d)))','ax.barh([v + '+shift+' for v in positions], d["x"], height=0.35, '+col+', alpha='+s.alpha+label+')','ax.set_yticks(positions, d["y"])')}
+   else lines.push(s.horizontal?'ax.barh(d["y"], d["x"], color='+pointColor+', alpha='+s.alpha+label+')':'ax.bar(d["x"], d["y"], width='+width+', color='+pointColor+', alpha='+s.alpha+', hatch='+py(s.pattern)+label+')');
+  }else if(s.kind==='band'&&i>0){
+   lines.push('lower = '+sub(i-1),'ax.fill_between(d["x"].to_numpy(dtype=float), lower["y"].to_numpy(dtype=float), d["y"].to_numpy(dtype=float), color='+py(css(data[i].fillcolor)||s.color)+', alpha='+s.fillAlpha+', linewidth=0)');
+  }else if(s.kind==='histogram'){
+   lines.push('ax.hist(d["x"].dropna(), '+col+', alpha='+s.alpha+label+')');
+  }else{
+   if(s.kind!=='points')lines.push('ax.plot(d["x"], d["y"], '+col+', linewidth='+s.width+', linestyle='+py(s.dash)+', alpha='+s.alpha+label+')');
+   if(s.kind!=='line')lines.push('ax.scatter(d["x"], d["y"], color='+pointColor+', marker='+py(s.marker)+', s='+Number(at(s.size,0)||8)**2+', alpha='+Number(at(s.pointAlpha,0)||.7)+(s.kind==='points'?label:'')+', zorder=3)');
+  }
+  lines.push('');
+ });
+ for(const shape of layout.shapes||[]){
+  const color=py(css(shape.line?.color||shape.fillcolor)||'#999999'),style=py(({dash:'--',dot:':',dashdot:'-.'})[shape.line?.dash]||'-');
+  if(shape.type==='rect'&&shape.yref==='paper'&&Number.isFinite(shape.x0)&&Number.isFinite(shape.x1))lines.push('ax.axvspan('+shape.x0+', '+shape.x1+', color='+color+', alpha='+(shape.opacity??.15)+', zorder=0)');
+  if(shape.type==='line'&&shape.x0===shape.x1&&Number.isFinite(shape.x0))lines.push('ax.axvline('+shape.x0+', color='+color+', linestyle='+style+', linewidth='+(shape.line?.width??1)+')');
+  else if(shape.type==='line'&&shape.y0===shape.y1&&Number.isFinite(shape.y0))lines.push('ax.axhline('+shape.y0+', color='+color+', linestyle='+style+', linewidth='+(shape.line?.width??1)+')');
+ }
+ for(const [axis,l] of [['x',layout.xaxis||{}],['y',layout.yaxis||{}]]){
+  if(l.type==='log')lines.push('ax.set_'+axis+'scale("log")');
+  if(l.title)lines.push('ax.set_'+axis+'label('+py(plain(l.title))+')');
+  if(l.range?.length===2&&l.range.every(Number.isFinite))lines.push('ax.set_'+axis+'lim('+l.range.map(v=>l.type==='log'?10**v:v).join(', ')+')');
+  if(l.tickvals?.length&&l.ticktext?.length===l.tickvals.length)lines.push('ax.set_'+axis+'ticks('+py(l.tickvals)+', '+py(l.ticktext.map(plain))+')');
+ }
+ if(layout.title)lines.push('ax.set_title('+py(plain(layout.title))+')');
+ const anns=(layout.annotations||[]).filter(a=>a.text&&!a.showarrow);
+ const paper=anns.filter(a=>a.xref==='paper'&&a.yref==='paper');if(paper.length)lines.push('ax.text(0.5, 1.02, '+py(paper.map(a=>plain(a.text)).join(' '))+', transform=ax.transAxes, ha="center", va="bottom", fontsize=9)');
+ for(const a of anns.filter(a=>a.xref!=='paper'&&a.yref==='paper'&&Number.isFinite(a.x)&&Number.isFinite(a.y)))lines.push('ax.text('+a.x+', '+a.y+', '+py(plain(a.text))+', transform=ax.get_xaxis_transform(), ha="center", fontsize=9)');
+ if(specs.some(s=>s.label))lines.push('ax.legend(frameon=False)');
+ lines.push('sns.despine(ax=ax)','fig.tight_layout()','# fig.savefig("'+id.replace(/[^a-z0-9_-]/gi,'_')+'.pdf", bbox_inches="tight")','plt.show()','');
+ return lines.join('\n');
 }
 const plotCodeRequests=new WeakMap();
 function plotWithCode(id,data,layout,config={}){
@@ -60,8 +75,8 @@ function plotWithCode(id,data,layout,config={}){
  const result=Plotly.newPlot(el,data,layout,{...config,displayModeBar:false});
  Promise.resolve(result).then(()=>{
   if(!el.isConnected||plotCodeRequests.get(el)!==token)return;
-  const button=document.createElement('button');button.type='button';button.className='fed-plot-code';button.textContent='Plot code';button.title='Download Python script with the plotted dataframe and code';
-  button.onclick=()=>{const script=pythonPlotCode(el.id,el.data||data,layout),blob=new Blob([script],{type:'text/x-python;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='FEDViz_'+String(el.id).replace(/[^a-z0-9_-]/gi,'_')+'.py';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+  const button=document.createElement('button');button.type='button';button.className='fed-plot-code';button.textContent='Export plot code';button.title='Download Python script with the plotted dataframe and code';
+  button.onclick=()=>{const script=pythonPlotCode(el.id,data,layout),blob=new Blob([script],{type:'text/x-python;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='FEDViz_'+String(el.id).replace(/[^a-z0-9_-]/gi,'_')+'.py';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};
   el.append(button);
  }).catch(err=>console.error('Plot rendering failed',err));
  return result;
