@@ -1,5 +1,50 @@
 // FEDViz — core/plotting.js
-const group=(f,col)=>col?col.split(' ⊕ ').map(c=>String(f.meta[c]||'Unassigned')).join(' | '):'All',palette=['#38ad86','#c693e1','#478d76','#8b6bab','#b78332','#587b85'],uniqueGroups=(fs,c)=>uniq(fs.map(f=>group(f,c))).sort((a,b)=>Number(/^(wt|ctrl|control)$/i.test(b))-Number(/^(wt|ctrl|control)$/i.test(a))||a.localeCompare(b)),section=(title,html)=>'<section><h2>'+esc(title)+'</h2>'+html+'</section>',btn=(label,id)=>'<button id="'+id+'">'+esc(label)+'</button>',plotDiv=id=>'<div class="plot" id="'+id+'"></div>',active=()=>selectedFiles().filter(f=>!excludedFile(f)),summary=f=>f.analysisValues||({filename:f.name,...f.meta,...f.m,...mealMetrics(f),Weight:num(f.meta.Weight5_Friday),...(f.rl||{}),...Object.fromEntries(metadataMetrics().map(k=>[k,metadataNumber(f.meta[k])]))});
+const group=(f,col)=>col?col.split(' ⊕ ').map(c=>String(f.meta[c]||'Unassigned')).join(' | '):'All',palette=['#38ad86','#c693e1','#478d76','#8b6bab','#b78332','#587b85'],uniqueGroups=(fs,c)=>orderedGroups(defaultGroupOrder(fs,c),c),section=(title,html)=>'<section><h2>'+esc(title)+'</h2>'+html+'</section>',btn=(label,id)=>'<button id="'+id+'">'+esc(label)+'</button>',plotDiv=id=>'<div class="plot" id="'+id+'"></div>',active=()=>selectedFiles().filter(f=>!excludedFile(f)),summary=f=>f.analysisValues||({filename:f.name,...f.meta,...f.m,...mealMetrics(f),Weight:num(f.meta.Weight5_Friday),...(f.rl||{}),...Object.fromEntries(metadataMetrics().map(k=>[k,metadataNumber(f.meta[k])]))});
+const groupOrders=new Map();
+function defaultGroupOrder(fs,c){return uniq(fs.map(f=>group(f,c))).sort((a,b)=>Number(/^(wt|ctrl|control)$/i.test(b))-Number(/^(wt|ctrl|control)$/i.test(a))||a.localeCompare(b))}
+function orderedGroups(groups,column){const saved=groupOrders.get(column)||[];return [...saved.filter(g=>groups.includes(g)),...groups.filter(g=>!saved.includes(g))]}
+function movedGroupOrder(groups,from,to){const out=[...groups];if(from===to||from<0||to<0||from>=out.length||to>=out.length)return out;out.splice(to,0,out.splice(from,1)[0]);return out}
+function reorderPlotGroups(shown,from,to,column){
+ if(from===to||column!==gx)return;
+ const all=uniqueGroups(selectedFiles(),column),next=movedGroupOrder(shown,from,to);
+ // Preserve default colors before the category positions change.
+ for(const g of all)if(!Object.prototype.hasOwnProperty.call(colors,g))colors[g]=color(g);
+ const present=new Set(shown);let i=0;
+ groupOrders.set(column,all.map(g=>present.has(g)?next[i++]:g));
+ savePreferences();render();
+}
+function installGroupDrag(el,info){
+ if(!info||info.groups?.length<2||!gx)return;
+ const column=gx,groups=[...info.groups],paired=!!info.paired;
+ const centers=groups.map((_,i)=>paired?i*3+.5:i);
+ const targets=Array.from(el.querySelectorAll('.barlayer .point path,.xtick text,.xtick text tspan'));
+ if(!targets.length)return;
+ const axis=()=>el._fullLayout?.xaxis;
+ function indexAt(clientX){
+  const a=axis();if(!a||typeof a.p2l!=='function')return -1;
+  const value=a.p2l(clientX-el.getBoundingClientRect().left-a._offset);
+  if(!Number.isFinite(value))return -1;
+  return centers.reduce((best,x,i)=>Math.abs(x-value)<Math.abs(centers[best]-value)?i:best,0);
+ }
+ for(const target of targets){target.classList.add('fed-group-drag');target.setAttribute('aria-label','Drag to reorder groups')}
+ let drag=null;
+ function finish(e,cancel=false){
+  if(!drag||e.pointerId!==drag.id)return;
+  const d=drag;drag=null;el.classList.remove('fed-group-dragging');d.target.classList.remove('fed-group-drag-source');
+  try{el.releasePointerCapture(e.pointerId)}catch{}
+  if(!cancel&&Math.abs(e.clientX-d.x)>=8&&el.isConnected){const to=indexAt(e.clientX);if(to>=0)reorderPlotGroups(groups,d.from,to,column)}
+ }
+ el.addEventListener('pointerdown',e=>{
+  const target=e.target.closest?.('.fed-group-drag');
+  if(!target||e.button!==0||drag||column!==gx)return;
+  const from=indexAt(e.clientX);if(from<0)return;
+  drag={id:e.pointerId,x:e.clientX,from,target};e.preventDefault();e.stopPropagation();
+  el.setPointerCapture(e.pointerId);el.classList.add('fed-group-dragging');target.classList.add('fed-group-drag-source');
+ },true);
+ el.addEventListener('pointerup',e=>finish(e),true);
+ el.addEventListener('pointercancel',e=>finish(e,true),true);
+ el.addEventListener('lostpointercapture',e=>finish(e,true),true);
+}
 function plot(id,data,x,y,extra={},exportData=null){if(!data.some(t=>(t.x||t.y||[]).length)){ $(id).innerHTML='<p>No eligible observations for this view.</p>';return}plotWithCode(id,data,{height:370,margin:{l:75,r:30,t:25,b:85},font:{family:'Inter, Arial',color:'#21364c'},colorway:palette,legend:{orientation:'h',y:-.24},xaxis:{title:x,showline:true,showgrid:false,zeroline:false,automargin:true},yaxis:{title:y,showline:true,showgrid:false,zeroline:false,automargin:true},...extra},{responsive:true,displayModeBar:false,displaylogo:false,toImageButtonOptions:{format:'png',scale:3,filename:'FED3_'+id},modeBarButtonsToAdd:[{name:'Download SVG',icon:Plotly.Icons.disk,click:gd=>Plotly.downloadImage(gd,{format:'svg',filename:'FED3_'+id+'_'+plotDownloadStamp()})}]},exportData)}
 
 // Export the actual displayed trace values (including individual points, CIs and fits).
@@ -110,7 +155,7 @@ function plotWithCode(id,data,layout,config={},exportData=null){
   if(!el.isConnected||plotCodeRequests.get(el)!==token)return;
   const button=document.createElement('button');button.type='button';button.className='fed-plot-code';button.textContent='Export plot code';button.title='Download Python script with the plotted dataframe and code';
   button.onclick=()=>{const script=exportData?observationPlotCode(el.id,exportData,layout):pythonPlotCode(el.id,data,layout),blob=new Blob([script],{type:'text/x-python;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='FEDViz_'+String(el.id).replace(/[^a-z0-9_-]/gi,'_')+'_'+plotDownloadStamp()+'.py';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};
-  el.append(button);
+  el.append(button);installGroupDrag(el,exportData);
  }).catch(err=>console.error('Plot rendering failed',err));
  return result;
 }
