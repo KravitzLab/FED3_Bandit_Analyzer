@@ -26,16 +26,15 @@ function reversalBand(sessions){
  function percentile(v,q){const pos=(v.length-1)*q,i=Math.floor(pos);return v[i]+(pos-i)*(v[Math.min(i+1,v.length-1)]-v[i])}
  return samples.map((v,j)=>{if(sessions.filter(s=>s.count[j]>0).length<2||!v.length)return [null,null];v.sort((a,b)=>a-b);return [percentile(v,.025),percentile(v,.975)]});
 }
+const reversalProfiles=new WeakMap(),reversalIntervals=new Map();let reversalSerial=0;
+function reversalProfile(rows){let value=reversalProfiles.get(rows);if(value)return value;const windows=extendedReversals(rows),sum=new Float64Array(60),count=new Uint32Array(60);for(const w of windows)for(let j=0;j<60;j++)if(w[j]!==null){sum[j]+=w[j];count[j]++}value={sum,count,id:++reversalSerial};reversalProfiles.set(rows,value);return value}
+function cachedReversalBand(sessions){const key=sessions.map(s=>s.id).join(',');if(reversalIntervals.has(key)){perfCounts.reversalHits++;return reversalIntervals.get(key)}perfCounts.reversalMisses++;const band=reversalBand(sessions);if(reversalIntervals.size>=64)reversalIntervals.delete(reversalIntervals.keys().next().value);reversalIntervals.set(key,band);return band}
 function revChart(fs){
  const bands=[],curves=[],indices=Array.from({length:60},(_,i)=>i).filter(i=>i!==29),x=indices.map(i=>i-30);
  for(const g of uniqueGroups(fs,gx)){
-  const sessions=fs.filter(f=>group(f,gx)===g).map(f=>{
-   const windows=extendedReversals(f.rows),sum=new Float64Array(60),count=new Uint32Array(60);
-   for(const w of windows)for(let j=0;j<60;j++)if(w[j]!==null){sum[j]+=w[j];count[j]++}
-   return {sum,count};
-  }).filter(s=>s.count.some(n=>n>0));
+  const sessions=fs.filter(f=>group(f,gx)===g).map(f=>reversalProfile(f.rows)).filter(s=>s.count.some(n=>n>0));
   if(!sessions.length)continue;
-  const interval=reversalBand(sessions),n=indices.map(j=>sessions.filter(r=>r.count[j]>0).length),y=indices.map((j,i)=>n[i]?mean(sessions.filter(r=>r.count[j]>0).map(r=>r.sum[j]/r.count[j])):null),c=color(g),rgba='rgba('+[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)).join(',')+',0.18)';
+  const interval=cachedReversalBand(sessions),n=indices.map(j=>sessions.filter(r=>r.count[j]>0).length),y=indices.map((j,i)=>n[i]?mean(sessions.filter(r=>r.count[j]>0).map(r=>r.sum[j]/r.count[j])):null),c=color(g),rgba='rgba('+[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)).join(',')+',0.18)';
   if(interval)bands.push({x,y:indices.map(j=>interval[j][0]),mode:'lines',line:{width:0},showlegend:false,hoverinfo:'skip',legendgroup:g},{x,y:indices.map(j=>interval[j][1]),mode:'lines',line:{width:0},fill:'tonexty',fillcolor:rgba,showlegend:false,hoverinfo:'skip',legendgroup:g});
   curves.push({x,y,customdata:n,mode:'lines',name:g,legendgroup:g,line:{color:c},hovertemplate:'Trial %{x}<br>Accuracy %{y:.3f}<br>Recordings %{customdata}<extra>%{fullData.name}</extra>'});
  }

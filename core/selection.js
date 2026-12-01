@@ -72,7 +72,7 @@ function trimIncompleteBlocks(f,rows,omitInitial=slice.omitInitialBlock,omitFina
  if(omitFinal){const b=blocks.slice().reverse().find(b=>b.complete&&b.end<=last&&b.marker<=last);if(!b)return [];hi=isPR1(f)?b.marker:b.end}
  return lo<=hi?rows.filter(r=>{const i=indices.get(r);return i>=lo&&i<=hi}):[];
 }
-function rawSliceRows(f){
+function computeRawSliceRows(f){
  if(slice.mode==='All data'&&!syncActive())return f.rows;
  const rows=alignedRows(f),{start,end}=alignedBounds(f),trialCount=rows.filter(choice).length,trialN=slice.trialN??trialCount,minutes=(slice.timeN??Infinity)*60;
  let n=0;
@@ -84,7 +84,12 @@ function rawSliceRows(f){
    return finite(elapsed)&&elapsed>=0&&elapsed<=minutes;
  });
 }
-function sliceRows(f){return trimIncompleteBlocks(f,rawSliceRows(f))}
+const selectionCache=new WeakMap();
+const perfCounts={selectionHits:0,selectionMisses:0,metricHits:0,metricMisses:0,metricMs:0,qcPlots:0,reversalHits:0,reversalMisses:0};
+function selectionSignature(f){return JSON.stringify([slice.mode,slice.trialN,slice.trialEdge,slice.timeN,slice.timeEdge,slice.syncMode,slice.syncMinute,slice.syncDay,slice.omitInitialBlock,slice.omitFinalBlock,effectiveSession(f)])}
+function selectionEntry(f){const key=selectionSignature(f),old=selectionCache.get(f);if(old&&old.key===key&&old.source===f.rows){perfCounts.selectionHits++;return old}perfCounts.selectionMisses++;const raw=computeRawSliceRows(f),rows=trimIncompleteBlocks(f,raw),entry={key,source:f.rows,raw,rows};selectionCache.set(f,entry);return entry}
+function rawSliceRows(f){return selectionEntry(f).raw}
+function sliceRows(f){return selectionEntry(f).rows}
 const qcSliceCache=new WeakMap();
 function qcSlice(f){
  if(slice.mode==='All data'&&!syncActive()&&!blockTrimEnabled(f))return f;
@@ -93,10 +98,10 @@ function qcSlice(f){
  const rows=sliceRows(f),value={...f,rows,profile:null,secondsOK:f.secondsOK&&rows.every(r=>finite(r.t))};
  qcSliceCache.set(f,{key,source:f.rows,value});return value;
 }
-function sliceFile(f){
+function sliceFile(f,calculate=true){
  const rows=sliceRows(f),p=profile(f),{start,end}=alignedBounds(f);
  if(slice.mode==='All data'&&!syncActive()&&!blockTrimEnabled(f))return f;
- let out={...f,rows,profile:null,secondsOK:f.secondsOK&&rows.every(r=>finite(r.t))};
+ const entry=selectionEntry(f);let out=entry.preview;if(!out){out={...f,rows,profile:null,secondsOK:f.secondsOK&&rows.every(r=>finite(r.t))};
  let first=Math.max(p.first,start),last=Math.min(p.last,end);
  if(modeTime()){if(slice.timeEdge==='First')last=Math.min(last,start+slice.timeN*3600000);else first=Math.max(first,end-slice.timeN*3600000)}
  if(modeTrials(f)){
@@ -108,7 +113,7 @@ function sliceFile(f){
  }
  if(blockTrimEnabled(f)){const raw=rawSliceRows(f);if(rows[0]!==raw[0])first=rows[0]?.t??NaN;if(rows.at(-1)!==raw.at(-1))last=rows.at(-1)?.t??NaN;}
  out.alignedStart=first;out.observedStart=first;out.alignedEnd=last;
- calc(out);return out;
+ entry.preview=out;}out.meta=f.meta;out.status=f.status;out.name=f.name; if(calculate){if(entry.metrics){perfCounts.metricHits++;out.m=entry.metrics.m;out.windows=entry.metrics.windows}else{const t=performance.now();calc(out);perfCounts.metricMs+=performance.now()-t;perfCounts.metricMisses++;entry.metrics={m:out.m,windows:out.windows}}}return out;
 }
 function meetsWindow(f,checkLength=false){
  const p=profile(f),{start,end}=alignedBounds(f);
@@ -218,7 +223,7 @@ function slicer(){
   if(modeTrials()&&slice.trialN===null)slice.trialN=trialMax;if(modeTime()&&slice.timeN===null)slice.timeN=hourMax;
   const eligible=fs.filter(f=>meetsWindow(f));
   const retained=eligible.map(f=>{
-   const selected=sliceFile(f),p=profile(selected);
+   const selected=sliceFile(f,false),p=profile(selected);
    const minutes=finite(selected.observedStart)&&finite(selected.alignedEnd)?(selected.alignedEnd-selected.observedStart)/60000:p.minutes;
    return {...p,minutes,hasData:p.trials>0||((isFreeFeed(f)||isFR1(f)||isPR1(f))&&selected.rows.length>0)};
   }).filter(p=>p.hasData);
@@ -251,8 +256,9 @@ function slicer(){
  $('syncMinute').onchange=refresh;
  $('includeShort').onchange=e=>{slice.requireFull=!e.target.checked;refresh()};
  for(const k of ['omitInitialBlock','omitFinalBlock'])document.querySelectorAll('[name='+k+']').forEach(el=>el.onchange=()=>{slice[k]=el.value==='yes';savePreferences();refresh()});
- for(const k of ['trial','time']){
-   $(k+'N').oninput=e=>{slice[k+'N']=+e.target.value;$(k+'NValue').textContent=e.target.value;refresh()};
+ let previewTimer;for(const k of ['trial','time']){
+   $(k+'N').onchange=()=>{clearTimeout(previewTimer);refresh()};
+   $(k+'N').oninput=e=>{slice[k+'N']=+e.target.value;$(k+'NValue').textContent=e.target.value;clearTimeout(previewTimer);previewTimer=setTimeout(()=>{if($('sliceCounts')&&view==='Data Selection'&&page===1)refresh()},180)};
    document.querySelectorAll('[name='+k+'Edge]').forEach(el=>el.onchange=()=>{slice[k+'Edge']=el.value||null;if(syncActive()&&slice[k+'Edge']){const other=k==='trial'?'time':'trial';if(slice[other+'Edge'])slice[other+'Edge']=slice[k+'Edge']}updateMode();refresh()});
  }
  refresh();

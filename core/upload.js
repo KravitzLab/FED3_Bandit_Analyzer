@@ -107,7 +107,7 @@ async function load(list,continuingDrop=false){
   if(pending.length||autoKey){uploadProgress('Saving dataset locally…','Keeping recordings available in this browser');await uploadYield();await rememberDataset()}
   uploadProgress('Import complete',pending.length+' recordings loaded'+(autoKey?' · key matched':'')+(skipped?' · '+skipped+' skipped':'')+(uploadWarnings.length?' · '+uploadWarnings.length+' warnings':''),1,1);
  }catch(e){if(e.name==='AbortError'){uploadWarnings=previousWarnings;logs.length=logStart;uploadProgress('Import cancelled','No new recordings added. Previously loaded data retained.',0,1)}else{uploadProgress('Import interrupted',e.message);console.error(e);render()}}
- finally{importingFED=false;setImportCancellable(false);if(!scanningFED){lockImportControls(false);render();if(typeof updateDatasetButtons==='function')updateDatasetButtons()}}
+ finally{importingFED=false;setImportCancellable(false);if(!scanningFED){lockImportControls(false);if(typeof updateDatasetButtons==='function')updateDatasetButtons()}}
 }
 // Capture directory entries synchronously during the drop event; read every batch of children.
 async function droppedRecordingFiles(transfer){

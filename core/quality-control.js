@@ -62,7 +62,9 @@ function qcReport(){
  return Object.keys(qcColors).filter(reason=>counts.has(reason)).map(reason=>qcChip(reason,counts.get(reason))).join(' ');
 }
 function qcWarnings(f){const warnings=[],seen=new Set(),a=qcSlice(f).rows;let duplicates=0,backward=0,invalid=0,resets=0,gaps=0,unknown=0,conflicts=0;for(let i=0;i<a.length;i++){const r=a[i],p=a[i-1],k=JSON.stringify(r);if(seen.has(k))duplicates++;seen.add(k);if(!finite(r.t))invalid++;if(p&&finite(r.t)&&finite(p.t)){if(r.t<p.t)backward++;if(r.t-p.t>3600000)gaps++;}if(p&&['pc','lc','rc'].some(k=>finite(r[k])&&finite(p[k])&&r[k]<p[k]))resets++;if(choice(r)){if(!['Left','Right'].includes(r.rich))unknown++;if(finite(r.pr)&&r.pr!==50&&r.rich&&r.rich!==(r.pr>50?'Right':'Left'))conflicts++;}}for(const [n,label] of [[duplicates,'duplicate parsed rows'],[backward,'backward timestamps'],[invalid,'invalid timestamps'],[resets,'counter resets'],[gaps,'gaps >1 hour'],[unknown,'choices with unknown rich side'],[conflicts,'rich-side conflicts']])if(n)warnings.push(n+' '+label);if(!secondsOK(qcSlice(f)))warnings.push('Seconds resolution unavailable or invalid timestamps');for(const [k,e] of [['pc','Pellet'],['lc','Left'],['rc','Right']]){const v=a.filter(r=>finite(r[k]));if(v.length>1){let d=0;for(let i=1;i<v.length;i++)d+=Math.max(0,v[i][k]-v[i-1][k]);const n=a.filter(r=>r.e===e).length;if(Math.abs(d-n)>1)warnings.push(e+' counter/event discrepancy ('+d+' vs '+n+')');}}if(f.status==='Ambiguous'||f.status==='Unmatched')warnings.push('Metadata '+f.status.toLowerCase());const id=f.meta.Mouse_ID||f.meta.id;if(id&&files.some(g=>g!==f&&(g.meta.Mouse_ID||g.meta.id)===id))warnings.push('Repeated mouse ID: recordings may not be independent');return warnings}
-function investigationWarnings(f){
+const investigationCache=new WeakMap();
+function investigationWarnings(f){const selected=qcSlice(f),old=investigationCache.get(f);if(old&&old.rows===selected.rows)return old.warnings;const warnings=computeInvestigationWarnings(f);investigationCache.set(f,{rows:selected.rows,warnings});return warnings}
+function computeInvestigationWarnings(f){
  const rtc=rtcIssues(f);f=qcSlice(f);
  const out=[],last={},counts={lc:0,rc:0,pc:0};
  let prev=NaN,gaps=0,maxGap=0,jams=0,maxMotor=0,valid=0,subminute=0,backward=0;
@@ -168,7 +170,7 @@ function inspect(){
  for(const [id,k] of [['qTrials','trials'],['qSwitch','switches'],['qHours','hours']])$(id).oninput=e=>{qc[k]=+e.target.value;if(k==='switches'){if(scoped.some(isBandit))banditSwitchMin=qc.switches;else{qc.switches=0;e.target.value=0}}savePreferences();$(id+'Value').textContent=qc[k];update()};
 
  if(nonSwitchingOnly())$('qSwitch').disabled=true;
- scoped.forEach(f=>{const i=files.indexOf(f);
+ const drawQC=f=>{const i=files.indexOf(f);perfCounts.qcPlots++;
  if(isPR1(f)){prQCPlot(f,'trace'+i,sharedHours);return}
  if(isFreeFeed(f)){
   const rows=qcSlice(f).rows.filter(r=>finite(r.t)),start=profile(qcSlice(f)).first;
@@ -180,5 +182,9 @@ function inspect(){
  a.forEach((r,k)=>{left+=r.e==='Left';if(k>=10)left-=a[k-10].e==='Left';y.push(k>=9?left/10:null)});
  const traces=[{x,y:a.map(r=>finite(r.pl)?r.pl/100:null),mode:'lines',name:'Programmed P(left reward)',line:{color:'#8795a4',width:1.2}},{x,y,mode:'lines',name:'P(left choice), 10 trials',line:{color:color(group(f,gx)),width:1.6}}];
  Plotly.newPlot('trace'+i,traces,{height:98,margin:{t:3,l:25,r:5,b:23},showlegend:false,xaxis:{title:{text:'Trial',font:{size:9}},showgrid:false},yaxis:{range:[-.05,1.05],tickvals:[0,.5,1],showgrid:false},font:{size:9}},{responsive:true,displayModeBar:false});
- });update();
+ };scheduleQCPlots(scoped,drawQC,sharedHours);update();
 }
+
+let qcObserver=null;
+function stopQCPlots(){if(qcObserver){qcObserver.disconnect();qcObserver=null}}
+function scheduleQCPlots(scoped,draw,hours){stopQCPlots();const tasks=new Map();for(const f of scoped){const el=$('trace'+files.indexOf(f));if(!el)continue;el.style.minHeight=(isPR1(f)?(hours>96||qcSlice(f).rows.filter(r=>r.e==='Pellet').length>1200?225:175):98)+'px';tasks.set(el,f)}if(typeof IntersectionObserver==='undefined'){for(const f of tasks.values())draw(f);return}qcObserver=new IntersectionObserver(entries=>{for(const e of entries){if(!e.isIntersecting)continue;const f=tasks.get(e.target);if(!f)continue;qcObserver?.unobserve(e.target);tasks.delete(e.target);if(e.target.isConnected&&view==='Quality Control'&&page===1)draw(f)}},{rootMargin:'350px 0px'});for(const el of tasks.keys())qcObserver.observe(el)}

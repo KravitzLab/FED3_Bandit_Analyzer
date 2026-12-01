@@ -6,7 +6,9 @@ const circBehaviorMetrics=new Set(['Accuracy','PeakAccuracy','Win-stay','Lose-sh
 const circPRMetrics=new Set(['MedianBreakPoint','MaxBreakPoint','Numberofblocks','Demand_Q0_raw','Demand_alpha_raw','Demand_beta_raw','Demand_alpha_FR','Demand_beta_FR']);
 function circMetricSupported(m){return circCountMetrics.has(m)||circBehaviorMetrics.has(m)||mealKeys.includes(m)}
 function circMetricLabel(m,phase=false){return axisLabel(m)+(circCountMetrics.has(m)?phase?' / 12 h':' / hour':'')}
-function circProfile(f,metrics){
+const circProfileCache=new WeakMap();
+function circProfile(f,metrics){const key=JSON.stringify([metrics,excludeCircadianGaps,mealGap,mealMinimum,f.observedStart,f.alignedEnd,f.secondsOK]);const old=circProfileCache.get(f.rows);if(old&&old.key===key)return old.value;const value=computeCircProfile(f,metrics);circProfileCache.set(f.rows,{key,value});return value}
+function computeCircProfile(f,metrics){
  const H=3600000,rows=f.rows.filter(r=>finite(r.t));
  if(!rows.length)return null;
  let first=Infinity,last=-Infinity;

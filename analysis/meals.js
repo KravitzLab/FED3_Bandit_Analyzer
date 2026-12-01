@@ -16,7 +16,8 @@ function mealData(f){
  return {metrics,ipi,eligible:true,runs,meals,intervals};
 }
 const mealCache=new WeakMap();
-function mealMetrics(f){let c=mealCache.get(f),key=mealGap+'|'+mealMinimum;if(!c||c.key!==key){c={key,data:mealData(f)};mealCache.set(f,c)}return c.data.metrics}
+function cachedMealData(f){let c=mealCache.get(f.rows),key=mealGap+'|'+mealMinimum+'|'+secondsOK(f);if(!c||c.key!==key){c={key,data:mealData(f)};mealCache.set(f.rows,c)}return c.data}
+function mealMetrics(f){return cachedMealData(f).metrics}
 function mealAnalysis(fs){
  const good=fs.filter(secondsOK),bad=fs.filter(f=>!secondsOK(f)),excluded=bad;
  $('summary').innerHTML=bad.length?'<div class="meal-warning-block"><span class="meal-warning">Warning: '+bad.length+' of '+fs.length+' files lack seconds resolution<br>and cannot be used for meal analysis.</span><span class="meal-warning-help" tabindex="0" title="FED3 timestamp data should contain MM:DD:YYYY hh:mm:ss. These files are missing the seconds information. They were likely opened and resaved in Excel. If possible, please replace them with the raw FED3 files to fix this issue." aria-label="FED3 timestamp data should contain MM:DD:YYYY hh:mm:ss. These files are missing the seconds information. They were likely opened and resaved in Excel. If possible, please replace them with the raw FED3 files to fix this issue.">?</span>'+(bad.length?'<details><summary>Files excluded from meal analysis: '+bad.length+'</summary><p>'+bad.map(f=>esc(f.name)).join('<br>')+'</p></details>':'')+'</div>':good.length+' eligible recordings';
@@ -28,7 +29,7 @@ function mealAnalysis(fs){
  }
  const perDecade=Math.min(50,Math.max(1,mealBin)),upper=Math.max(1/60+.000001,mealMax),low=0.1,logLow=Math.log10(low),logHigh=Math.log10(upper),n=Math.max(1,Math.ceil((logHigh-logLow)*perDecade)),edges=Array.from({length:n+1},(_,i)=>10**(logLow+(logHigh-logLow)*i/n)),x=edges.slice(0,-1).map((a,i)=>(a+edges[i+1])/2),width=edges.slice(0,-1).map((a,i)=>edges[i+1]-a);let traces=[];
  for(const g of uniqueGroups(good,gx))for(const h of uniqueGroups(good.filter(f=>group(f,gx)===g),gh)){
- const vs=good.filter(f=>group(f,gx)===g&&group(f,gh)===h).map(f=>mealData(f).ipi.filter(dt=>dt>0)).filter(a=>a.length);if(!vs.length)continue;
+ const vs=good.filter(f=>group(f,gx)===g&&group(f,gh)===h).map(f=>cachedMealData(f).ipi.filter(dt=>dt>0)).filter(a=>a.length);if(!vs.length)continue;
  const hist=vs.map(a=>{let b=Array(n).fill(0);for(const dt of a){let m=dt/60;if(m<low||m>upper)continue;let i=Math.min(n-1,Math.max(0,Math.floor((Math.log10(m)-logLow)/(logHigh-logLow)*n)));b[i]++}return b.map(v=>100*v/a.length)});
  const name=gh?g+' | '+h:g,groupIndex=gh?uniqueGroups(good,gh).indexOf(h)%4:0;
  traces.push({type:'bar',x,width,y:x.map((_,i)=>mean(hist.map(b=>b[i]))),name,legendgroup:name,marker:{color:color(g),pattern:{shape:['','/','x','.'][groupIndex]}},opacity:.45});
