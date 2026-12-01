@@ -1,5 +1,5 @@
 // FEDViz — core/selection.js
-const modeTrials=()=>!freeFeedOnly()&&['Trials','Both'].includes(slice.mode),modeTime=()=>['Time','Both'].includes(slice.mode);
+const modeTrials=f=>!(f?isFreeFeed(f):freeFeedOnly())&&['Trials','Both'].includes(slice.mode),modeTime=()=>['Time','Both'].includes(slice.mode);
 // Use the first occurrence of the selected clock time at or after recording start.
 const SYNC_DAY=86400000,SYNC_MIN=60000;
 function defaultSynchronization(fs){
@@ -12,12 +12,12 @@ function applyDefaultSynchronization(fs=selectedFiles()){
 function syncActive(){return slice.syncMode!=='None'}
 function clockLabel(minute){return String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0')}
 function dateLabel(day){return finite(day)?new Date(day*SYNC_DAY).toISOString().slice(0,10):'No timestamp data'}
-function syncEnd(){return syncActive()&&(slice.timeEdge==='Last'||slice.trialEdge==='Last')}
+function syncEnd(f){return syncActive()&&((modeTime()&&slice.timeEdge==='Last')||(modeTrials(f)&&slice.trialEdge==='Last'))}
 function alignedBounds(f){
  const p=profile(f);let start=p.first,end=p.last;
  if(!syncActive())return {start,end};
  if(!finite(start)||!finite(end))return {start:NaN,end:NaN};
- const last=syncEnd(),anchor=last?end:start;
+ const last=syncEnd(f),anchor=last?end:start;
  let t;
  if(slice.syncMode==='DateTime')t=finite(slice.syncDay)?slice.syncDay*SYNC_DAY+slice.syncMinute*SYNC_MIN:NaN;
  else {t=Math.floor(anchor/SYNC_DAY)*SYNC_DAY+slice.syncMinute*SYNC_MIN;if(last&&t>anchor)t-=SYNC_DAY;if(!last&&t<anchor)t+=SYNC_DAY}
@@ -70,7 +70,7 @@ function rawSliceRows(f){
  let n=0;
  return rows.filter(r=>{
    if(choice(r))n++;
-   if(modeTrials()&&trialN<trialCount&&(slice.trialEdge==='First'?n>trialN:n<=trialCount-trialN))return false;
+   if(modeTrials(f)&&trialN<trialCount&&(slice.trialEdge==='First'?n>trialN:n<=trialCount-trialN))return false;
    if(!modeTime())return true;
    const elapsed=(slice.timeEdge==='First'?r.t-start:end-r.t)/60000;
    return finite(elapsed)&&elapsed>=0&&elapsed<=minutes;
@@ -91,7 +91,7 @@ function sliceFile(f){
  let out={...f,rows,profile:null,secondsOK:f.secondsOK&&rows.every(r=>finite(r.t))};
  let first=Math.max(p.first,start),last=Math.min(p.last,end);
  if(modeTime()){if(slice.timeEdge==='First')last=Math.min(last,start+slice.timeN*3600000);else first=Math.max(first,end-slice.timeN*3600000)}
- if(modeTrials()){
+ if(modeTrials(f)){
   const choices=alignedRows(f).filter(choice);
   if(choices.length>slice.trialN){
    if(slice.trialEdge==='Last')first=Math.max(first,choices[choices.length-slice.trialN].t);
@@ -108,8 +108,8 @@ function meetsWindow(f,checkLength=false){
  if(!slice.requireFull&&!checkLength)return true;
  if(syncActive()&&(p.first>start||p.last<end))return false;
  if(slice.mode==='All data')return true;
- const trials=modeTrials()?rawSliceRows(f).filter(choice).length:p.trials,minutes=(end-start)/60000;
- return (!modeTrials()||trials>=slice.trialN)&&(!modeTime()||(finite(minutes)&&minutes>=60*slice.timeN));
+ const trials=modeTrials(f)?rawSliceRows(f).filter(choice).length:p.trials,minutes=(end-start)/60000;
+ return (!modeTrials(f)||trials>=slice.trialN)&&(!modeTime()||(finite(minutes)&&minutes>=60*slice.timeN));
 }
 function analyzed(){return active().filter(f=>meetsWindow(f)).map(sliceFile).filter(f=>profile(f).trials>0||((isFreeFeed(f)||isFR1(f)||isPR1(f)||view==='Meal analysis'||view==='Circadian')&&f.rows.length>0))}
 function emptyAnalysisReasons(fs){
@@ -228,8 +228,8 @@ function slicer(){
    if(meetsWindow(f,true))continue;
    const p=profile(f),{start,end}=alignedBounds(f),valid=finite(start)&&finite(end);
    const minutes=valid?Math.max(0,(Math.min(end,p.last)-Math.max(start,p.first))/60000):NaN;
-   const trials=modeTrials()?profile(qcSlice(f)).trials:p.trials;
-   const tooShort=(modeTime()&&valid&&minutes<60*slice.timeN)||(modeTrials()&&trials<slice.trialN);
+   const trials=modeTrials(f)?profile(qcSlice(f)).trials:p.trials;
+   const tooShort=(modeTime()&&valid&&minutes<60*slice.timeN)||(modeTrials(f)&&trials<slice.trialN);
    if(tooShort)shortCount++;
    else noStart++;
   }
