@@ -29,10 +29,22 @@ function uploadProgress(status,detail='',done=null,total=1){
  $('fedUploadStatus').textContent=status;$('fedUploadDetail').textContent=detail;
  meter.max=Math.max(1,total);if(done===null)meter.removeAttribute('value');else meter.value=done;
 }
+// A dropped key must have identifier columns, must not be a FED event table,
+// and must match at least one recording. Do not guess between multiple keys.
+function shortcutKeyRows(rows){
+ if(!Array.isArray(rows)||!rows.length)return [];
+ const headers=new Set(Object.keys(rows[0]).map(norm));
+ if(headers.has('event'))return [];
+ if(!['filename','file','mouseid','id'].some(k=>headers.has(k)))return [];
+ return rows.map(keyRow).map(({match_status,...r})=>r).filter(r=>r.filename||r.Mouse_ID||r.id);
+}
+function shortcutKeyMatches(rows,recordings){
+ return recordings.some(f=>keyMatches(f,rows,recordings)?.length===1);
+}
 async function load(list,continuingDrop=false){
  if(datasetBusy||importingFED||scanningFED&&!continuingDrop)return;if(demoMode){alert('Clear the synthetic sample before loading recordings.');return}
  if(!continuingDrop)importCancelled=false;importingFED=true;lockImportControls(true);setImportCancellable(true);
- let pending=[],sources=[],jobs=[],done=0,skipped=0;const previousWarnings=uploadWarnings,logStart=logs.length;uploadWarnings=[];
+ let pending=[],sources=[],jobs=[],keyCandidates=[],done=0,skipped=0;const previousWarnings=uploadWarnings,logStart=logs.length;uploadWarnings=[];
  const names=new Set(files.map(f=>f.name));
  try{
   uploadProgress('Preparing import…',list.length+' selected files or archives');await uploadYield();checkImportCancelled();
@@ -44,7 +56,11 @@ async function load(list,continuingDrop=false){
      checkImportCancelled();if(!csv.length)throw Error('No CSV recordings found in ZIP');
      for(const item of csv)jobs.push({file,name:recordingUploadPath(file)+'/'+item.name,read:()=>item.async('string')});
     }else if(/\.csv$/i.test(file.name))jobs.push({file,name:recordingUploadPath(file),read:()=>file.text()});
-    else throw Error('Unsupported recording file; choose a FED CSV or ZIP');
+    else if(continuingDrop&&/\.xlsx?$/i.test(file.name)){
+     const w=XLSX.read(await file.arrayBuffer()),rows=shortcutKeyRows(w.SheetNames.flatMap(n=>XLSX.utils.sheet_to_json(w.Sheets[n],{raw:false})));
+     if(!rows.length)throw Error('Not a valid metadata key');
+     keyCandidates.push({name:recordingUploadPath(file),rows});
+    }else throw Error('Unsupported recording file; choose a FED CSV or ZIP');
    }catch(e){if(e.name==='AbortError')throw e;logs.push(file.name+' · '+e.message);uploadWarnings.push(file.name+' — '+e.message)}
   }
   const acceptedSources=new Set();
@@ -52,26 +68,44 @@ async function load(list,continuingDrop=false){
    uploadProgress('Importing recordings · '+done+' / '+jobs.length,job.name,done,jobs.length);await uploadYield();checkImportCancelled();
    try{
     if(names.has(job.name))throw Error('already loaded');
-    const txt=await job.read();checkImportCancelled();const f=parse(job.name,txt);f.contentFingerprint=await recordingFingerprint(txt);checkImportCancelled();
+    const txt=await job.read();checkImportCancelled();
+    if(continuingDrop){
+     const header=Papa.parse(txt,{header:true,preview:1,skipEmptyLines:'greedy'}).meta.fields||[];
+     const fields=header.map(norm);
+     if(!fields.includes('event')&&fields.some(k=>['filename','file','mouseid','id'].includes(k))){
+      const parsed=Papa.parse(txt,{header:true,skipEmptyLines:'greedy'});
+      const rows=shortcutKeyRows(parsed.data);
+      if(rows.length&&!parsed.errors.length){keyCandidates.push({name:job.name,rows});done++;continue}
+     }
+    }
+    const f=parse(job.name,txt);f.contentFingerprint=await recordingFingerprint(txt);checkImportCancelled();
     if(names.has(job.name))throw Error('already loaded');names.add(job.name);pending.push(f);acceptedSources.add(job.file);
    }catch(e){if(e.name==='AbortError')throw e;skipped++;logs.push(job.name+' · '+e.message);if(e.message!=='already loaded')uploadWarnings.push(job.name+' — '+e.message)}
    done++;
   }
-  await uploadYield();checkImportCancelled();setImportCancellable(false);
+  await uploadYield();checkImportCancelled();
+  const combined=[...files,...pending],matchingKeys=keyCandidates.filter(k=>shortcutKeyMatches(k.rows,combined));
+  let autoKey=null;
+  if(matchingKeys.length===1){
+   if(!key.length||confirm('Replace the current metadata key with '+matchingKeys[0].name+'?'))autoKey=matchingKeys[0];
+  }else if(matchingKeys.length>1){uploadWarnings.push('Multiple matching metadata keys found — choose one on Upload Key.')}
+  for(const k of keyCandidates.filter(k=>!matchingKeys.includes(k)))uploadWarnings.push(k.name+' — metadata key did not uniquely match a recording.');
+  checkImportCancelled();setImportCancellable(false);
   sources=[...acceptedSources].map(file=>file.webkitRelativePath||file.name);
   files.push(...pending);
+  if(autoKey){key=autoKey.rows;keyMsg=autoKey.name;overrides.clear();for(const name of duplicateReviewExclusions)overrides.set(name,true);focusTask='';}
   if(key.length){
    let n=0;const all=files.length,added=new Set(pending);
    for(const f of files){
     uploadProgress('Matching metadata · '+n+' / '+all,f.name,n,all);await uploadYield();
-    if(added.has(f)){match(f,files);calc(f)}
+    if(autoKey||added.has(f)){if(autoKey)f.meta={...f.baseMeta};match(f,files);calc(f)}
     else if(f.status==='Matched'&&keyMatches(f,key,files)===null){f.meta={...f.baseMeta};f.status='Ambiguous';calc(f)}
     n++;
    }
   }
   loadedSources.push(...sources);uploadProgress('Updating analysis…',pending.length+' new recordings loaded');await uploadYield();render();
-  if(pending.length){uploadProgress('Saving dataset locally…','Keeping recordings available in this browser');await uploadYield();await rememberDataset()}
-  uploadProgress('Import complete',pending.length+' recordings loaded'+(skipped?' · '+skipped+' skipped':'')+(uploadWarnings.length?' · '+uploadWarnings.length+' warnings':''),1,1);
+  if(pending.length||autoKey){uploadProgress('Saving dataset locally…','Keeping recordings available in this browser');await uploadYield();await rememberDataset()}
+  uploadProgress('Import complete',pending.length+' recordings loaded'+(autoKey?' · key matched':'')+(skipped?' · '+skipped+' skipped':'')+(uploadWarnings.length?' · '+uploadWarnings.length+' warnings':''),1,1);
  }catch(e){if(e.name==='AbortError'){uploadWarnings=previousWarnings;logs.length=logStart;uploadProgress('Import cancelled','No new recordings added. Previously loaded data retained.',0,1)}else{uploadProgress('Import interrupted',e.message);console.error(e);render()}}
  finally{importingFED=false;setImportCancellable(false);if(!scanningFED){lockImportControls(false);render();if(typeof updateDatasetButtons==='function')updateDatasetButtons()}}
 }
@@ -80,7 +114,7 @@ async function droppedRecordingFiles(transfer){
  const items=Array.from(transfer.items||[]).filter(i=>i.kind==='file');
  const entries=items.map(i=>({entry:i.webkitGetAsEntry?.()||null,file:i.getAsFile()}));
  const fallback=Array.from(transfer.files||[]),out=[];
- const allowed=p=>/\.(csv|zip)$/i.test(p)&&!p.split('/').some(v=>v==='__MACOSX'||v.startsWith('.'));
+ const allowed=p=>/\.(csv|zip|xlsx|xls)$/i.test(p)&&!p.split('/').some(v=>v==='__MACOSX'||v.startsWith('.'));
  function add(file,path){if(file&&allowed(path))out.push({name:file.name,webkitRelativePath:path===file.name?'':path,text:()=>file.text(),arrayBuffer:()=>file.arrayBuffer(),originalFile:file})}
  async function walk(entry,path){checkImportCancelled();if(entry.name.startsWith('.')||entry.name==='__MACOSX')return;const full=path?path+'/'+entry.name:entry.name;if(entry.isFile){if(allowed(full))add(await new Promise((ok,fail)=>entry.file(ok,fail)),full);return}if(entry.isDirectory){const reader=entry.createReader();while(true){checkImportCancelled();const batch=await new Promise((ok,fail)=>reader.readEntries(ok,fail));checkImportCancelled();if(!batch.length)break;for(const child of batch)await walk(child,full)}}}
  if(entries.some(x=>x.entry)){for(const x of entries){if(x.entry)await walk(x.entry,'');else if(x.file)add(x.file,x.file.name)}}else for(const file of fallback)add(file,file.webkitRelativePath||file.name);
