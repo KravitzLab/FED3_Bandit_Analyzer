@@ -26,7 +26,7 @@ function correlationMatrix(fs){
  if(fit){const lo=Math.min(...x),hi=Math.max(...x);traces.push({type:'scatter',mode:'lines',x:[lo,hi],y:[lo,hi].map(v=>fit.intercept+fit.slope*v),line:{color:'#454545',width:1.5},hoverinfo:'skip',showlegend:false})}
  const pBH=corrected[pairIndex++];const label=fit?'R² = '+fit.r2.toFixed(3)+' · p '+(fit.p<.001?'< 0.001':'= '+fit.p.toFixed(3))+' · BH '+(pBH<.001?'< 0.001':'= '+pBH.toFixed(3))+' · n = '+valid.length:'Fit unavailable · n = '+valid.length;
  const ax=m=>({title:{text:axisLabel(m),font:{size:11}},showgrid:false,zeroline:false,showline:true,automargin:true,autorange:true});
- Plotly.newPlot(id,traces,{height:245,margin:{l:48,r:12,t:30,b:45},font:{size:10,color:'#233448'},xaxis:ax(a),yaxis:ax(b),title:{text:label,font:{size:11}},showlegend:false,paper_bgcolor:'#fff',plot_bgcolor:'#fff'},{responsive:true,displaylogo:false});
+ plotWithCode(id,traces,{height:245,margin:{l:48,r:12,t:30,b:45},font:{size:10,color:'#233448'},xaxis:ax(a),yaxis:ax(b),title:{text:label,font:{size:11}},showlegend:false,paper_bgcolor:'#fff',plot_bgcolor:'#fff'},{responsive:true,displaylogo:false});
  }
 }
 
