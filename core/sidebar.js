@@ -4,7 +4,7 @@ function sidebar(){
  document.querySelectorAll('#plotSidebarOptions > .field').forEach(el=>el.style.display=analysis?'':'none');
  if(!analysis){$('analysisFilters').innerHTML=qcTab?exclusionPanel():'';if(qcTab)bindExclusions();return}
  let c=cols();for(let [id,val,set] of [['plotQuickGroup',gx,v=>{gx=v;autoGroup=false}],['plotQuickGroupSecond',gh,v=>{gh=v;autoSex=false}]]){let el=$(id);el.innerHTML=opts(uniq(['',...c,...(val?[val]:[])]),val);el.options[0].textContent=id==='plotQuickGroup'?'All recordings':'None';el.onchange=()=>{set(el.value);render()}}
-let groups=uniqueGroups(selectedFiles(),gx),names=availableMetricNames();if(!Array.isArray(metricPrefs[protocolMode()]))metricPrefs[protocolMode()]=[...picked];picked=[...metricPrefs[protocolMode()]];names=[...defaultMetrics.filter(m=>names.includes(m)),...names.filter(m=>!defaultMetrics.includes(m))];$('analysisFilters').innerHTML=(view==='Meal analysis'?'':'<details open><summary>Metrics to plot <a href="#metricDefinitionsDialog" id="metricDefinitionsLink" class="metric-definitions-link">Definitions</a></summary><div class="metric-scroll">'+names.map((m,i)=>'<label><input type="checkbox" data-met="'+i+'" '+(picked.includes(m)?'checked':'')+'> '+esc(['PeakAccuracy','Recording_hours'].includes(m)?axisLabel(m):m)+'</label>').join('')+'</div></details>')+'<section class="permanent-colors" aria-label="Group Order"><div class="permanent-colors-title">Group Order</div>'+groups.map((g,i)=>'<div class="fed-color-row" data-group-order="'+i+'"><span class="fed-order-handle" draggable="'+(groups.length>1)+'" tabindex="'+(groups.length>1?'0':'-1')+'" role="button" aria-label="Move '+esc(g)+'; use Up or Down arrow keys" title="Drag to reorder groups">⠿</span><button type="button" class="fed-color-swatch" data-color="'+i+'" style="--swatch:'+esc(color(g))+'" aria-label="Change color for '+esc(g)+'" aria-expanded="false"></button><span class="fed-order-label" draggable="'+(groups.length>1)+'">'+esc(g)+'</span></div>').join('')+'</section>';if($('metricDefinitionsLink'))$('metricDefinitionsLink').onclick=e=>{e.preventDefault();e.stopPropagation();showMetricDefinitions()};document.querySelectorAll('[data-met]').forEach(el=>el.onchange=()=>{let m=names[el.dataset.met];const previous=metricPrefs[protocolMode()]||picked;picked=el.checked?uniq([...previous,m]):previous.filter(v=>v!==m);metricPrefs[protocolMode()]=[...picked];savePreferences();dashboard()});document.querySelectorAll('[data-color]').forEach(el=>el.onclick=()=>openGroupColorPicker(el,groups[Number(el.dataset.color)]));bindSidebarGroupOrder(groups,gx)}
+let groups=uniqueGroups(selectedFiles(),gx),names=availableMetricNames();if(!Array.isArray(metricPrefs[protocolMode()]))metricPrefs[protocolMode()]=[...picked];picked=[...metricPrefs[protocolMode()]];names=[...defaultMetrics.filter(m=>names.includes(m)),...names.filter(m=>!defaultMetrics.includes(m))];$('analysisFilters').innerHTML=(view==='Meal analysis'?'':'<details open><summary>Metrics to plot <a href="#metricDefinitionsDialog" id="metricDefinitionsLink" class="metric-definitions-link">Definitions</a></summary><div class="metric-scroll">'+names.map((m,i)=>'<label><input type="checkbox" data-met="'+i+'" '+(picked.includes(m)?'checked':'')+'> '+esc(['PeakAccuracy','Recording_hours'].includes(m)?axisLabel(m):m)+'</label>').join('')+'</div></details>')+'<section class="permanent-colors" aria-label="Group Order and Color"><div class="permanent-colors-title">Group Order and Color</div>'+groups.map((g,i)=>'<div class="fed-color-row" data-group-order="'+i+'"><span class="fed-order-handle" draggable="false" tabindex="'+(groups.length>1?'0':'-1')+'" role="button" aria-label="Move '+esc(g)+'; use Up or Down arrow keys" title="Drag to reorder groups">⠿</span><button type="button" class="fed-color-swatch" data-color="'+i+'" style="--swatch:'+esc(color(g))+'" aria-label="Change color for '+esc(g)+'" aria-expanded="false"></button><span class="fed-order-label" draggable="false">'+esc(g)+'</span></div>').join('')+'</section>';if($('metricDefinitionsLink'))$('metricDefinitionsLink').onclick=e=>{e.preventDefault();e.stopPropagation();showMetricDefinitions()};document.querySelectorAll('[data-met]').forEach(el=>el.onchange=()=>{let m=names[el.dataset.met];const previous=metricPrefs[protocolMode()]||picked;picked=el.checked?uniq([...previous,m]):previous.filter(v=>v!==m);metricPrefs[protocolMode()]=[...picked];savePreferences();dashboard()});document.querySelectorAll('[data-color]').forEach(el=>el.onclick=()=>openGroupColorPicker(el,groups[Number(el.dataset.color)]));bindSidebarGroupOrder(groups,gx)}
 function color(g){return colors[g]||palette[Math.max(0,uniqueGroups(selectedFiles(),gx).indexOf(g))%palette.length]}
 
 let activeGroupColorPicker=null;
@@ -29,20 +29,53 @@ function openGroupColorPicker(anchor,g){
 
 function bindSidebarGroupOrder(groups,column){
  if(groups.length<2||!column)return;
- const rows=[...document.querySelectorAll('#analysisFilters [data-group-order]')];
- let from=-1,to=-1;
- function clear(){rows.forEach(row=>row.classList.remove('fed-order-source','fed-order-target'));from=-1;to=-1}
- function move(i,j){if(i===j||i<0||j<0||j>=groups.length)return;clear();if(activeGroupColorPicker)activeGroupColorPicker.close();reorderPlotGroups(groups,i,j,column)}
+ const rows=[...document.querySelectorAll('#analysisFilters [data-group-order]')],parent=rows[0].parentElement;
+ let drag=null;
+ function finish(e,cancel=false){
+  if(!drag||drag.id!==e.pointerId)return;
+  const d=drag;drag=null;
+  const to=[...parent.querySelectorAll('[data-group-order]')].indexOf(d.row);
+  d.row.classList.remove('fed-order-floating');d.row.style.removeProperty('transform');
+  parent.classList.remove('fed-order-active');
+  try{d.handle.releasePointerCapture(e.pointerId)}catch{}
+  if(cancel||to===d.from){for(const row of rows)parent.append(row);return}
+  reorderPlotGroups(groups,d.from,to,column);
+ }
+ function move(e){
+  if(!drag||drag.id!==e.pointerId)return;
+  const d=drag;if(!parent.isConnected)return;
+  e.preventDefault();
+  const desired=e.clientY-d.offset;
+  // Move the actual row through its siblings while the pointer is held.
+  const before=new Map(rows.filter(r=>r!==d.row).map(r=>[r,r.getBoundingClientRect().top]));
+  const others=[...parent.querySelectorAll('[data-group-order]')].filter(r=>r!==d.row);
+  const center=desired+d.height/2;
+  const next=others.find(r=>{const rect=r.getBoundingClientRect();return center<rect.top+rect.height/2});
+  if(next){if(d.row.nextElementSibling!==next)parent.insertBefore(d.row,next)}
+  else if(parent.lastElementChild!==d.row)parent.append(d.row);
+  // Reset transform to measure the new layout slot, then follow the pointer.
+  d.row.style.transform='none';
+  d.row.style.transform='translateY('+(desired-d.row.getBoundingClientRect().top)+'px)';
+  for(const r of others){const delta=before.get(r)-r.getBoundingClientRect().top;if(Math.abs(delta)>1)r.animate([{transform:'translateY('+delta+'px)'},{transform:'translateY(0)'}],{duration:150,easing:'ease-out'});}
+ }
  for(const [i,row] of rows.entries()){
-  for(const handle of row.querySelectorAll('[draggable="true"]')){
-   handle.addEventListener('dragstart',e=>{from=i;to=i;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(i));row.classList.add('fed-order-source');if(activeGroupColorPicker)activeGroupColorPicker.close()});
-   handle.addEventListener('dragend',clear);
+  for(const handle of row.querySelectorAll('.fed-order-handle,.fed-order-label')){
+   handle.addEventListener('pointerdown',e=>{
+    if(e.button!==0||drag)return;
+    e.preventDefault();if(activeGroupColorPicker)activeGroupColorPicker.close();
+    const rect=row.getBoundingClientRect();drag={id:e.pointerId,row,handle,from:i,offset:e.clientY-rect.top,height:rect.height};
+    // Capture on the stable parent, not a row which is moved in the DOM.
+    drag.handle=parent;parent.setPointerCapture(e.pointerId);
+    row.classList.add('fed-order-floating');parent.classList.add('fed-order-active');
+   });
   }
-  row.addEventListener('dragover',e=>{if(from<0)return;e.preventDefault();e.dataTransfer.dropEffect='move';to=i;rows.forEach(r=>r.classList.toggle('fed-order-target',r===row&&i!==from))});
-  row.addEventListener('drop',e=>{if(from<0)return;e.preventDefault();e.stopPropagation();move(from,i);clear()});
   row.querySelector('.fed-order-handle').addEventListener('keydown',e=>{
    if(e.key!=='ArrowUp'&&e.key!=='ArrowDown')return;e.preventDefault();const j=i+(e.key==='ArrowUp'?-1:1);
-   if(j<0||j>=groups.length)return;move(i,j);document.querySelector('#analysisFilters [data-group-order="'+j+'"] .fed-order-handle')?.focus();
+   if(j<0||j>=groups.length)return;reorderPlotGroups(groups,i,j,column);document.querySelector('#analysisFilters [data-group-order="'+j+'"] .fed-order-handle')?.focus();
   });
  }
+ parent.addEventListener('pointermove',move);
+ parent.addEventListener('pointerup',e=>finish(e));
+ parent.addEventListener('pointercancel',e=>finish(e,true));
+ parent.addEventListener('lostpointercapture',e=>finish(e,true));
 }
