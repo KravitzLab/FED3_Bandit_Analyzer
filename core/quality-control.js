@@ -154,7 +154,7 @@ function prQCPlot(f,id,sharedHours){
   }
  }
  if(!pellets.length){$(id).innerHTML='<p class="empty-state">No pellet events with block counters.</p>';return}
- Plotly.newPlot(id,[{x,y,mode:'markers',marker:{size:4.5,color:y,colorscale:[[0,'#e64bcb'],[.5,'#ffa6a0'],[1,'#f5db45']],showscale:false,opacity:.8,cmin:0,cmax:y.reduce((m,v)=>Math.max(m,v),1)},customdata:pellets.map(r=>new Date(r.t).toISOString().slice(0,16).replace('T',' ')),hovertemplate:'%{customdata}<br>Pellets in block: %{y}<extra></extra>'}],{height:145,margin:{t:4,l:42,r:8,b:30},showlegend:false,xaxis:{title:{text:'Elapsed hours',font:{size:9}},range:[0,sharedHours],showgrid:false},yaxis:{title:{text:'Pellets / block',font:{size:9}},rangemode:'tozero',showgrid:false},shapes,font:{size:9}},{responsive:true,displayModeBar:false});
+ Plotly.newPlot(id,[{x,y,mode:'markers',marker:{size:Math.max(1,Math.min(4.5,4.5*Math.sqrt(48/Math.max(48,sharedHours)),4.5*Math.sqrt(400/Math.max(400,pellets.length)))),color:y,colorscale:[[0,'#e64bcb'],[.5,'#ffa6a0'],[1,'#f5db45']],showscale:false,opacity:.8,cmin:0,cmax:y.reduce((m,v)=>Math.max(m,v),1)},customdata:pellets.map(r=>new Date(r.t).toISOString().slice(0,16).replace('T',' ')),hovertemplate:'%{customdata}<br>Pellets in block: %{y}<extra></extra>'}],{height:145,margin:{t:4,l:42,r:8,b:30},showlegend:false,xaxis:{title:{text:'Elapsed hours',font:{size:9}},range:[0,sharedHours],showgrid:false},yaxis:{title:{text:'Pellets / block',font:{size:9}},rangemode:'tozero',showgrid:false},shapes,font:{size:9}},{responsive:true,displayModeBar:false});
 }
 function inspect(){
  bind('exportUpdatedKey',()=>save('FEDViz_key',files.map(exportKeyRow)));
