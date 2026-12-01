@@ -160,33 +160,39 @@ function slicer(){
    ${rangeControl(key+'N',label,step,max,slice[key+'N']??max,step)}
   </fieldset>`;
  }
- $('summary').innerHTML='<h2 class="selection-title">Analysis window</h2><div class="selection-preview" role="status"><strong id="sliceCounts"></strong><span id="sliceAverage"></span></div>';
+ $('summary').innerHTML='<h2 class="selection-title">Analysis window</h2>';
  $('body').innerHTML=`
-  <div class="selection-layout">
-   <div class="selection-limits">
-    ${windowControl('trial','Trial limit','Trials to analyze',trialMax,25)}
-    ${windowControl('time','Time limit','Hours to analyze',hourMax,12)}
-   </div>
+  <div class="selection-layout selection-flow">
    <fieldset class="selection-card">
-    <legend>Circadian alignment</legend>
-    <label class="selection-option"><input type="checkbox" id="sliceSync"> Align recordings by clock time</label>
-    <div class="selection-clock" id="selectionClock" hidden>
-     <label for="syncMinute"><span id="syncDirection"></span> <output id="syncMinuteValue"></output></label>
-     <div id="syncSliders">
-      <div class="range-control"><input type="range" id="syncMinute" min="0" max="1380" step="60" value="${slice.syncMinute}"></div>
-      <div class="sync-clock-ticks" aria-hidden="true">${[0,6,12,18,23].map(h=>`<span style="left:${100*h/23}%">${clockLabel(h*60)}</span>`).join('')}</div>
+    <legend>1. Circadian alignment</legend>
+    <div class="alignment-row">
+     <label class="selection-option"><input type="checkbox" id="sliceSync"> Align recordings by clock time</label>
+     <div class="selection-clock" id="selectionClock" hidden>
+      <label for="syncMinute"><span id="syncDirection"></span> <output id="syncMinuteValue"></output></label>
+      <div id="syncSliders">
+       <div class="range-control"><input type="range" id="syncMinute" min="0" max="1380" step="60" value="${slice.syncMinute}"></div>
+       <div class="sync-clock-ticks" aria-hidden="true">${[0,6,12,18,23].map(h=>`<span style="left:${100*h/23}%">${clockLabel(h*60)}</span>`).join('')}</div>
+      </div>
      </div>
     </div>
    </fieldset>
-   <fieldset class="selection-card">
-    <legend>Incomplete recordings</legend>
-    <label class="selection-option"><input type="checkbox" id="includeShort" ${!slice.requireFull?'checked':''}> Include recordings that fall short of the window</label>
-    <p id="shortCount" class="selection-notes" role="status"></p>
+   <fieldset class="selection-card selection-limit-stage">
+    <legend>2. Analysis limits</legend>
+    <div class="selection-limits">
+     ${windowControl('time','Time limit','Hours to analyze',hourMax,12)}
+     ${windowControl('trial','Trial limit','Trials to analyze',trialMax,25)}
+    </div>
    </fieldset>
-   ${selectedFiles().some(f=>isBandit(f)||isPR1(f))?`<fieldset class="selection-card"><legend>Incomplete blocks</legend>
-    <div>Beginning of selected data</div><div class="edge-options"><label><input type="radio" name="omitInitialBlock" value="yes" ${slice.omitInitialBlock?'checked':''}> Omit incomplete</label><label><input type="radio" name="omitInitialBlock" value="no" ${!slice.omitInitialBlock?'checked':''}> Keep</label></div>
-    <div>End of selected data</div><div class="edge-options"><label><input type="radio" name="omitFinalBlock" value="yes" ${slice.omitFinalBlock?'checked':''}> Omit incomplete</label><label><input type="radio" name="omitFinalBlock" value="no" ${!slice.omitFinalBlock?'checked':''}> Keep</label></div>
-    <p class="selection-notes" id="blockTrimNote"></p></fieldset>`:''}
+   <fieldset class="selection-card">
+    <legend>3. Incomplete data</legend>
+    <label class="selection-option"><input type="checkbox" id="includeShort" ${!slice.requireFull?'checked':''}> Include recordings shorter than the requested window</label>
+    <p id="shortCount" class="selection-notes" role="status"></p>
+    ${selectedFiles().some(f=>isBandit(f)||isPR1(f))?`<div class="block-options">
+     <div class="block-option-row"><strong>Initial incomplete block</strong><div class="edge-options"><label><input type="radio" name="omitInitialBlock" value="yes" ${slice.omitInitialBlock?'checked':''}> Omit</label><label><input type="radio" name="omitInitialBlock" value="no" ${!slice.omitInitialBlock?'checked':''}> Keep</label></div></div>
+     <div class="block-option-row"><strong>Final incomplete block</strong><div class="edge-options"><label><input type="radio" name="omitFinalBlock" value="yes" ${slice.omitFinalBlock?'checked':''}> Omit</label><label><input type="radio" name="omitFinalBlock" value="no" ${!slice.omitFinalBlock?'checked':''}> Keep</label></div></div>
+    </div><p class="selection-notes" id="blockTrimNote"></p>`:''}
+   </fieldset>
+   <div class="selection-preview selection-result" role="status"><strong id="sliceCounts"></strong><span id="sliceAverage"></span></div>
   </div>`;
  function refresh(){
   const aligned=syncActive();
@@ -207,14 +213,14 @@ function slicer(){
    const minutes=finite(selected.observedStart)&&finite(selected.alignedEnd)?(selected.alignedEnd-selected.observedStart)/60000:p.minutes;
    return {...p,minutes,hasData:p.trials>0||((isFR1(f)||isPR1(f))&&selected.rows.length>0)};
   }).filter(p=>p.hasData);
-  $('sliceCounts').textContent=retained.length+' of '+fs.length+' recordings retained by the window';
+  $('sliceCounts').textContent=retained.length+' of '+fs.length+' recordings retained';
   const durations=retained.map(p=>p.minutes).filter(finite);
   const averageMinutes=mean(durations);
   const duration=durations.length?(averageMinutes<60?averageMinutes.toFixed(1)+' min':(averageMinutes/60).toFixed(1)+' h'):'';
   $('sliceAverage').textContent=retained.length
    ? 'Average per recording: '+Math.round(mean(retained.map(p=>p.trials)))+' trials'+(duration?' · '+duration:'')
    : '';
-  if($('blockTrimNote')){const eligibleBlocks=fs.filter(f=>isBandit(f)||isPR1(f)),changed=eligibleBlocks.filter(f=>sliceRows(f).length<rawSliceRows(f).length).length,missing=eligibleBlocks.filter(f=>!f.rows.some(r=>finite(r.bpc))).length;$('blockTrimNote').textContent=changed+' recordings trimmed at block boundaries.'+(missing?' '+missing+' recordings lack block counters and are left unchanged.':'')+' PR1 demand fits still require completed runs.'}
+  if($('blockTrimNote')){const eligibleBlocks=fs.filter(f=>isBandit(f)||isPR1(f)),changed=eligibleBlocks.filter(f=>sliceRows(f).length<rawSliceRows(f).length).length,missing=eligibleBlocks.filter(f=>!f.rows.some(r=>finite(r.bpc))).length;$('blockTrimNote').textContent=changed+' recordings trimmed at block boundaries.'+(missing?' '+missing+' recordings lack block counters and are left unchanged.':'')+(eligibleBlocks.some(isPR1)?' PR1 demand fits require completed runs.':'')}
   const notes=[];if(qc.excludeRTC&&candidates.length<selectedFiles().length)notes.push((selectedFiles().length-candidates.length)+' files excluded for possible RTC issues');const limits=[...(modeTime()?[slice.timeN+' hours']:[]),...(modeTrials()?[slice.trialN+' trials']:[])];
   let shortCount=0,noStart=0;
   for(const f of fs){
