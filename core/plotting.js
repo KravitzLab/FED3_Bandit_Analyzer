@@ -1,6 +1,6 @@
 // FEDViz — core/plotting.js
 const group=(f,col)=>col?col.split(' ⊕ ').map(c=>String(f.meta[c]||'Unassigned')).join(' | '):'All',palette=['#38ad86','#c693e1','#478d76','#8b6bab','#b78332','#587b85'],uniqueGroups=(fs,c)=>uniq(fs.map(f=>group(f,c))).sort((a,b)=>Number(/^(wt|ctrl|control)$/i.test(b))-Number(/^(wt|ctrl|control)$/i.test(a))||a.localeCompare(b)),section=(title,html)=>'<section><h2>'+esc(title)+'</h2>'+html+'</section>',btn=(label,id)=>'<button id="'+id+'">'+esc(label)+'</button>',plotDiv=id=>'<div class="plot" id="'+id+'"></div>',active=()=>selectedFiles().filter(f=>!excludedFile(f)),summary=f=>f.analysisValues||({filename:f.name,...f.meta,...f.m,...mealMetrics(f),Weight:num(f.meta.Weight5_Friday),...(f.rl||{}),...Object.fromEntries(metadataMetrics().map(k=>[k,metadataNumber(f.meta[k])]))});
-function plot(id,data,x,y,extra={}){if(!data.some(t=>(t.x||t.y||[]).length)){ $(id).innerHTML='<p>No eligible observations for this view.</p>';return}plotWithCode(id,data,{height:370,margin:{l:75,r:30,t:25,b:85},font:{family:'Inter, Arial',color:'#21364c'},colorway:palette,legend:{orientation:'h',y:-.24},xaxis:{title:x,showline:true,showgrid:false,zeroline:false,automargin:true},yaxis:{title:y,showline:true,showgrid:false,zeroline:false,automargin:true},...extra},{responsive:true,displayModeBar:false,displaylogo:false,toImageButtonOptions:{format:'png',scale:3,filename:'FED3_'+id},modeBarButtonsToAdd:[{name:'Download SVG',icon:Plotly.Icons.disk,click:gd=>Plotly.downloadImage(gd,{format:'svg',filename:'FED3_'+id})}]})}
+function plot(id,data,x,y,extra={},exportData=null){if(!data.some(t=>(t.x||t.y||[]).length)){ $(id).innerHTML='<p>No eligible observations for this view.</p>';return}plotWithCode(id,data,{height:370,margin:{l:75,r:30,t:25,b:85},font:{family:'Inter, Arial',color:'#21364c'},colorway:palette,legend:{orientation:'h',y:-.24},xaxis:{title:x,showline:true,showgrid:false,zeroline:false,automargin:true},yaxis:{title:y,showline:true,showgrid:false,zeroline:false,automargin:true},...extra},{responsive:true,displayModeBar:false,displaylogo:false,toImageButtonOptions:{format:'png',scale:3,filename:'FED3_'+id},modeBarButtonsToAdd:[{name:'Download SVG',icon:Plotly.Icons.disk,click:gd=>Plotly.downloadImage(gd,{format:'svg',filename:'FED3_'+id})}]},exportData)}
 
 // Export the actual displayed trace values (including individual points, CIs and fits).
 function pythonPlotCode(id,data,layout){
@@ -66,8 +66,32 @@ function pythonPlotCode(id,data,layout){
  lines.push('sns.despine(ax=ax)','fig.tight_layout()','# fig.savefig("'+id.replace(/[^a-z0-9_-]/gi,'_')+'.pdf", bbox_inches="tight")','plt.show()','');
  return lines.join('\n');
 }
+// Export observation-level tables for categorical and paired plots, not rendering traces.
+function observationPlotCode(id,info,layout){
+ const py=v=>v===null||v===undefined||(typeof v==='number'&&!Number.isFinite(v))?'None':typeof v==='number'?String(v):typeof v==='boolean'?(v?'True':'False'):JSON.stringify(String(v));
+ const list=values=>'['+values.map(py).join(', ')+']';
+ const plain=v=>String(v?.text??v??'').replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]*>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'");
+ const columns=info.paired?['filename','group','phase','value']:['filename','group','value'];
+ if(info.secondary)columns.push(info.secondary);
+ const lines=['# FEDViz: '+id,'import pandas as pd','import matplotlib.pyplot as plt','import seaborn as sns','','df = ['];
+ for(const row of info.rows)lines.push('    ('+columns.map(k=>py(row[k])).join(', ')+'),');
+ lines.push(']','df = pd.DataFrame(df, columns='+list(columns)+')','','sns.set_theme(style="ticks")','fig, ax = plt.subplots(figsize=(6, 4))');
+ if(info.paired){
+  const order=info.groups.flatMap(g=>['Day','Night'].map(p=>g+' | '+p));
+  const colors=info.groups.flatMap((g,i)=>[info.colors[i],info.colors[i]]);
+  lines.push('df["condition"] = df["group"] + " | " + df["phase"]','order = '+list(order),'colors = '+list(colors),'sns.barplot(data=df, x="condition", y="value", order=order, hue="condition", palette=colors, legend=False, errorbar=None, alpha=0.45, ax=ax)','sns.lineplot(data=df, x="condition", y="value", units="filename", estimator=None, hue="group", palette='+list(info.colors)+', marker="o", linewidth=0.6, alpha=0.5, legend=False, sort=False, ax=ax)');
+ }else{
+  lines.push('order = '+list(info.groups),'colors = '+list(info.colors),'sns.barplot(data=df, x="group", y="value", order=order, hue="group", palette=colors, legend=False, errorbar=None, alpha=0.45, ax=ax)');
+  lines.push('sns.stripplot(data=df, x="group", y="value", order=order, color="gray", alpha=0.5, jitter=0.15, ax=ax)');
+ }
+ lines.push('ax.set_xlabel("")','ax.set_ylabel('+py(plain(info.label||layout.yaxis?.title))+')');
+ if(layout.yaxis?.range?.length===2&&layout.yaxis.range.every(Number.isFinite))lines.push('ax.set_ylim('+layout.yaxis.range.join(', ')+')');
+ for(const sh of layout.shapes||[])if(sh.type==='line'&&sh.y0===sh.y1&&Number.isFinite(sh.y0))lines.push('ax.axhline('+sh.y0+', color="gray", linestyle="--", linewidth=1)');
+ const notes=(layout.annotations||[]).filter(a=>a.xref==='paper'&&a.yref==='paper'&&a.text).map(a=>plain(a.text));if(notes.length)lines.push('ax.set_title('+py(notes.join(' '))+', fontsize=10)');
+ lines.push('sns.despine()','fig.tight_layout()','plt.show()','');return lines.join('\n');
+}
 const plotCodeRequests=new WeakMap();
-function plotWithCode(id,data,layout,config={}){
+function plotWithCode(id,data,layout,config={},exportData=null){
  const el=typeof id==='string'?$(id):id;
  if(!el)return;
  const token={};plotCodeRequests.set(el,token);
@@ -76,7 +100,7 @@ function plotWithCode(id,data,layout,config={}){
  Promise.resolve(result).then(()=>{
   if(!el.isConnected||plotCodeRequests.get(el)!==token)return;
   const button=document.createElement('button');button.type='button';button.className='fed-plot-code';button.textContent='Export plot code';button.title='Download Python script with the plotted dataframe and code';
-  button.onclick=()=>{const script=pythonPlotCode(el.id,data,layout),blob=new Blob([script],{type:'text/x-python;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='FEDViz_'+String(el.id).replace(/[^a-z0-9_-]/gi,'_')+'.py';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+  button.onclick=()=>{const script=exportData?observationPlotCode(el.id,exportData,layout):pythonPlotCode(el.id,data,layout),blob=new Blob([script],{type:'text/x-python;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='FEDViz_'+String(el.id).replace(/[^a-z0-9_-]/gi,'_')+'.py';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};
   el.append(button);
  }).catch(err=>console.error('Plot rendering failed',err));
  return result;
