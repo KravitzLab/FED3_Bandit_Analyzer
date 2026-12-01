@@ -71,12 +71,17 @@ function observationPlotCode(id,info,layout){
  const py=v=>v===null||v===undefined||(typeof v==='number'&&!Number.isFinite(v))?'None':typeof v==='number'?String(v):typeof v==='boolean'?(v?'True':'False'):JSON.stringify(String(v));
  const list=values=>'['+values.map(py).join(', ')+']';
  const plain=v=>String(v?.text??v??'').replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]*>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'");
- const columns=info.paired?['filename','group','phase','value']:['filename','group','value'];
- if(info.secondary)columns.push(info.secondary);
+ const ungrouped=info.rows.every(r=>!r.group||r.group==='Unassigned'||r.group==='All');
+ const columns=['filename',...(!ungrouped?['group']:[]),...(info.paired?['phase']:[]),'value'];
+ if(info.secondary&&info.rows.some(r=>r[info.secondary]&&r[info.secondary]!=='Unassigned'&&r[info.secondary]!=='All'))columns.push(info.secondary);
  const lines=['# FEDViz: '+id,'import pandas as pd','import matplotlib.pyplot as plt','import seaborn as sns','','df = ['];
  for(const row of info.rows)lines.push('    ('+columns.map(k=>py(row[k])).join(', ')+'),');
  lines.push(']','df = pd.DataFrame(df, columns='+list(columns)+')','','sns.set_theme(style="ticks")','fig, ax = plt.subplots(figsize=(6, 4))');
- if(info.paired){
+ if(ungrouped&&info.paired){
+  lines.push('order = ["Day", "Night"]','sns.barplot(data=df, x="phase", y="value", order=order, color='+py(info.colors[0]||'#38ad86')+', errorbar=None, alpha=0.45, ax=ax)','sns.lineplot(data=df, x="phase", y="value", units="filename", estimator=None, color="gray", marker="o", linewidth=0.6, alpha=0.5, sort=False, ax=ax)');
+ }else if(ungrouped){
+  lines.push('sns.barplot(data=df, y="value", color='+py(info.colors[0]||'#38ad86')+', errorbar=None, alpha=0.45, ax=ax)','sns.stripplot(data=df, y="value", color="gray", alpha=0.5, jitter=0.15, ax=ax)','ax.set_xticks([])');
+ }else if(info.paired){
   const order=info.groups.flatMap(g=>['Day','Night'].map(p=>g+' | '+p));
   const colors=info.groups.flatMap((g,i)=>[info.colors[i],info.colors[i]]);
   lines.push('df["condition"] = df["group"] + " | " + df["phase"]','order = '+list(order),'colors = '+list(colors),'sns.barplot(data=df, x="condition", y="value", order=order, hue="condition", palette=colors, legend=False, errorbar=None, alpha=0.45, ax=ax)','sns.lineplot(data=df, x="condition", y="value", units="filename", estimator=None, hue="group", palette='+list(info.colors)+', marker="o", linewidth=0.6, alpha=0.5, legend=False, sort=False, ax=ax)');
