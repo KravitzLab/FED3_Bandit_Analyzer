@@ -230,7 +230,7 @@ const metricDefinitions=[
   ]
  ]
 ];
-function availableMetricNames(recordings=analyzed()){const values=recordings.map(f=>summary(f));return allNames().filter(m=>(view!=='Circadian'||circMetricSupported(m))&&values.some(v=>finite(v[m])))}
+function availableMetricNames(recordings=analyzed()){const values=recordings.map(f=>summary(f));return allNames().filter(m=>(!freeFeedOnly()||! /poke|accuracy|win.stay|lose.shift|breakpoint|demand|numberofblocks/i.test(m))&&(view!=='Circadian'||circMetricSupported(m))&&values.some(v=>finite(v[m])))}
 function showMetricDefinitions(){
  const dialog=$('metricDefinitionsDialog'),out=$('metricDefinitionsBody');
  const known=new Set(metricDefinitions.flatMap(([,rows])=>rows.map(r=>r[0])));
