@@ -13,7 +13,7 @@ function correlationMatrix(fs){
  $('summary').textContent=fs.length+' recordings retained';
  if(ms.length<2){$('body').innerHTML='<p>Select at least two metrics in the sidebar.</p>';return}
  const rows=fs.map(f=>({f,v:summary(f)})),groups=uniqueGroups(fs,gx),hues=uniqueGroups(fs,gh);
- let html='<p>One point per '+(analysisUnit==='Mouse'?'mouse (mean across its retained recordings)':'retained file')+'. Linear fits and two-sided Pearson p-values are pooled across groups; missing values are omitted pairwise. BH-adjusted p-values cover all displayed pairs. Repeated mouse IDs may violate independence.</p><div style="overflow:auto"><div class="correlation-grid" style="grid-template-columns:repeat('+ms.length+', minmax(245px,1fr));min-width:'+(ms.length*245)+'px">';
+ let html='<p>One point per retained recording. Linear fits and two-sided Pearson p-values are pooled across groups; missing values are omitted pairwise. BH-adjusted p-values cover all displayed pairs. Repeated mouse IDs may violate independence.</p><div style="overflow:auto"><div class="correlation-grid" style="grid-template-columns:repeat('+ms.length+', minmax(245px,1fr));min-width:'+(ms.length*245)+'px">';
  for(let i=0;i<ms.length;i++)for(let j=0;j<ms.length;j++)html+=i<j?'<div></div>':i===j?'<div class="correlation-diagonal">'+esc(axisLabel(ms[i]))+'</div>':'<div class="correlation-cell" id="corr_'+i+'_'+j+'"></div>';
  $('body').innerHTML=html+'</div></div>';
  const pairs=[];for(let i=1;i<ms.length;i++)for(let j=0;j<i;j++){const valid=rows.filter(r=>finite(r.v[ms[j]])&&finite(r.v[ms[i]]));pairs.push(correlationFit(valid.map(r=>r.v[ms[j]]),valid.map(r=>r.v[ms[i]]))?.p??NaN)}const corrected=bhAdjust(pairs);let pairIndex=0;
