@@ -31,37 +31,45 @@ function alignedRows(f){
 }
 // Find block boundaries in the original recording before applying a time or trial cut.
 function recordingBlocks(rows,pr){
- const blocks=[];let start=0,initial=false,prev=null,counter=null,rich='',peak=0;
+ const blocks=[];let start=0,initial=false,prev=null,counter=null,rich='',pendingReset=false;
  const finish=(end,complete,marker=-1)=>{if(end>=start)blocks.push({start,end,initial,complete,marker})};
  for(let i=0;i<rows.length;i++){
   const r=rows[i],b=r.bpc,side=['Left','Right'].includes(r.rich)?r.rich:'';
   const restart=prev&&(r.concat!==prev.concat||r.e==='Startup'||(finite(r.t)&&finite(prev.t)&&r.t<prev.t));
-  if(!prev||restart){if(prev)finish(i-1,!pr&&peak>=20);start=i;initial=finite(b)&&b===0;counter=null;rich='';peak=0}
-  const reset=!restart&&counter!==null&&finite(b)&&b<counter;
+  if(!prev||restart){if(prev)finish(i-1,false);start=i;initial=finite(b)&&b===0;counter=null;rich='';pendingReset=false}
+  const reset=!restart&&counter!==null&&finite(b)&&b===0&&counter>0;
   const reversal=!pr&&!restart&&rich&&side&&side!==rich;
-  if(reset||reversal){
-   // A reward row carrying the new block counter may belong to the preceding block.
-   const reward=r.e==='Pellet'&&!pr,cut=reward?i+1:i;
-   finish(cut-1,pr?reset&&b===0:!!(reversal||peak>=20),pr&&reset&&b===0?i:-1);
-   start=cut;initial=true;peak=0;counter=null;rich='';
+  const delayedReversal=reversal&&pendingReset;
+  if(reset||reversal&&!delayedReversal){
+   const reward=!pr&&r.e==='Pellet',cut=reward?i+1:i;
+   finish(cut-1,true,i);
+   start=cut;initial=true;counter=null;pendingReset=!pr&&reset&&!reversal;
   }
-  if(finite(b)){if(counter===null&&i===start&&b===0)initial=true;counter=b;peak=Math.max(peak,b)}
+  if(delayedReversal)pendingReset=false;
+  if(finite(b)){if(i===start&&b===0)initial=true;counter=b;if(b>0&&!reset)pendingReset=false}
   if(side)rich=side;prev=r;
  }
- if(rows.length)finish(rows.length-1,!pr&&peak>=20);
+ if(rows.length)finish(rows.length-1,false);
  return blocks;
+}
+const recordingBlockCache=new WeakMap();
+function blockIndex(f){
+ const pr=isPR1(f),cached=recordingBlockCache.get(f.rows);
+ if(cached&&cached.pr===pr)return cached;
+ const value={pr,hasCounter:f.rows.some(r=>finite(r.bpc)),indices:new Map(f.rows.map((r,i)=>[r,i])),blocks:recordingBlocks(f.rows,pr)};
+ recordingBlockCache.set(f.rows,value);return value;
 }
 function blockTrimEnabled(f){return (isBandit(f)||isPR1(f))&&(slice.omitInitialBlock||slice.omitFinalBlock)}
 function trimIncompleteBlocks(f,rows,omitInitial=slice.omitInitialBlock,omitFinal=slice.omitFinalBlock){
  if(!rows.length||(!omitInitial&&!omitFinal)||(!isBandit(f)&&!isPR1(f)))return rows;
- // Without a counter, completeness at the recording edges cannot be established reliably.
- if(!f.rows.some(r=>finite(r.bpc)))return rows;
- const pr=isPR1(f),indices=new Map(f.rows.map((r,i)=>[r,i])),first=indices.get(rows[0]),last=indices.get(rows.at(-1));
- const blocks=recordingBlocks(f.rows,pr).filter(b=>b.end>=first&&b.start<=last);
+ const {hasCounter,indices,blocks:all}=blockIndex(f);
+ if(!hasCounter)return rows;
+ const first=indices.get(rows[0]),last=indices.get(rows.at(-1));
+ const blocks=all.filter(b=>b.end>=first&&b.start<=last);
  if(!blocks.length)return rows;
  let lo=first,hi=last;
  if(omitInitial){const b=blocks.find(b=>b.initial&&b.start>=first);if(!b)return [];lo=b.start}
- if(omitFinal){const b=blocks.slice().reverse().find(b=>b.complete&&b.end<=last&&(b.marker<0||b.marker<=last));if(!b)return [];hi=b.marker>=0?b.marker:b.end}
+ if(omitFinal){const b=blocks.slice().reverse().find(b=>b.complete&&b.end<=last&&b.marker<=last);if(!b)return [];hi=isPR1(f)?b.marker:b.end}
  return lo<=hi?rows.filter(r=>{const i=indices.get(r);return i>=lo&&i<=hi}):[];
 }
 function rawSliceRows(f){
@@ -108,7 +116,7 @@ function meetsWindow(f,checkLength=false){
  if(!slice.requireFull&&!checkLength)return true;
  if(syncActive()&&(p.first>start||p.last<end))return false;
  if(slice.mode==='All data')return true;
- const trials=modeTrials(f)?rawSliceRows(f).filter(choice).length:p.trials,minutes=(end-start)/60000;
+ const retained=qcSlice(f),trials=modeTrials(f)?profile(retained).trials:p.trials;let minutes=(end-start)/60000;if(blockTrimEnabled(f)){const raw=rawSliceRows(f),r=retained.rows;if(!r.length)minutes=0;else{let lo=modeTime()&&slice.timeEdge==='Last'?Math.max(start,end-slice.timeN*3600000):start,hi=modeTime()&&slice.timeEdge==='First'?Math.min(end,start+slice.timeN*3600000):end;if(r[0]!==raw[0])lo=r[0].t;if(r.at(-1)!==raw.at(-1))hi=r.at(-1).t;minutes=(hi-lo)/60000}}
  return (!modeTrials(f)||trials>=slice.trialN)&&(!modeTime()||(finite(minutes)&&minutes>=60*slice.timeN));
 }
 function analyzed(){return active().filter(f=>meetsWindow(f)).map(sliceFile).filter(f=>profile(f).trials>0||((isFreeFeed(f)||isFR1(f)||isPR1(f)||view==='Meal analysis'||view==='Circadian')&&f.rows.length>0))}

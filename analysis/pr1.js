@@ -24,14 +24,13 @@ function prFit(P,Q,fixed){
  if(!best||!finite(best.loss))return null;const ss=Q.reduce((sum,q)=>sum+(q-mean(Q))**2,0);return {q0:best.q0,alpha:Math.exp(best.a),beta:Math.exp(best.b),r2:ss>0?1-best.loss/ss:NaN,boundary:[Math.abs(best.a-amin),Math.abs(best.a-amax),Math.abs(best.b-bmin),Math.abs(best.b-bmax)].some(d=>d<.01)};
 }
 function completedPRRuns(rows){
- const runs=[];let pending=[],started=false,prev=null;
+ const runs=[];let pending=[],started=false,prev=null,lastBpc=null;
  for(const r of rows){
-  if(!prev||r.concat!==prev.concat||r.e==='Startup'||(finite(r.t)&&finite(prev.t)&&r.t<prev.t)){pending=[];started=false;prev=null}
+  if(!prev||r.concat!==prev.concat||r.e==='Startup'||(finite(r.t)&&finite(prev.t)&&r.t<prev.t)){pending=[];started=false;prev=null;lastBpc=null}
   if(finite(r.bpc)&&r.bpc===0){
-   if(started&&prev&&finite(prev.bpc)&&prev.bpc>0)runs.push({rows:[...pending,r],breakpoint:prev.bpc});
-   pending=[r];started=true;
+   if(started&&lastBpc>0){runs.push({rows:[...pending,r],breakpoint:lastBpc});pending=[r]}else if(started)pending.push(r);else pending=[r];started=true;
   }else if(started)pending.push(r);
-  prev=r;
+  if(finite(r.bpc))lastBpc=r.bpc;prev=r;
  }
  return runs;
 }

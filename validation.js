@@ -62,6 +62,9 @@ function runScientificValidation(){
   test('PR1 block selection retains completed run and reset',[0,1,2,0],()=>trimIncompleteBlocks({...rec(prRows),meta:{Session_type:'PR1'}},prRows,true,true).map(r=>r.bpc));
   test('PR1 block selection omits incomplete beginning',[0,1,0],()=>{const a=[prRow(0,9),prRow(1,0,'Status'),prRow(2,1),prRow(3,0,'Status'),prRow(4,1)];return trimIncompleteBlocks({...rec(a),meta:{Session_type:'PR1'}},a,true,true).map(r=>r.bpc)});
   test('Bandit block selection retains full twenty-pellet block',[0,20],()=>{const a=[row(0,'Left',{bpc:9}),row(1,'Right',{bpc:0,rich:'Right'}),row(2,'Right',{bpc:20,rich:'Right'}),row(3,'Left',{bpc:0}),row(4,'Left',{bpc:2})];return trimIncompleteBlocks(rec(a),a,true,true).map(r=>r.bpc)});
+  test('Bandit variable block size uses observed reset',[0,7],()=>{const a=[row(0,'Left',{bpc:0}),row(1,'Left',{bpc:7}),row(2,'Right',{bpc:0,rich:'Right'}),row(3,'Right',{bpc:30,rich:'Right'})];return trimIncompleteBlocks(rec(a),a,true,true).map(r=>r.bpc)});
+  test('Bandit terminal block is not assumed complete',0,()=>{const a=[row(0,'Left',{bpc:0}),row(1,'Left',{bpc:20})];return trimIncompleteBlocks(rec(a),a,true,true).length});
+  test('Metadata literal regex punctuation matches',1,()=>keyMatches({name:'mouse.A+1.csv',meta:{}},[{Mouse_ID:'A+1'}],[]).length);
   test('Incomplete block controls can both be disabled',true,()=>trimIncompleteBlocks(rec(prRows),prRows,false,false)===prRows);
   test('PR1 excludes unfinished final run',2,()=>prMetrics(prRows).MaxBreakPoint);
   test('PR1 completed breakpoint median',2,()=>prMetrics(prRows).MedianBreakPoint);

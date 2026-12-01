@@ -14,7 +14,7 @@ function keyMatches(f,entries,recordings){
  const known=[f.meta.Mouse_ID,f.meta.id].map(x=>String(x||'').trim().toLowerCase()).filter(Boolean);
  hits=ids.filter(k=>known.includes(token(k)));if(hits.length)return hits;
  const parts=base.split(/[^a-z0-9]+/).filter(Boolean);
- return ids.filter(k=>{const id=token(k);if(!id)return false;const escaped=id.replace(/[.*+?^${}()|[\]\\]/g,'\\return ids.filter(k=>token(k)===base||parts.includes(token(k)));');return new RegExp('(?:^|[^a-z0-9])'+escaped+'(?:$|[^a-z0-9])','i').test(base)});
+ return ids.filter(k=>{const id=token(k);if(!id)return false;const escaped=id.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return new RegExp('(?:^|[^a-z0-9])'+escaped+'(?:$|[^a-z0-9])','i').test(base)});
 }
 function match(f,recordings=files){if(!key.length)return;const hits=keyMatches(f,key,recordings);f.status=hits===null||hits.length>1?'Ambiguous':hits.length===1?'Matched':'Unmatched';if(hits?.length===1){const {filename,...meta}=hits[0];Object.assign(f.meta,meta)}}
 
