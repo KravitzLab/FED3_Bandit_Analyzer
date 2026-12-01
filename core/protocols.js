@@ -19,18 +19,17 @@ function selectedFiles(){return selectedProtocol?files.filter(f=>recordingProtoc
 function protocolMode(){return /^Bandit/i.test(selectedProtocol)?'Bandit':selectedProtocol||'Bandit'}
 function reconcileProtocols(){
  const counts=protocolCounts(),signature=[...counts.keys()].sort().join('|'),previous=selectedProtocol;
- if(counts.size===1)selectedProtocol=counts.keys().next().value;
- else if(!counts.has(selectedProtocol)||signature!==protocolSignature)selectedProtocol='';
+ if(!counts.has(selectedProtocol))selectedProtocol=[...counts.keys()].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))[0]||'';
  protocolSignature=signature;
  if(previous!==selectedProtocol)applyProtocolPreferences();applyDefaultSynchronization();
  const panel=$('protocolPicker'),select=$('protocolSelect');
  const banditVariants=uniq(files.filter(isBandit).map(f=>String(f.sessionType||effectiveSession(f)).toLowerCase()).filter(v=>v!=='bandit'));panel.hidden=counts.size<2&&banditVariants.length<2&&!selectedProtocol.startsWith('Bandit mixed');
  const options=[...counts.keys()].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
- select.min=0;select.max=options.length;select.step=1;select.value=Math.max(0,options.indexOf(selectedProtocol)+1);
+ select.min=0;select.max=Math.max(0,options.length-1);select.step=1;select.value=Math.max(0,options.indexOf(selectedProtocol));
  select.dataset.protocols=JSON.stringify(options);
  select.setAttribute('aria-valuetext',selectedProtocol||'Choose session type');
  $('protocolSlider').hidden=counts.size<2;
- $('protocolTicks').innerHTML=['',...options].map((p,i)=>'<button type="button" class="protocol-tick'+(p===selectedProtocol?' selected':'')+'" data-protocol-index="'+i+'" aria-pressed="'+(p===selectedProtocol)+'">'+(p?esc(p)+' <small>('+counts.get(p)+')</small>':'Choose')+'</button>').join('');
+ $('protocolTicks').innerHTML=options.map((p,i)=>'<button type="button" class="protocol-tick'+(p===selectedProtocol?' selected':'')+'" data-protocol-index="'+i+'" aria-pressed="'+(p===selectedProtocol)+'">'+(esc(p)+' <small>('+counts.get(p)+')</small>')+'</button>').join('');
  $('protocolTicks').querySelectorAll('button').forEach(b=>b.onclick=()=>{select.value=b.dataset.protocolIndex;select.dispatchEvent(new Event('change'))});
  const message=$('protocolMessage');message.classList.toggle('protocol-warning',counts.size>1||banditVariants.length>1||selectedProtocol.startsWith('Bandit mixed'));
  const mixedNotice=counts.size>1?'Warning: FEDViz only supports analysis of one session_type at a time. Please select which to analyze. ':'';
