@@ -11,7 +11,7 @@ let activeGroupColorPicker=null;
 function openGroupColorPicker(anchor,g){
  if(activeGroupColorPicker){const same=activeGroupColorPicker.anchor===anchor;activeGroupColorPicker.close();if(same)return}
  const panel=document.createElement('div');panel.className='fed-color-picker';panel.setAttribute('role','dialog');panel.setAttribute('aria-label','Color for '+g);
- const shades=['#38ad86','#c693e1','#7897bd','#8b6bab','#b78332','#587b85','#78b9a4','#a9c2d8','#e2a3ac','#ddac70','#b0b5bd','#545f70','#d87878','#6eaece','#a49a68','#6379a6','#222222','#dddddd'];
+ const shades=['#38ad86','#819ffc','#c693e1','#8b6bab','#b78332','#587b85','#78b9a4','#a9c2d8','#e2a3ac','#ddac70','#b0b5bd','#545f70','#d87878','#6eaece','#a49a68','#6379a6','#222222','#dddddd'];
  const current=color(g);
  panel.innerHTML='<div class="fed-color-palette">'+shades.map(c=>'<button type="button" data-swatch="'+c+'" style="--swatch:'+c+'" aria-label="'+c+'" title="'+c+'" '+(c.toLowerCase()===current.toLowerCase()?'class="selected"':'')+'></button>').join('')+'</div><form class="fed-color-custom"><label>Hex <input aria-label="Custom hex color" value="'+esc(current)+'" maxlength="7" pattern="#?[0-9a-fA-F]{6}" required></label><button type="submit">Apply</button></form>';
  document.body.append(panel);anchor.setAttribute('aria-expanded','true');
