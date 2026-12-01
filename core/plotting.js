@@ -95,8 +95,8 @@ function observationPlotCode(id,info,layout){
  for(const row of info.rows)lines.push('    ('+columns.map(k=>k==='value'&&Number.isFinite(row[k])&&!info.daily?row[k].toFixed(2):py(row[k])).join(', ')+'),');
  lines.push(']','df = pd.DataFrame(df, columns='+list(headers)+')','','sns.set_theme(style="ticks")','fig, ax = plt.subplots(figsize=(6, 4))');
  if(info.daily){
-  if(ungrouped)lines.push('sns.barplot(data=df, x="day", y='+py(metricColumn)+', color='+py(info.colors[0]||'#38ad86')+', errorbar=None, alpha=0.45, ax=ax)','sns.stripplot(data=df, x="day", y='+py(metricColumn)+', color="gray", alpha=0.5, ax=ax)');
-  else lines.push('order = '+list(info.groups),'colors = '+list(info.colors),'sns.barplot(data=df, x="day", y='+py(metricColumn)+', hue="group", hue_order=order, palette=colors, errorbar=None, alpha=0.45, ax=ax)','sns.stripplot(data=df, x="day", y='+py(metricColumn)+', hue="group", hue_order=order, palette=colors, dodge=True, legend=False, alpha=0.5, ax=ax)');
+  if(ungrouped){lines.push('sns.barplot(data=df, x="day", y='+py(metricColumn)+', color='+py(info.colors[0]||'#38ad86')+', errorbar="se", capsize=0.08, alpha=0.75, ax=ax)');if(info.showRaw)lines.push('sns.stripplot(data=df, x="day", y='+py(metricColumn)+', color="gray", alpha=0.5, ax=ax)')}
+  else {lines.push('order = '+list(info.groups),'colors = '+list(info.colors),'sns.barplot(data=df, x="day", y='+py(metricColumn)+', hue="group", hue_order=order, palette=colors, errorbar="se", capsize=0.08, alpha=0.75, ax=ax)');if(info.showRaw)lines.push('sns.stripplot(data=df, x="day", y='+py(metricColumn)+', hue="group", hue_order=order, palette=colors, dodge=True, legend=False, alpha=0.5, ax=ax)')}
  }else if(ungrouped&&info.paired){
   lines.push('order = ["Day", "Night"]','sns.barplot(data=df, x="phase", y='+py(metricColumn)+', order=order, color='+py(info.colors[0]||'#38ad86')+', errorbar=None, alpha=0.45, ax=ax)','sns.lineplot(data=df, x="phase", y='+py(metricColumn)+', units="filename", estimator=None, color="gray", marker="o", linewidth=0.6, alpha=0.5, sort=False, ax=ax)');
  }else if(ungrouped){
