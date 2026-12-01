@@ -84,7 +84,7 @@ function computeRawSliceRows(f){
    return finite(elapsed)&&elapsed>=0&&elapsed<=minutes;
  });
 }
-const selectionCache=new WeakMap();
+const selectionCache=new WeakMap(),sliceSourceRows=new WeakMap();
 const perfCounts={selectionHits:0,selectionMisses:0,metricHits:0,metricMisses:0,metricMs:0,qcPlots:0,reversalHits:0,reversalMisses:0};
 function selectionSignature(f){return JSON.stringify([slice.mode,slice.trialN,slice.trialEdge,slice.timeN,slice.timeEdge,slice.syncMode,slice.syncMinute,slice.syncDay,slice.omitInitialBlock,slice.omitFinalBlock,effectiveSession(f)])}
 function selectionEntry(f){const key=selectionSignature(f),old=selectionCache.get(f);if(old&&old.key===key&&old.source===f.rows){perfCounts.selectionHits++;return old}perfCounts.selectionMisses++;const raw=computeRawSliceRows(f),rows=trimIncompleteBlocks(f,raw),entry={key,source:f.rows,raw,rows};selectionCache.set(f,entry);return entry}
@@ -113,7 +113,7 @@ function sliceFile(f,calculate=true){
  }
  if(blockTrimEnabled(f)){const raw=rawSliceRows(f);if(rows[0]!==raw[0])first=rows[0]?.t??NaN;if(rows.at(-1)!==raw.at(-1))last=rows.at(-1)?.t??NaN;}
  out.alignedStart=first;out.observedStart=first;out.alignedEnd=last;
- entry.preview=out;}out.meta=f.meta;out.status=f.status;out.name=f.name; if(calculate){if(entry.metrics){perfCounts.metricHits++;out.m=entry.metrics.m;out.windows=entry.metrics.windows}else{const t=performance.now();calc(out);perfCounts.metricMs+=performance.now()-t;perfCounts.metricMisses++;entry.metrics={m:out.m,windows:out.windows}}}return out;
+ sliceSourceRows.set(out,f.rows);entry.preview=out;}out.meta=f.meta;out.status=f.status;out.name=f.name; if(calculate){if(entry.metrics){perfCounts.metricHits++;out.m=entry.metrics.m;out.windows=entry.metrics.windows}else{const t=performance.now();calc(out);perfCounts.metricMs+=performance.now()-t;perfCounts.metricMisses++;entry.metrics={m:out.m,windows:out.windows}}}return out;
 }
 function meetsWindow(f,checkLength=false){
  const p=profile(f),{start,end}=alignedBounds(f);

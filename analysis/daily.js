@@ -1,22 +1,33 @@
 // Daily analysis: full 18:00–18:00 intervals on the recording clock.
-const DAILY_MS=86400000,DAILY_OFFSET=18*3600000,dailyCache=new WeakMap();
+const DAILY_MS=86400000,DAILY_OFFSET=18*3600000,dailyCache=new WeakMap(),dailyGapCache=new WeakMap();
 function dailyBounds(first,last){
  if(!finite(first)||!finite(last)||last<first)return [];
  const start=Math.ceil((first-DAILY_OFFSET)/DAILY_MS)*DAILY_MS+DAILY_OFFSET,out=[];
  for(let t=start;t+DAILY_MS<=last;t+=DAILY_MS)out.push({start:t,end:t+DAILY_MS,day:out.length+1});
  return out;
 }
-function dailyRecords(f){
- const p=profile(f),first=Math.max(p.first,finite(f.observedStart)?f.observedStart:p.first),last=Math.min(p.last,finite(f.alignedEnd)?f.alignedEnd:p.last);
- const signature=JSON.stringify([first,last,effectiveSession(f),f.secondsOK]),old=dailyCache.get(f.rows);
- if(old&&old.signature===signature){for(const r of old.records)r.meta=f.meta;return old.records}
- const bounds=dailyBounds(first,last),bins=bounds.map(()=>[]),gaps=[];
- let prev=null;
- for(const r of f.rows){
+function dailyGaps(rows){
+ const cached=dailyGapCache.get(rows);if(cached)return cached;
+ const gaps=[];let prev=null;
+ for(const r of rows){
   if(!finite(r.t))continue;
   if(prev&&(r.t<prev.t||r.concat!==prev.concat||r.e==='Startup'||r.t-prev.t>8*3600000))gaps.push([Math.min(prev.t,r.t),Math.max(prev.t,r.t)]);
   prev=r;
-  if(!bounds.length)continue;
+ }
+ dailyGapCache.set(rows,gaps);return gaps;
+}
+function dailyRecords(f){
+ const p=profile(f);
+ // Observation limits may fall between events; use the selection's limits, not its event span.
+ const first=finite(f.observedStart)?f.observedStart:p.first,last=finite(f.alignedEnd)?f.alignedEnd:p.last;
+ const source=sliceSourceRows.get(f)??f.rows;
+ const signature=JSON.stringify([first,last,effectiveSession(f),f.secondsOK]),old=dailyCache.get(f.rows);
+ if(old&&old.source===source&&old.signature===signature){for(const r of old.records)r.meta=f.meta;return old.records}
+ const bounds=dailyBounds(first,last),bins=bounds.map(()=>[]);
+ // Check original rows so clipping cannot hide a gap or restart crossing a day boundary.
+ const gaps=bounds.length?dailyGaps(source):[];
+ for(const r of bounds.length?f.rows:[]){
+  if(!finite(r.t))continue;
   const i=Math.floor((r.t-bounds[0].start)/DAILY_MS);
   if(i>=0&&i<bins.length)bins[i].push(r);
  }
@@ -27,7 +38,7 @@ function dailyRecords(f){
   const r={...f,rows:bins[i],profile:null,observedStart:b.start,alignedStart:b.start,alignedEnd:b.end,dailyDay:b.day,dailyStart:b.start,dailyEnd:b.end};
   calc(r);r.m.Recording_hours=24;records.push(r);
  }
- dailyCache.set(f.rows,{signature,records});return records;
+ dailyCache.set(f.rows,{source,signature,records});return records;
 }
 function dailyDataset(fs){return fs.flatMap(dailyRecords)}
 // Daily metrics come from the daily calculation, not recording-wide metadata.
