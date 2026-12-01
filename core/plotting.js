@@ -22,7 +22,8 @@ function pythonPlotCode(id,data,layout){
    if(arr(t.customdata))row.n=t.customdata[j];
    if(arr(t.marker?.color))row.color=css(t.marker.color[j]);
    if(t.width!==undefined)row.width=at(t.width,j);
-   lines.push('    '+py(row)+',');
+   const formatData=v=>typeof v==='number'&&Number.isFinite(v)?v.toFixed(2):Array.isArray(v)||ArrayBuffer.isView(v)?'['+Array.from(v,formatData).join(', ')+']':v&&typeof v==='object'?'{'+Object.entries(v).map(([k,x])=>py(k)+': '+formatData(x)).join(', ')+'}':py(v);
+   lines.push('    {'+Object.entries(row).map(([k,v])=>py(k)+': '+(k==='trace'?py(v):formatData(v))).join(', ')+'},');
   }
  });
  lines.push(']','df = pd.DataFrame(df)','','# Plot settings — change these to customize the figure.','sns.set_theme(style="ticks", context="notebook")','fig, ax = plt.subplots(figsize=(6, 4))','');
