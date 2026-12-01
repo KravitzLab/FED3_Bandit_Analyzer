@@ -1,6 +1,6 @@
 // FEDViz — core/sidebar.js
 function sidebar(){
- const analysis=view==='Analysis'||view==='Correlational analyses'||view==='PCA'||view==='Circadian'||view==='Meal analysis',qcTab=view==='Quality Control';
+ const analysis=view==='Analysis'||view==='Correlational analyses'||view==='PCA'||view==='Circadian'||view==='Daily Analysis'||view==='Meal analysis',qcTab=view==='Quality Control';
  document.querySelectorAll('#plotSidebarOptions > .field').forEach(el=>el.style.display=analysis?'':'none');
  if(!analysis){$('analysisFilters').innerHTML=qcTab?exclusionPanel():'';if(qcTab)bindExclusions();return}
  let c=cols();for(let [id,val,set] of [['plotQuickGroup',gx,v=>{gx=v;autoGroup=false}],['plotQuickGroupSecond',gh,v=>{gh=v;autoSex=false}]]){let el=$(id);el.innerHTML=opts(uniq(['',...c,...(val?[val]:[])]),val);el.options[0].textContent=id==='plotQuickGroup'?'All recordings':'None';el.onchange=()=>{set(el.value);render()}}

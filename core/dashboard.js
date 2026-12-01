@@ -1,6 +1,6 @@
 // FEDViz — core/dashboard.js
 function dashboard(){stopQCPlots();$('body').querySelectorAll('.js-plotly-plot').forEach(el=>Plotly.purge(el));
- const analysis=view==='Analysis'||view==='Correlational analyses'||view==='PCA'||view==='Circadian'||view==='Meal analysis';if(analysis)$('summary').textContent='';else updateSummary();
+ const analysis=view==='Analysis'||view==='Correlational analyses'||view==='PCA'||view==='Circadian'||view==='Daily Analysis'||view==='Meal analysis';if(analysis)$('summary').textContent='';else updateSummary();
  for(const id of ['pngZip','pdf','metricsCSV'])$(id).style.display=analysis?'':'none';
  $('exportUpdatedKey').style.display=view==='Quality Control'&&files.length?'':'none';
  $('circCSV').style.display=view==='Circadian'?'':'none';$('circCSV').disabled=true;
@@ -16,6 +16,7 @@ function dashboard(){stopQCPlots();$('body').querySelectorAll('.js-plotly-plot')
  const available=new Set(availableMetricNames(fs));if(Array.isArray(metricPrefs[protocolMode()]))picked=[...metricPrefs[protocolMode()]];picked=[...defaultMetrics.filter(m=>picked.includes(m)),...picked.filter(m=>!defaultMetrics.includes(m))].filter(m=>available.has(m));
  for(const id of ['pngZip','pdf','metricsCSV'])$(id).disabled=!fs.length;
  if(!fs.length){showEmptyAnalysis();return}
+ if(view==='Daily Analysis'){dailyAnalysis(fs);return}
  if(view==='Circadian'){circadian(fs);return}
  if(view==='Meal analysis'){mealAnalysis(fs);return}
  if(view==='Correlational analyses'){correlationMatrix(fs);return}
