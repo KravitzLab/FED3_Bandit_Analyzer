@@ -77,6 +77,7 @@ function circadian(fs){
     const rgba='rgba('+[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)).join(',')+',0.15)',dash=gh?['solid','dash','dot','dashdot'][uniqueGroups(profiles.map(o=>o.f),gh).indexOf(hue)%4]:'solid';
     traces.push({x:hours,y:stats.map(v=>finite(v.ci)?v.m-v.ci:null),mode:'lines',line:{width:0},showlegend:false,hoverinfo:'skip',legendgroup:name},{x:hours,y:stats.map(v=>finite(v.ci)?v.m+v.ci:null),mode:'lines',line:{width:0},fill:'tonexty',fillcolor:rgba,showlegend:false,hoverinfo:'skip',legendgroup:name},{x:hours,y:stats.map(v=>finite(v.m)?v.m:null),customdata:stats.map(v=>v.n),mode:'lines',name:name+' (n='+Math.min(...stats.map(v=>v.n))+'–'+Math.max(...stats.map(v=>v.n))+')',legendgroup:name,line:{color:c,width:2,dash},text:hours.map(h=>String(h%24).padStart(2,'0')+':00'),hovertemplate:'Clock hour %{text}: %{y:.2f}<br>n=%{customdata}<extra>%{fullData.name}</extra>'});
    }
+   $(id).dataset.helpMetric=metric;$(id).dataset.helpContext='circHour';
    circPhasePlot(id+'Phase',profiles,metric,circMetricLabel(metric,true));
    plot(id,traces,'Clock time (hours)',label,{legend:{orientation:'h',x:.5,xanchor:'center',y:1.04,yanchor:'bottom'},margin:{l:75,r:30,t:65,b:60},xaxis:{title:'Clock time (hours)',range:[6,30],tickmode:'array',tickvals:[6,10,14,18,22,26,30],ticktext:['06:00','10:00','14:00','18:00','22:00','02:00','06:00'],showgrid:false,showline:true,zeroline:false},yaxis:{title:label,rangemode:'tozero',showgrid:false,showline:true,zeroline:false},shapes:[circLightsOff-24,circLightsOff,circLightsOff+24].map(h=>[Math.max(6,h),Math.min(30,h+12)]).filter(([a,b])=>b>a).map(([x0,x1])=>({type:'rect',xref:'x',yref:'paper',x0,x1,y0:0,y1:1,fillcolor:'#999999',opacity:.15,line:{width:0},layer:'below'}))});
   });
@@ -84,6 +85,7 @@ function circadian(fs){
  drawCircadian();
 }
 function circPhasePlot(id,profiles,metric,label){
+ $(id).dataset.helpMetric=metric;$(id).dataset.helpContext='circPhase';
  const groups=uniqueGroups(profiles.map(o=>o.f),gx),hues=uniqueGroups(profiles.map(o=>o.f),gh),data=[],ticks=[],labels=[];
  const phase=(o,p)=>{let sum=0,weight=0;for(let i=0;i<12;i++){const b=o.clock[(circLightsOff+12+p*12+i)%24];sum+=b.sums[metric]||0;weight+=b.weights[metric]||0}return weight>0?sum/weight*(circCountMetrics.has(metric)?12:1):NaN};
  for(let gi=0;gi<groups.length;gi++)for(let p=0;p<2;p++){const g=groups[gi],x=gi*3+p,ps=profiles.filter(o=>group(o.f,gx)===g);ticks.push(x);const vals=ps.map(o=>phase(o,p)).filter(finite);labels.push((p?'Night':'Day')+'<br><span style="font-size:10px">n='+vals.length+'</span>');data.push({type:'bar',x:[x],y:[mean(vals)],marker:{color:color(g)},opacity:.45,showlegend:false,hovertemplate:(p?'Night':'Day')+' '+esc(g)+': %{y:.2f}<extra></extra>'});}
