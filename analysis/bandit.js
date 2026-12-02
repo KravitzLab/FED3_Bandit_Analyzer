@@ -26,7 +26,7 @@ function reversalMetrics(rows){
 }
 
  // Five-lag signed rewarded/unrewarded choice model. Ridge penalty prevents separation.
- const historyCache=new WeakMap(),HISTORY_LAGS=5,HISTORY_RIDGE=1;
+ const historyCache=new WeakMap(),historyEligibilityCache=new WeakMap(),HISTORY_LAGS=5,HISTORY_RIDGE=1;
  function historyDesign(rows){
   const a=trials(rows),out=[];
   for(let i=HISTORY_LAGS;i<a.length;i++){const x=[1,...Array(2*HISTORY_LAGS).fill(0)];let ok=true;
@@ -47,7 +47,9 @@ function reversalMetrics(rows){
  function choiceHistory(rows){
   if(historyCache.has(rows))return historyCache.get(rows);
   const data=historyDesign(rows),cut=Math.floor(data.length*.7),train=data.slice(0,cut),test=data.slice(cut).filter(r=>r.index>=(data[cut-1]?.index??0)+HISTORY_LAGS+1),both=a=>a.filter(r=>r.y).length>=5&&a.filter(r=>!r.y).length>=5;
-  let result=null;if(train.length>=70&&test.length>=30&&both(train)&&both(test)){const b=historyFit(train);if(b){const auc=historyAUC(test.map(r=>r.y),test.map(r=>historyDot(r.x,b)));if(finite(auc))result={b,auc,train:train.length,test:test.length}}}
+  const tooShort=train.length<70||test.length<30;
+  historyEligibilityCache.set(rows,tooShort?'short':!both(train)||!both(test)?'choice balance':'fit');
+  let result=null;if(!tooShort&&both(train)&&both(test)){const b=historyFit(train);if(b){const auc=historyAUC(test.map(r=>r.y),test.map(r=>historyDot(r.x,b)));if(finite(auc))result={b,auc,train:train.length,test:test.length}}}
   historyCache.set(rows,result);return result;
  }
  function choiceHistoryPlots(fs){
@@ -58,5 +60,12 @@ function reversalMetrics(rows){
   plot('choiceHistory',traces,'Previous choice (lag)','Logistic coefficient',{height:370,margin:{l:65,r:15,t:65,b:55},legend:{orientation:'h',x:.5,xanchor:'center',y:1.05,yanchor:'bottom',groupclick:'togglegroup'},xaxis:{title:'Previous choice (lag)',tickvals:x,range:[-5.3,-.7],showgrid:false},yaxis:{title:'Logistic coefficient',zeroline:true,showgrid:false}});
   plotMetric('choiceHistoryAUC','ChoiceHistory_AUC',fs,{height:370,yaxis:{title:'Held-out ROC AUC',range:[0,1],showgrid:false},shapes:[chanceLine]});
   $('historyCoverage').textContent=fits.length+' of '+fs.length+' recordings eligible';
+  const omitted=fs.length-fits.length,short=fs.filter(f=>historyEligibilityCache.get(f.rows)==='short').length,other=omitted-short;
+  const minGroup=Math.min(...uniqueGroups(fs,gx).map(g=>fits.filter(o=>group(o.f,gx)===g).length));
+  const warning=$('historyWarning'),notes=[];
+  if(short)notes.push(short+' of '+fs.length+' recordings excluded: too few eligible trials (minimum 70 training and 30 test trials after the buffer).');
+  if(other)notes.push(other+' additional recording'+(other===1?'':'s')+' excluded due to insufficient left/right choices or model fitting failure.');
+  if(omitted||minGroup<10)notes.push('Interpret results carefully, especially with small numbers of recordings or trials; exclusions may bias group comparisons.');
+  warning.textContent=notes.join(' ');warning.hidden=!notes.length;
   bind('historyCSV',()=>save('FEDViz_choice_history',fs.map(f=>{const m=choiceHistory(f.rows);return {filename:f.name,...f.meta,ChoiceHistory_AUC:m?.auc??NaN,Training_trials:m?.train??0,Test_trials:m?.test??0,Intercept:m?.b[0]??NaN,...Object.fromEntries(x.flatMap((_,i)=>[['Rewarded_lag_'+(i+1),m?.b[i+1]??NaN],['Unrewarded_lag_'+(i+1),m?.b[i+1+HISTORY_LAGS]??NaN]]))}})));
  }
