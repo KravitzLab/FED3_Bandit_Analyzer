@@ -31,7 +31,6 @@ function correlationMatrix(fs){
   const extraTitleSpace=Math.max(0,groups.length-1)*15;
   plotWithCode(id,traces,{height:(large?300:245)+extraTitleSpace,margin:{l:60,r:15,t:48+extraTitleSpace,b:large?85:55,autoexpand:false},font:{size:10},xaxis:{...ax(a),automargin:false},yaxis:{...ax(b),automargin:false},title:{text:label,font:{size:11},y:0.97,yanchor:'top',xref:'paper',yref:'container'},showlegend:large,legend:{orientation:'h',y:-.25},uirevision:JSON.stringify([a,b])},{responsive:true,displaylogo:false});
  }
- if(ms.length<=5){if(retainedPreview?.querySelector('#corrDetail')?._fullLayout)Plotly.purge(retainedPreview.querySelector('#corrDetail'));content.innerHTML='<div style="overflow:auto"><div class="correlation-grid" style="grid-template-columns:repeat('+ms.length+', minmax(245px,1fr));min-width:'+(ms.length*245)+'px">'+ms.map((m,i)=>ms.map((_,j)=>i<j?'<div></div>':i===j?'<div class="correlation-diagonal">'+esc(axisLabel(m))+'</div>':'<div id="corr_'+i+'_'+j+'"></div>').join('')).join('')+'</div></div>';for(const [key,p] of pairs)preview('corr_'+key.replace(',','_'),p);return}
  content.innerHTML='<div class="corr-heat-layout"><div class="corr-heat-main">'+sets.map((s,i)=>'<h3>'+esc(s.name)+'</h3><div id="corrHeat'+i+'"></div>').join('')+'</div><aside id="corrPreview" class="corr-preview-side"><p>Click a heatmap cell to preview its scatterplot.</p><div id="corrDetail"></div></aside></div>';
  if(retainedPreview)$('corrPreview').replaceWith(retainedPreview);
  const labels=ms.map(axisLabel);
@@ -49,5 +48,6 @@ function correlationMatrix(fs){
   })});
   wrap.append(table);el.append(wrap);const legend=document.createElement('div');legend.className='corr-heat-legend';legend.innerHTML='<span>−1</span><span class="corr-heat-gradient"></span><span>+1</span><span> Pearson r</span>';el.append(legend);
  });
- if(correlationSelectedPair){const [a,b]=correlationSelectedPair.map(m=>ms.indexOf(m));if(a>=0&&b>=0&&a!==b)openCell(a,b);else{correlationSelectedPair=null;const box=$('corrPreview'),old=$('corrDetail');if(old?._fullLayout)Plotly.purge(old);box.innerHTML='<p>Click a heatmap cell to preview its scatterplot.</p><div id="corrDetail"></div>'}}
+ if(ms.length===2)openCell(1,0);
+ else if(correlationSelectedPair){const [a,b]=correlationSelectedPair.map(m=>ms.indexOf(m));if(a>=0&&b>=0&&a!==b)openCell(a,b);else{correlationSelectedPair=null;const box=$('corrPreview'),old=$('corrDetail');if(old?._fullLayout)Plotly.purge(old);box.innerHTML='<p>Click a heatmap cell to preview its scatterplot.</p><div id="corrDetail"></div>'}}
 }
