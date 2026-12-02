@@ -14,7 +14,7 @@ function dashboard(){stopQCPlots();$('body').querySelectorAll('.js-plotly-plot')
    gh=levels.size>1?'Sex':'';
    $('plotQuickGroupSecond').value=gh;
  }
- const available=new Set(availableMetricNames(fs));if(Array.isArray(metricPrefs[protocolMode()]))picked=[...metricPrefs[protocolMode()]];picked=[...defaultMetrics.filter(m=>picked.includes(m)),...picked.filter(m=>!defaultMetrics.includes(m))].filter(m=>available.has(m));
+ const available=new Set(availableMetricNames(fs));const prefKey=view==='Daily Analysis'?'Daily:'+protocolMode():protocolMode();if(Array.isArray(metricPrefs[prefKey]))picked=[...metricPrefs[prefKey]];picked=[...defaultMetrics.filter(m=>picked.includes(m)),...picked.filter(m=>!defaultMetrics.includes(m))].filter(m=>available.has(m));
  for(const id of ['pngZip','pdf','metricsCSV'])$(id).disabled=!fs.length;
  if(!fs.length){showEmptyAnalysis();return}
  if(view==='Daily Analysis'){dailyAnalysis(fs);reportAnalyzedRecordings(fs.filter(f=>dailyRecords(f).length));return}
