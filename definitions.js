@@ -93,6 +93,19 @@ const metricDefinitions=[
     "How well was the mouse performing just before the reward contingencies switched? We average accuracy across the ten choices before the final pre-switch choice, which is excluded. A reversal must have eleven choices on either side with a stable rewarded side within each block and no segment boundary. Despite its original name, this is not the highest accuracy observed."
    ],
    [
+    "PostReversalAccuracy5",
+    "Mean accuracy over first 5 choices after each switch",
+    "Only reversals with five observed post-switch choices contribute."
+   ],
+   ["Reversal_cost","Mean pre-switch accuracy minus post-switch accuracy","Matched ten-choice windows; final pre-switch choice excluded."],
+   ["Perseveration_choices","Mean number of old-side choices before first new-side choice","Only switches where a new-side choice is observed; censored switches excluded."],
+   ["Trials_to_criterion","Mean choices to first 4 correct in 5","Only switches reaching criterion contribute; report Criterion_reversals alongside."],
+   ["Bandit_reversals","Count of observed rich-side switches","Within recording segments."],
+   ["Bandit_reversals_eligible","Count of matched ten-choice windows","Final pre-switch choice excluded."],
+   ["PostReversal_n","Count of switches with five post-switch choices","Denominator for post-reversal accuracy."],
+   ["Perseveration_observed","Count of switches with a new-side choice","Denominator for perseveration."],
+   ["Criterion_reversals","Count of switches reaching criterion","Denominator for trials to criterion."],
+   [
     "Win-stay",
     "N(rewarded choice followed by same port) / N(eligible rewarded choices)",
     "After earning a pellet, how often did the mouse choose the same port again? For example, 0.75 means it stayed on 75% of eligible rewarded choices. We compare consecutive choices in the same recording segment, no more than ten minutes apart for rewarded choices. A Pellet event within two minutes of the earlier choice and before the next choice marks it as rewarded. Restarts break the pairing."
