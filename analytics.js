@@ -41,7 +41,7 @@ const fedAnalytics=(()=>{
  }
  function refresh(){
   const cb=document.getElementById('fedAnalyticsConsent'),status=document.getElementById('fedAnalyticsStatus');
-  cb.checked=enabled();cb.disabled=privacySignal()||location.origin!=='https://kravitzlab.github.io';
+  cb.checked=enabled();document.getElementById('fedAnalyticsToggleLabel').textContent=cb.checked?'Click here to turn it off':'Click here to turn it on';cb.disabled=privacySignal()||location.origin!=='https://kravitzlab.github.io';
   status.textContent=privacySignal()?'Browser privacy signal detected: reporting is disabled.':location.origin!=='https://kravitzlab.github.io'?'Reporting is disabled outside the hosted site.':enabled()?'Anonymous usage reporting is enabled.':'Anonymous usage reporting is off.';
  }
  function init(){
