@@ -2,8 +2,8 @@
 function demo(){
  if(files.length)return;demoMode=true;
  const start=Date.UTC(2025,0,1,18),duration=48*3600000;
- for(let s=0;s<8;s++){
-  let rows=['DateTime,Event,Prob_left,Prob_right,High_prob_poke,Pellet_Count,Left_Poke_Count,Right_Poke_Count,Session_Type,Poke_Time,Retrieval_Time'],l=0,r=0,p=0,seed=135+s,qL=.5,qR=.5,alpha=s<4?.30+.025*s:.12+.015*(s-4),beta=5.5,lapse=.05;
+ for(let s=0;s<40;s++){
+  let rows=['DateTime,Event,Prob_left,Prob_right,High_prob_poke,Pellet_Count,Left_Poke_Count,Right_Poke_Count,Session_Type,Poke_Time,Retrieval_Time'],l=0,r=0,p=0,seed=135+s,qL=.5,qR=.5,alpha=s<20?.30+.075*s/19:.12+.045*(s-20)/19,beta=5.5,lapse=.05;
   let rand=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296);
   rand();const n=380+Math.floor(rand()*41),times=[];
   // Roughly half of trials occur in rapid bouts; remaining trials are dispersed.
@@ -35,8 +35,8 @@ function demo(){
    if(reward){p++;row(t+1000,'Pellet',rich,'',(.1+rand()*3).toFixed(2))}
   }
   row(duration,'Status',Math.floor(p/20)%2?'Right':'Left');
-  let f=parse('Demo'+(s+1)+'_'+(s%2?'m':'f')+'_Demo_'+(s<4?'WT':'Het')+'_session.csv',rows.join('\n'));
-  f.meta={Session_type:'Bandit',Group:s<4?'Ctrl':'OW',Exclude:''};f.baseMeta={...f.meta};files.push(f);
+  let f=parse('Synthetic'+String(s+1).padStart(2,'0')+'_'+(s%2?'m':'f')+'_Synthetic_'+(s<20?'Ctrl':'OW')+'_session.csv',rows.join('\n'));
+  f.meta={Session_type:'Bandit',Group:s<20?'Ctrl':'OW',Exclude:''};f.baseMeta={...f.meta};files.push(f);
  }
  applyProtocolPreferences();render();
 }
