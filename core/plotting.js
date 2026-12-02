@@ -11,8 +11,31 @@ function reorderPlotGroups(shown,from,to,column){
  for(const g of all)if(!Object.prototype.hasOwnProperty.call(colors,g))colors[g]=color(g);
  const present=new Set(shown);let i=0;
  groupOrders.set(column,all.map(g=>present.has(g)?next[i++]:g));
- savePreferences();render();
+ savePreferences();refreshGroupPlots(true);
 }
+// Keep the viewport and sidebar state stable during cosmetic group changes.
+function refreshGroupPlots(reorder=false){
+ const scroller=document.querySelector('.app-scroll'),body=$('body');
+ const top=scroller?.scrollTop??0,left=scroller?.scrollLeft??0;
+ const metricScroll=document.querySelector('#analysisFilters .metric-scroll');
+ const metricTop=metricScroll?.scrollTop??0;
+ const expanded=document.querySelector('#analysisFilters details')?.open;
+ const oldMin=body.style.minHeight,oldAnchor=scroller?.style.overflowAnchor??'';
+ if(scroller)scroller.style.overflowAnchor='none';
+ body.style.minHeight=body.getBoundingClientRect().height+'px';
+ const pending=[];
+ const previous=groupPlotRefreshPending;groupPlotRefreshPending=pending;
+ try{
+  if(reorder){sidebar();const details=document.querySelector('#analysisFilters details');if(details&&expanded!==undefined)details.open=expanded;const list=document.querySelector('#analysisFilters .metric-scroll');if(list)list.scrollTop=metricTop;}
+  dashboard();
+ }finally{
+  groupPlotRefreshPending=previous;
+  if(scroller){scroller.scrollTop=top;scroller.scrollLeft=left}
+  const settle=()=>{body.style.minHeight=oldMin;if(scroller){scroller.scrollTop=top;scroller.scrollLeft=left;scroller.style.overflowAnchor=oldAnchor}};
+  Promise.allSettled(pending).then(settle);
+ }
+}
+let groupPlotRefreshPending=null;
 function plot(id,data,x,y,extra={},exportData=null){if(!data.some(t=>(t.x||t.y||[]).length)){ $(id).innerHTML='<p>No eligible observations for this view.</p>';return}plotWithCode(id,data,{height:370,margin:{l:75,r:30,t:25,b:85},font:{family:'Inter, Arial',color:'#21364c'},colorway:palette,legend:{orientation:'h',y:-.24},xaxis:{title:x,showline:true,showgrid:false,zeroline:false,automargin:true},yaxis:{title:y,showline:true,showgrid:false,zeroline:false,automargin:true},...extra},{responsive:true,displayModeBar:false,displaylogo:false,toImageButtonOptions:{format:'png',scale:3,filename:'FED3_'+id},modeBarButtonsToAdd:[{name:'Download SVG',icon:Plotly.Icons.disk,click:gd=>Plotly.downloadImage(gd,{format:'svg',filename:'FED3_'+id+'_'+plotDownloadStamp()})}]},exportData)}
 
 // Export the actual displayed trace values (including individual points, CIs and fits).
@@ -122,6 +145,7 @@ function plotWithCode(id,data,layout,config={},exportData=null){
  const token={};plotCodeRequests.set(el,token);
  const existing=el.querySelector('.fed-plot-code');if(existing)existing.remove();
  const result=Plotly.newPlot(el,data,layout,{...config,displayModeBar:false});
+ if(groupPlotRefreshPending)groupPlotRefreshPending.push(Promise.resolve(result));
  Promise.resolve(result).then(()=>{
   if(!el.isConnected||plotCodeRequests.get(el)!==token)return;
   const button=document.createElement('button');button.type='button';button.className='fed-plot-code';button.textContent='Export plot code';button.title='Download Python script with the plotted dataframe and code';

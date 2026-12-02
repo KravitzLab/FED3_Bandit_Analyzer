@@ -21,7 +21,7 @@ function openGroupColorPicker(anchor,g){
  function close(){panel.remove();anchor.setAttribute('aria-expanded','false');document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',escape);window.removeEventListener('resize',close);document.removeEventListener('scroll',close,true);activeGroupColorPicker=null}
  function outside(e){if(!panel.contains(e.target)&&!anchor.contains(e.target))close()}
  function escape(e){if(e.key==='Escape'){close();anchor.focus()}}
- function apply(c){if(!/^#[0-9a-f]{6}$/i.test(c))return;colors[g]=c;anchor.style.setProperty('--swatch',c);close();savePreferences();dashboard()}
+ function apply(c){if(!/^#[0-9a-f]{6}$/i.test(c))return;colors[g]=c;anchor.style.setProperty('--swatch',c);close();savePreferences();refreshGroupPlots()}
  activeGroupColorPicker={anchor,close};document.addEventListener('pointerdown',outside,true);document.addEventListener('keydown',escape);window.addEventListener('resize',close);document.addEventListener('scroll',close,true);
  panel.querySelectorAll('[data-swatch]').forEach(b=>b.onclick=()=>apply(b.dataset.swatch));
  panel.querySelector('form').onsubmit=e=>{e.preventDefault();let c=panel.querySelector('input').value.trim();apply(c.startsWith('#')?c:'#'+c)};
@@ -71,7 +71,7 @@ function bindSidebarGroupOrder(groups,column){
   }
   row.querySelector('.fed-order-handle').addEventListener('keydown',e=>{
    if(e.key!=='ArrowUp'&&e.key!=='ArrowDown')return;e.preventDefault();const j=i+(e.key==='ArrowUp'?-1:1);
-   if(j<0||j>=groups.length)return;reorderPlotGroups(groups,i,j,column);document.querySelector('#analysisFilters [data-group-order="'+j+'"] .fed-order-handle')?.focus();
+   if(j<0||j>=groups.length)return;reorderPlotGroups(groups,i,j,column);document.querySelector('#analysisFilters [data-group-order="'+j+'"] .fed-order-handle')?.focus({preventScroll:true});
   });
  }
  parent.addEventListener('pointermove',move);
