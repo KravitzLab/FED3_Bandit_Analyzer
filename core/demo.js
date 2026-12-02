@@ -35,8 +35,8 @@ function demo(){
    if(reward){p++;row(t+1000,'Pellet',rich,'',(.1+rand()*3).toFixed(2))}
   }
   row(duration,'Status',Math.floor(p/20)%2?'Right':'Left');
-  let f=parse('Synthetic'+String(s+1).padStart(2,'0')+'_'+(s%2?'m':'f')+'_Synthetic_'+(s<20?'Ctrl':'OW')+'_session.csv',rows.join('\n'));
-  f.meta={Session_type:'Bandit',Group:s<20?'Ctrl':'OW',Exclude:''};f.baseMeta={...f.meta};files.push(f);
+  let f=parse('Synthetic'+String(s+1).padStart(2,'0')+'_'+(s%2?'m':'f')+'_Synthetic_'+(s<20?'Control':'Drug')+'_session.csv',rows.join('\n'));
+  f.meta={Session_type:'Bandit',Group:s<20?'Control':'Drug',Exclude:''};f.baseMeta={...f.meta};files.push(f);
  }
  applyProtocolPreferences();render();
 }
