@@ -2,11 +2,23 @@
 const modeTrials=f=>!(f?isFreeFeed(f):freeFeedOnly())&&['Trials','Both'].includes(slice.mode),modeTime=()=>['Time','Both'].includes(slice.mode);
 // Use the first occurrence of the selected clock time at or after recording start.
 const SYNC_DAY=86400000,SYNC_MIN=60000;
-function defaultSynchronization(fs){
+function shortAlignmentSummary(fs){
  const durations=fs.map(f=>profile(f).minutes).filter(v=>finite(v)&&v>=0);
- return durations.some(v=>v<24*60)?'None':'ClockTime';
+ const short=durations.filter(v=>v<24*60).length;
+ return {short,total:durations.length,many:short>0&&short/durations.length>=0.25};
+}
+function defaultSynchronization(fs){
+ const {short}=shortAlignmentSummary(fs);
+ return short?'None':'ClockTime';
+}
+let alignmentDatasetRows=null,alignmentDatasetProtocol='';
+function resetAlignmentForNewDataset(fs){
+ const rows=fs.map(f=>f.rows);
+ const changed=!alignmentDatasetRows||alignmentDatasetProtocol!==selectedProtocol||rows.length!==alignmentDatasetRows.length||rows.some((r,i)=>r!==alignmentDatasetRows[i]);
+ if(changed){alignmentDatasetRows=rows;alignmentDatasetProtocol=selectedProtocol;if(shortAlignmentSummary(fs).many){slice.syncManual=false;slice.syncMode='None';slice.syncDay=null}}
 }
 function applyDefaultSynchronization(fs=selectedFiles()){
+ resetAlignmentForNewDataset(fs);
  if(!slice.syncManual&&fs.length){slice.syncMode=defaultSynchronization(fs);slice.syncDay=null;}
 }
 function syncActive(){return slice.syncMode!=='None'}
@@ -162,7 +174,8 @@ function slicer(){
  const candidates=selectedFiles().filter(f=>!qc.excludeRTC||!rtcIssues(f).length),fs=candidates.filter(f=>!(overrides.get(f.name)??keyExcludes(f))),all=candidates.map(profile);
  const nt=maximum(all.map(p=>p.trials),1),hours=maximum(all.map(p=>p.minutes/60),0.01);
  const trialMax=Math.max(300,slice.trialN??300,25*Math.ceil(nt/25)),hourMax=Math.max(36,slice.timeN??36,12*Math.ceil(hours/12));
- const firsts=all.map(p=>p.first).filter(finite);
+ const firsts=all.map(p=>p.first).filter(finite),shortAlignment=shortAlignmentSummary(selectedFiles());
+ const alignmentWarning=shortAlignment.short+' of '+shortAlignment.total+' recordings are shorter than 24 hours. Clock-time alignment may discard much of the data or exclude recordings entirely. We recommend leaving alignment off.';
  function windowControl(key,title,label,max,step){
   const edge=slice[key+'Edge']??'';
   const options=[['','No limit'],['First','First'],['Last','Last']].map(([value,text])=>
@@ -188,6 +201,7 @@ function slicer(){
       </div>
      </div>
     </div>
+    ${shortAlignment.many?`<p class="circadian-duration-warning" role="status" style="margin:8px 0 0">${esc(alignmentWarning)}</p>`:''}
    </fieldset>
    <fieldset class="selection-card selection-limit-stage">
     <legend>2. Analysis limits</legend>
@@ -251,7 +265,7 @@ function slicer(){
   $('shortCount').textContent=notes.length?notes.join(' · '):'';
  }
  function updateMode(){slice.mode=slice.trialEdge?(slice.timeEdge?'Both':'Trials'):(slice.timeEdge?'Time':'All data')}
- $('sliceSync').onchange=e=>{slice.syncManual=true;slice.syncMode=e.target.checked?'ClockTime':'None';if(syncActive()&&slice.trialEdge&&slice.timeEdge)slice.trialEdge=slice.timeEdge;updateMode();refresh()};
+ $('sliceSync').onchange=e=>{if(e.target.checked&&shortAlignment.many&&!confirm(alignmentWarning+'\n\nAlign anyway?')){e.target.checked=false;return}slice.syncManual=true;slice.syncMode=e.target.checked?'ClockTime':'None';if(syncActive()&&slice.trialEdge&&slice.timeEdge)slice.trialEdge=slice.timeEdge;updateMode();refresh()};
  $('syncMinute').oninput=e=>{slice.syncManual=true;slice.syncMinute=+e.target.value;$('syncMinuteValue').textContent=clockLabel(slice.syncMinute)};
  $('syncMinute').onchange=refresh;
  $('includeShort').onchange=e=>{slice.requireFull=!e.target.checked;refresh()};
