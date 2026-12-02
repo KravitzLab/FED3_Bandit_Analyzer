@@ -111,6 +111,9 @@ const metricDefinitions=[
    ["Perseveration_observed","Count of switches with a new-side choice","Denominator for perseveration."],
    ["Criterion_reversals","Count of switches reaching criterion","Denominator for trials to criterion."],
    [
+    "ChoiceHistory_AUC","ROC area under the curve on chronologically held-out choices","Five-lag ridge logistic model trained on the first 70% of eligible choices, with a five-trial purge before testing. AUC quantifies prediction of left versus right choice, not task accuracy. Undefined when eligibility criteria are not met."
+   ],
+   [
     "Win-stay",
     "N(rewarded choice followed by same port) / N(eligible rewarded choices)",
     "After earning a pellet, how often did the mouse choose the same port again? For example, 0.75 means it stayed on 75% of eligible rewarded choices. We compare consecutive choices in the same recording segment, no more than ten minutes apart for rewarded choices. A Pellet event within two minutes of the earlier choice and before the next choice marks it as rewarded. Restarts break the pairing."
