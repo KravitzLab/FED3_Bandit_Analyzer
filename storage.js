@@ -57,7 +57,8 @@ function updateDatasetButtons(){
  const loaded=files.length>0;
  load.hidden=loaded; $('loadSampleData').hidden=loaded;
  $('alternateLoaders').hidden=loaded;
- forget.hidden=!datasetAvailable;forget.disabled=datasetBusy;
+ forget.hidden=loaded||!datasetAvailable;forget.disabled=datasetBusy;
+ $('datasetCacheStatus').hidden=loaded;
  $('clearBtn').hidden=!files.length;
  $('uploadActionsDivider').hidden=!files.length&&!datasetAvailable;
 }
