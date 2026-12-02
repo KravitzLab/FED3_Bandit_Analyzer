@@ -93,7 +93,7 @@ function dailyAnalysis(fs){
     if(dailyShowRaw&&x.length)data.push({type:'scatter',mode:'markers',x,y,text,showlegend:false,marker:{color:c,symbol:['circle','x','diamond','square'][hi%4],size:6,opacity:.6},hovertemplate:'%{text}<br>%{y:.3g}<extra></extra>'});
    }
   }
-  $('dailyMetric'+i).dataset.metric=m;
+  $('dailyMetric'+i).dataset.metric=m;$('dailyMetric'+i).dataset.helpMetric=m;$('dailyMetric'+i).dataset.helpContext='daily';
   plot('dailyMetric'+i,data,'Day',axisLabel(m),{height:330,barmode:'overlay',margin:{l:60,r:12,t:45,b:70},annotations,legend:{orientation:'h',y:1.04,yanchor:'bottom'},xaxis:{title:'Day',tickmode:'array',tickvals:ticks,ticktext:ticks.map(d=>String(d)),tickangle:0,ticklabelposition:'outside',ticklen:20,tickcolor:'rgba(0,0,0,0)',ticks:'outside',showgrid:false},yaxis:{title:axisLabel(m),showgrid:false,rangemode:'tozero',...(m==='Recording_hours'?{range:[0,25],tickmode:'array',tickvals:[0,12,24]}:m.includes('Accuracy')?{range:[0,1]}:{})},shapes:m==='Recording_hours'?[{type:'line',xref:'paper',x0:0,x1:1,yref:'y',y0:24,y1:24,line:{color:'#4ea3ff',width:2,dash:'dash'}}]:m.includes('Accuracy')?[chanceLine]:[]},{daily:true,showRaw:dailyShowRaw,groups,colors:groups.map(color),label:axisLabel(m),rows,secondary:gh?'secondary_group':null});
  }
 }
