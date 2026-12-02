@@ -29,13 +29,19 @@ function correlationMatrix(fs,preserveSelection=false){
   for(const o of fits){if(!o.fit)continue;const lo=o.x.reduce((a,b)=>Math.min(a,b),Infinity),hi=o.x.reduce((a,b)=>Math.max(a,b),-Infinity);traces.push({type:'scatter',mode:'lines',x:[lo,hi],y:[lo,hi].map(x=>o.fit.intercept+o.fit.slope*x),line:{color:separate?color(o.name):'#454545',width:2},name:esc(o.name)+' fit',showlegend:false})}
   if(large){
    // Explicit bin counts: the bundled Plotly build supports bar traces.
-   const bins=values=>{const lo=values.reduce((a,b)=>Math.min(a,b),Infinity),hi=values.reduce((a,b)=>Math.max(a,b),-Infinity),n=hi>lo?Math.max(3,Math.min(25,Math.ceil(Math.sqrt(values.length)))):1,size=hi>lo?(hi-lo)/n:Math.max(.001,Math.abs(lo)*.05),start=hi>lo?lo:lo-size/2;return {start,size,n,centers:Array.from({length:n},(_,i)=>start+(i+.5)*size)}};
+   const bins=values=>{const lo=values.reduce((a,b)=>Math.min(a,b),Infinity),hi=values.reduce((a,b)=>Math.max(a,b),-Infinity),n=10,size=hi>lo?(hi-lo)/n:Math.max(.001,Math.abs(lo)*.05)/n,start=hi>lo?lo:lo-size*n/2;return {start,size,n,centers:Array.from({length:n},(_,i)=>start+(i+.5)*size)}};
    const counts=(values,b)=>{const out=Array(b.n).fill(0);for(const value of values)out[Math.max(0,Math.min(b.n-1,Math.floor((value-b.start)/b.size)))]++;return out};
+   // Gaussian KDE in count units (density × group N × bin width).
+   const kde=(values,b)=>{if(values.length<2)return null;const m=mean(values),sd=Math.sqrt(values.reduce((s,x)=>s+(x-m)**2,0)/(values.length-1));if(!(sd>0))return null;const bw=Math.max(b.size*.75,1.06*sd*values.length**(-.2)),grid=Array.from({length:101},(_,i)=>b.start+b.n*b.size*i/100),density=grid.map(x=>values.reduce((s,v)=>s+Math.exp(-.5*((x-v)/bw)**2),0)*b.size/(bw*Math.sqrt(2*Math.PI)));return {grid,density}};
    if(valid.length){const xb=bins(valid.map(r=>r.v[a])),yb=bins(valid.map(r=>r.v[b]));
     for(const g of groups){const v=valid.filter(r=>r.g===g);if(!v.length)continue;
-     const base={type:'bar',marker:{color:color(g)},opacity:.55,showlegend:false,name:esc(g)};
-     traces.push({...base,x:xb.centers,y:counts(v.map(r=>r.v[a]),xb),width:xb.size,orientation:'v',xaxis:'x',yaxis:'y2',hovertemplate:'Count: %{y}<extra>%{fullData.name}</extra>'});
-     traces.push({...base,y:yb.centers,x:counts(v.map(r=>r.v[b]),yb),width:yb.size,orientation:'h',xaxis:'x2',yaxis:'y',hovertemplate:'Count: %{x}<extra>%{fullData.name}</extra>'});
+     const base={type:'bar',marker:{color:color(g)},opacity:.32,showlegend:false,name:esc(g)};
+     traces.push({...base,x:xb.centers,y:counts(v.map(r=>r.v[a]),xb),width:xb.size*.94,orientation:'v',xaxis:'x',yaxis:'y2',hovertemplate:'Count: %{y}<extra>%{fullData.name}</extra>'});
+     traces.push({...base,y:yb.centers,x:counts(v.map(r=>r.v[b]),yb),width:yb.size*.94,orientation:'h',xaxis:'x2',yaxis:'y',hovertemplate:'Count: %{x}<extra>%{fullData.name}</extra>'});
+     const kx=kde(v.map(r=>r.v[a]),xb),ky=kde(v.map(r=>r.v[b]),yb),line={type:'scatter',mode:'lines',line:{color:color(g),width:2},showlegend:false,hoverinfo:'skip'};
+     if(kx)traces.push({...line,x:kx.grid,y:kx.density,xaxis:'x',yaxis:'y2'});
+     if(ky)traces.push({...line,x:ky.density,y:ky.grid,xaxis:'x2',yaxis:'y'});
+
     }
    }
   }
