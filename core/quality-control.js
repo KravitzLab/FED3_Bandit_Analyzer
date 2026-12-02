@@ -81,6 +81,8 @@ function computeInvestigationWarnings(f){
  const resets=[['lc','Left'],['rc','Right'],['pc','Pellet']].filter(([k])=>counts[k]).map(([k,n])=>n+' '+counts[k]);
  if(resets.length)out.push(['Counter resets',resets.join(', ')]);
  if(jams)out.push(['Potential pellet jam',jams+' events >50; max '+maxMotor]);
+ const a=f.rows;for(const [k,e] of [['pc','Pellet'],['lc','Left'],['rc','Right']]){let delta=0,events=0,n=0;for(let i=1;i<a.length;i++){const x=a[i-1],y=a[i];if(x.concat!==y.concat||y.e==='Startup'||!finite(x[k])||!finite(y[k])||y[k]<x[k])continue;delta+=y[k]-x[k];events+=+(y.e===e);n++}if(n&&Math.abs(delta-events)>1)out.push(['Counter/event discrepancy',e+': '+delta+' counter increments vs '+events+' events in comparable rows'])}
+ if(isBandit(f)){const m=reversalMetrics(a),b=behavior(a);if(m.Bandit_reversals>0&&m.Bandit_reversals_eligible/m.Bandit_reversals<.5)out.push(['Limited reversal coverage',m.Bandit_reversals_eligible+' of '+m.Bandit_reversals+' switches have matched pre/post windows']);if(!finite(b['Win-stay'])||!finite(b['Lose-shift']))out.push(['Limited strategy data','Win-stay or lose-shift undefined']);}
  return out;
 }
 
