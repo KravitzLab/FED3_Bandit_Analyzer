@@ -32,7 +32,7 @@ function mealAnalysis(fs){
  const vs=good.filter(f=>group(f,gx)===g&&group(f,gh)===h).map(f=>cachedMealData(f).ipi.filter(dt=>dt>0)).filter(a=>a.length);if(!vs.length)continue;
  const hist=vs.map(a=>{let b=Array(n).fill(0);for(const dt of a){let m=dt/60;if(m<low||m>upper)continue;let i=Math.min(n-1,Math.max(0,Math.floor((Math.log10(m)-logLow)/(logHigh-logLow)*n)));b[i]++}return b.map(v=>100*v/a.length)});
  const name=gh?g+' | '+h:g,groupIndex=gh?uniqueGroups(good,gh).indexOf(h)%4:0;
- traces.push({type:'bar',x,width,y:x.map((_,i)=>mean(hist.map(b=>b[i]))),name,legendgroup:name,marker:{color:color(g),pattern:{shape:['','/','x','.'][groupIndex]}},opacity:.45});
+ traces.push({type:'bar',x,width,y:x.map((_,i)=>mean(hist.map(b=>b[i]))),name:name+' (n='+vs.length+')',legendgroup:name,marker:{color:color(g),pattern:{shape:['','/','x','.'][groupIndex]}},opacity:.45});
  // Gaussian KDE in log10(minutes), equally weighted by recording, scaled to percent per histogram bin.
  const weights=new Map(),bw=.12,binWidth=(logHigh-logLow)/n;
  for(const a of vs){const w=1/(vs.length*a.length);for(const dt of a)weights.set(dt,(weights.get(dt)||0)+w);}
