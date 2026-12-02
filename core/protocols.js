@@ -23,7 +23,7 @@ function reconcileProtocols(){
  protocolSignature=signature;
  if(previous!==selectedProtocol)applyProtocolPreferences();applyDefaultSynchronization();
  const panel=$('protocolPicker'),select=$('protocolSelect');
- const banditVariants=uniq(files.filter(isBandit).map(f=>String(f.sessionType||effectiveSession(f)).toLowerCase()).filter(v=>v!=='bandit'));panel.hidden=counts.size<2&&banditVariants.length<2&&!selectedProtocol.startsWith('Bandit mixed')&&selectedProtocol!=='Unknown';
+ panel.hidden=counts.size<2&&!selectedProtocol.startsWith('Bandit mixed')&&selectedProtocol!=='Unknown';
  const options=[...counts.keys()].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
  select.min=0;select.max=Math.max(0,options.length-1);select.step=1;select.value=Math.max(0,options.indexOf(selectedProtocol));
  select.dataset.protocols=JSON.stringify(options);
@@ -32,9 +32,9 @@ function reconcileProtocols(){
  $('protocolSlider').style.width=Math.max(130,Math.max(1,options.length-1)*96+34)+'px';
  $('protocolTicks').innerHTML=options.map((p,i)=>'<button type="button" class="protocol-tick'+(p===selectedProtocol?' selected':'')+'" data-protocol-index="'+i+'" aria-pressed="'+(p===selectedProtocol)+'">'+(esc(p)+' <small>('+counts.get(p)+')</small>')+'</button>').join('');
  $('protocolTicks').querySelectorAll('button').forEach(b=>b.onclick=()=>{select.value=b.dataset.protocolIndex;select.dispatchEvent(new Event('change'))});
- const message=$('protocolMessage');message.classList.toggle('protocol-warning',counts.size>1||banditVariants.length>1||selectedProtocol.startsWith('Bandit mixed')||selectedProtocol==='Unknown');
- const mixedNotice=counts.size>1?'Multiple Session_types detected.\nSelect which to analyze. ':'';
- message.textContent=(selectedProtocol==='Unknown'?'Warning: session type is unknown. Assign Session_type in the metadata key before interpreting behavioral results. ':'')+mixedNotice+(banditVariants.length>1?'Warning: mixed Bandit schedules ('+banditVariants.join(', ')+'). Review before pooling. ':'');
+ const message=$('protocolMessage');message.classList.toggle('protocol-warning',selectedProtocol.startsWith('Bandit mixed')||selectedProtocol==='Unknown');
+ const mixedNotice=counts.size>1?'Select one session type to analyze. ':'';
+ message.textContent=(selectedProtocol==='Unknown'?'Warning: session type is unknown. Assign Session_type in the metadata key before interpreting behavioral results. ':'')+mixedNotice;
  if(selectedProtocol.startsWith('Bandit mixed')){const message=$('protocolMessage');message.textContent=mixedNotice+'This recording type contains multiple reward schedules. '+(approvedMixed.has(selectedProtocol)?'Pooling explicitly approved.':'Pooling is disabled until confirmed.');const button=document.createElement('button');button.type='button';button.textContent=approvedMixed.has(selectedProtocol)?'Revoke pooling approval':'Allow pooling mixed schedules';button.onclick=()=>{if(approvedMixed.has(selectedProtocol))approvedMixed.delete(selectedProtocol);else if(confirm('Analyze recordings containing multiple reward schedules together?'))approvedMixed.add(selectedProtocol);render()};message.append(' ',button)}
  document.querySelector('[data-tab="Analysis"]').textContent=/^Bandit\s+\d+(?:\.\d+)?\/\d+(?:\.\d+)?$/.test(selectedProtocol)?'Bandit Analysis ('+selectedProtocol.replace(/^Bandit\s+/,'').replace('/',':')+')':selectedProtocol==='PR1'&&selectedFiles().some(f=>!/^PR1$/i.test(effectiveSession(f)))?'PR Analysis':selectedProtocol?selectedProtocol+' Analysis':'Analysis';
  const free=freeFeedOnly();for(const tab of document.querySelectorAll('.top-nav [data-panel="plots"]')){tab.disabled=counts.size>1&&!selectedProtocol;if(tab.dataset.tab==='Analysis')tab.hidden=free}if(free&&view==='Analysis')view='Circadian';
