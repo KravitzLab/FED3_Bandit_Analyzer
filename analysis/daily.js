@@ -59,11 +59,11 @@ let dailyShowRaw=false;
 function dailySEM(values){if(values.length<2)return null;const m=mean(values);return Math.sqrt(values.reduce((s,v)=>s+(v-m)**2,0)/(values.length-1)/values.length)}
 function dailyAnalysis(fs){
  const records=dailyDataset(fs),days=uniq(records.map(r=>r.dailyDay)).sort((a,b)=>a-b);
- if(days.length<3){
+ if(days.length<2){
   $('summary').textContent=records.length+' complete recording-days';
   $('metricsCSV').disabled=!records.length;
   $('pngZip').disabled=$('pdf').disabled=true;
-  $('body').innerHTML='<p class="daily-insufficient" role="status">Daily Analysis requires more than 2 complete days (6 pm–6 pm). Only '+days.length+' complete '+(days.length===1?'day is':'days are')+' available in the current selection.</p>';
+  $('body').innerHTML='<p class="daily-insufficient" role="status">Daily Analysis requires at least 2 complete days (6 pm–6 pm). Only '+days.length+' complete '+(days.length===1?'day is':'days are')+' available in the current selection.</p>';
   return;
  }
  const available=new Set(dailyMetricNames(records)),metrics=picked.filter(m=>available.has(m)),groups=uniqueGroups(fs,gx),hues=uniqueGroups(fs,gh),buckets=dailyBuckets(records,metrics,gx,gh),groupColors=new Map(groups.map(g=>[g,color(g)]));
