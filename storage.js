@@ -113,7 +113,7 @@ async function loadLastDataset(){
 async function forgetLastDataset(){
  if(datasetBusy||!confirm('Remove the saved dataset from this browser? Currently loaded recordings will remain open.'))return;
  datasetBusy=true;updateDatasetButtons();
- try{await enqueueDataset(()=>datasetTransaction('readwrite',store=>store.clear()));currentDatasetId=null;datasetAvailable=false;datasetNotice('Saved dataset removed.')}
+ try{await enqueueDataset(()=>datasetTransaction('readwrite',store=>{store.delete('recordings');store.delete('state')}));currentDatasetId=null;datasetAvailable=false;datasetNotice('Saved dataset removed.')}
  catch(e){datasetNotice('Could not remove saved dataset.')}
  finally{datasetBusy=false;updateDatasetButtons()}
 }
@@ -137,6 +137,7 @@ async function saveVizSession(){
  const suggested='FEDViz_'+now.getFullYear()+'-'+pad(now.getMonth()+1)+'-'+pad(now.getDate())+'_'+pad(now.getHours())+'-'+pad(now.getMinutes())+'-'+pad(now.getSeconds())+'.viz';
  try{
   const blob=new Blob([JSON.stringify(sessionSnapshot())],{type:'application/json'});
+  if(document.getElementById('recentSessions')){await saveRecentSession(blob,suggested);return}
   if(typeof window.showSaveFilePicker==='function'){
    let handle;
    try{handle=await window.showSaveFilePicker({suggestedName:suggested,types:[{description:'FEDViz session',accept:{'application/json':['.viz']}}]})}
@@ -184,3 +185,83 @@ async function loadVizSession(file){
  }catch(e){alert('Could not load session: '+e.message)}
 }
 
+
+ // Named sessions are independent of the automatic last-dataset cache.
+ let sessionFolder=null,sessionListGeneration=0;
+ const sessionPrefix='named-session:';
+ function sessionStatus(message){const el=$('recentSessionStatus');if(el)el.textContent=message}
+ async function sessionCacheEntries(){
+  return datasetTransaction('readonly',(store,done)=>{const entries=[];const req=store.openCursor();req.onsuccess=()=>{const cursor=req.result;if(!cursor){done(entries);return}if(typeof cursor.key==='string'&&cursor.key.startsWith(sessionPrefix))entries.push(cursor.value);cursor.continue()}})
+ }
+ async function folderPermission(write=false,ask=false){
+  if(!sessionFolder)return false;
+  const options={mode:write?'readwrite':'read'};
+  return (await sessionFolder.queryPermission(options))==='granted'||(ask&&(await sessionFolder.requestPermission(options))==='granted');
+ }
+ async function refreshRecentSessions(){
+  const list=$('recentSessionList');if(!list)return;
+  const generation=++sessionListGeneration;
+  try{
+   const entries=(await sessionCacheEntries()).map(e=>({...e,location:'browser'}));
+   let folderMessage='Browser-local storage (no folder selected).';
+   if(sessionFolder){
+    folderMessage='Folder: '+sessionFolder.name;
+    if(await folderPermission()){
+     for await(const [name,handle] of sessionFolder.entries()){
+      if(handle.kind!=='file'||!name.toLowerCase().endsWith('.viz'))continue;
+      try{const file=await handle.getFile();entries.push({name,modified:file.lastModified,size:file.size,handle,location:'folder'})}catch{}
+     }
+    }else folderMessage+=' — click Reconnect folder to grant access.';
+   }
+   if(generation!==sessionListGeneration)return;
+   $('sessionFolderLabel').textContent=folderMessage;
+   $('reconnectSessionFolder').hidden=!sessionFolder;
+   $('disconnectSessionFolder').hidden=!sessionFolder;
+   list.replaceChildren();
+   entries.sort((a,b)=>b.modified-a.modified||a.name.localeCompare(b.name));
+   if(!entries.length){const p=document.createElement('p');p.textContent='No saved sessions yet.';list.append(p)}
+   for(const e of entries){
+    const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--border,#8884)';
+    const info=document.createElement('div');info.style.cssText='flex:1;min-width:140px;overflow-wrap:anywhere';
+    const name=document.createElement('strong');name.textContent=e.name;
+    const detail=document.createElement('div');detail.style.cssText='font-size:11px;opacity:.75';detail.textContent=new Date(e.modified).toLocaleString()+' · '+(e.size/1048576).toFixed(2)+' MB · '+(e.location==='folder'?'Local folder':'This browser');
+    info.append(name,detail);
+    const open=document.createElement('button');open.type='button';open.textContent='Open';open.onclick=async()=>{try{await loadVizSession(e.handle?await e.handle.getFile():e.blob)}catch(err){sessionStatus('Could not open session: '+err.message)}};
+    const del=document.createElement('button');del.type='button';del.textContent='Delete';del.onclick=async()=>{
+     if(!confirm('Delete '+e.name+' from '+(e.location==='folder'?'your local folder':'this browser')+'? Currently loaded data will remain open.'))return;
+     try{
+      if(e.handle){if(!await folderPermission(true,true))throw Error('Folder permission denied');await sessionFolder.removeEntry(e.name)}
+      else await datasetTransaction('readwrite',store=>store.delete(sessionPrefix+e.name));
+      sessionStatus('Deleted '+e.name);await refreshRecentSessions();
+     }catch(err){sessionStatus('Could not delete session: '+err.message)}
+    };
+    row.append(info,open,del);list.append(row);
+   }
+  }catch(err){if(generation===sessionListGeneration)sessionStatus('Could not list local sessions: '+err.message)}
+ }
+ async function saveRecentSession(blob,suggested){
+  const answer=prompt('Save session as:',suggested);if(answer===null||!answer.trim())return;
+  const name=answer.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').replace(/\.viz$/i,'')+'.viz';
+  if(sessionFolder){
+   if(!await folderPermission(true,true))throw Error('Folder permission denied. Reconnect the folder or disconnect it to save in this browser.');
+   let exists=false;try{await sessionFolder.getFileHandle(name);exists=true}catch(e){if(e.name!=='NotFoundError')throw e}
+   if(exists&&!confirm('Replace existing session '+name+'?'))return;
+   const handle=await sessionFolder.getFileHandle(name,{create:true});const writer=await handle.createWritable();
+   try{await writer.write(blob);await writer.close()}catch(e){try{await writer.abort()}catch{}throw e}
+  }else{
+   const entries=await sessionCacheEntries();if(entries.some(e=>e.name===name)&&!confirm('Replace existing session '+name+'?'))return;
+   await datasetTransaction('readwrite',store=>store.put({name,blob,modified:Date.now(),size:blob.size},sessionPrefix+name));
+  }
+  sessionStatus('Saved locally: '+name);await refreshRecentSessions();
+ }
+ function initRecentSessions(){
+  if(!$('recentSessions'))return;
+  $('chooseSessionFolder').disabled=typeof window.showDirectoryPicker!=='function';
+  if($('chooseSessionFolder').disabled)$('chooseSessionFolder').title='Direct folder access is not supported in this browser. Sessions can be saved in browser-local storage.';
+  $('chooseSessionFolder').onclick=async()=>{try{const handle=await window.showDirectoryPicker({mode:'readwrite'});await datasetTransaction('readwrite',store=>store.put(handle,'session-folder'));sessionFolder=handle;sessionStatus('Folder selected.');await refreshRecentSessions()}catch(e){if(e.name!=='AbortError')sessionStatus('Could not select folder: '+e.message)}};
+  $('reconnectSessionFolder').onclick=async()=>{try{if(!await folderPermission(true,true))throw Error('Permission denied');sessionStatus('Folder connected.');await refreshRecentSessions()}catch(e){sessionStatus(e.message)}};
+  $('disconnectSessionFolder').onclick=async()=>{try{await datasetTransaction('readwrite',store=>store.delete('session-folder'));sessionFolder=null;sessionStatus('Folder disconnected. Files were not deleted.');await refreshRecentSessions()}catch(e){sessionStatus(e.message)}};
+  $('refreshSessionList').onclick=refreshRecentSessions;
+  datasetTransaction('readonly',(store,done)=>{const req=store.get('session-folder');req.onsuccess=()=>done(req.result)}).then(handle=>{sessionFolder=handle||null;return refreshRecentSessions()}).catch(e=>sessionStatus('Browser-local storage unavailable: '+e.message));
+ }
+ initRecentSessions();
