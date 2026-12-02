@@ -9,11 +9,12 @@ function correlationFit(x,y){
  return {r2,p,slope,intercept:my-slope*mx};
 }
 let correlationMode='pooled',correlationSelectedPair=null;
-function correlationMatrix(fs){
+function correlationMatrix(fs,preserveSelection=false){
+ if(!preserveSelection)correlationSelectedPair=null;
  const available=new Set(allNames()),ms=picked.filter(m=>available.has(m)),rows=fs.map(f=>({f,v:summary(f),g:group(f,gx),h:group(f,gh)})),groups=uniqueGroups(fs,gx),hues=uniqueGroups(fs,gh);
  $('summary').textContent=fs.length+' recordings retained';
  const body=$('body'),retainedPreview=body.querySelector('#corrPreview');if(retainedPreview)retainedPreview.remove();body.innerHTML='<div class="actions"><label><input type="radio" name="corrMode" value="pooled" '+(correlationMode==='pooled'?'checked':'')+'> Pooled</label> <label><input type="radio" name="corrMode" value="separate" '+(correlationMode==='separate'?'checked':'')+'> Separate groups</label></div><div id="corrContent"></div>';
- body.querySelectorAll('[name="corrMode"]').forEach(el=>el.onchange=()=>{correlationMode=el.value;body.querySelectorAll('.js-plotly-plot').forEach(el=>{if(el.id!=='corrDetail')Plotly.purge(el)});correlationMatrix(fs)});
+ body.querySelectorAll('[name="corrMode"]').forEach(el=>el.onchange=()=>{correlationMode=el.value;body.querySelectorAll('.js-plotly-plot').forEach(el=>{if(el.id!=='corrDetail')Plotly.purge(el)});correlationMatrix(fs,true)});
  const content=$('corrContent');if(ms.length<2){if(retainedPreview?.querySelector('#corrDetail')?._fullLayout)Plotly.purge(retainedPreview.querySelector('#corrDetail'));content.textContent='Select at least two metrics.';return}
  const separate=correlationMode==='separate',sets=separate?groups.map(g=>({name:g,rows:rows.filter(r=>r.g===g)})):[{name:'Pooled',rows}],pairs=new Map(),tests=[];
  for(let i=1;i<ms.length;i++)for(let j=0;j<i;j++){
@@ -50,6 +51,7 @@ function correlationMatrix(fs){
   })});
   wrap.append(table);el.append(wrap);if(ms.length<3)el.append(legend);
  });
- if(ms.length===2)openCell(1,0);
- else if(correlationSelectedPair){const [a,b]=correlationSelectedPair.map(m=>ms.indexOf(m));if(a>=0&&b>=0&&a!==b)openCell(a,b);else{correlationSelectedPair=null;const box=$('corrPreview'),old=$('corrDetail');if(old?._fullLayout)Plotly.purge(old);box.innerHTML='<p>Click a heatmap cell to preview its scatterplot.</p><div id="corrDetail"></div>'}}
+ const selected=correlationSelectedPair?.map(m=>ms.indexOf(m));
+ if(selected&&selected.every(i=>i>=0)&&selected[0]!==selected[1])openCell(...selected);
+ else{let best=null,bestScore=-1;for(const [key,p] of pairs){for(const o of p.fits){if(!o.fit)continue;const score=Math.abs(signed(o));if(finite(score)&&score>bestScore){bestScore=score;best=key}}}const key=best??pairs.keys().next().value;if(key)openCell(...key.split(',').map(Number))}
 }
