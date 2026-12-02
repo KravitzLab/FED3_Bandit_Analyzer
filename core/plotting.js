@@ -144,7 +144,7 @@ function plotWithCode(id,data,layout,config={},exportData=null){
  if(!el)return;
  const token={};plotCodeRequests.set(el,token);
  const existing=el.querySelector('.fed-plot-code');if(existing)existing.remove();
- const result=Plotly.newPlot(el,data,layout,{...config,displayModeBar:false});
+ const result=(el._fullLayout?Plotly.react:Plotly.newPlot)(el,data,layout,{...config,displayModeBar:false});
  if(groupPlotRefreshPending)groupPlotRefreshPending.push(Promise.resolve(result));
  Promise.resolve(result).then(()=>{
   if(!el.isConnected||plotCodeRequests.get(el)!==token)return;
