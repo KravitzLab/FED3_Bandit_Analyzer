@@ -56,10 +56,12 @@ function dailyBuckets(records,metrics,primary,secondary){
  }
  return buckets;
 }
-let dailyShowRaw=false;
+let dailyRawOverride=null,dailyRawDayCount=null;
 function dailySEM(values){if(values.length<2)return null;const m=mean(values);return Math.sqrt(values.reduce((s,v)=>s+(v-m)**2,0)/(values.length-1)/values.length)}
 function dailyAnalysis(fs){
  const records=dailyDataset(fs),days=uniq(records.map(r=>r.dailyDay)).sort((a,b)=>a-b);
+ if(dailyRawDayCount!==days.length){dailyRawDayCount=days.length;dailyRawOverride=null}
+ const dailyShowRaw=dailyRawOverride??(days.length<5);
  if(days.length<2){
   $('summary').textContent=records.length+' recording-days';
   $('metricsCSV').disabled=!records.length;
@@ -72,7 +74,7 @@ function dailyAnalysis(fs){
  $('metricsCSV').disabled=!records.length;
  $('pngZip').disabled=$('pdf').disabled=!records.length||!metrics.length;
  $('body').innerHTML='<div class="actions" style="margin-bottom:8px"><label><input type="checkbox" id="dailyShowRaw" '+(dailyShowRaw?'checked':'')+'> Show individual recordings</label></div>'+(!records.length?'<p>No eligible days in the current selection.</p>':!metrics.length?'<p>Select a daily metric to plot.</p>':'<div class="dashboard-grid daily-metrics">'+metrics.map((m,i)=>'<div class="mini-card">'+plotDiv('dailyMetric'+i)+'</div>').join('')+'</div>');
- $('dailyShowRaw').onchange=e=>{dailyShowRaw=e.target.checked;dashboard()};
+ $('dailyShowRaw').onchange=e=>{dailyRawOverride=e.target.checked;dashboard()};
  const tickStep=Math.max(1,Math.ceil(days.length/12)),ticks=days.filter((_,i)=>i%tickStep===0||i===days.length-1);
  for(const [i,m] of metrics.entries()){
   const data=[],rows=[],annotations=[];
