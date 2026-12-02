@@ -250,3 +250,7 @@ header .privacy-note>#themeToggle{grid-column:2;grid-row:1 / 3;align-self:center
 @media(max-width:700px){header .privacy-note{justify-items:start;text-align:left;column-gap:14px}}
 
 @media(min-width:901px) and (max-width:1250px){.inspect-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+:root{--qc-neutral-border:#52647b;--qc-neutral-bg:#263548;--qc-neutral-ink:#d7e3f2;--qc-teal-border:#548f83;--qc-teal-bg:#203b38;--qc-teal-ink:#b8e8dc}
+html[data-theme="dark"] #investigationList button.qc-chip{background:var(--qc-bg,#263548)!important;color:var(--qc-ink,#d7e3f2)!important;border-color:var(--qc-border,#52647b)!important;box-shadow:none;text-shadow:none}
+html[data-theme="dark"] #investigationList button.qc-chip:hover{filter:brightness(1.16)}
