@@ -38,5 +38,6 @@ function revChart(fs){
   if(interval)bands.push({x,y:indices.map(j=>interval[j][0]),mode:'lines',line:{width:0},showlegend:false,hoverinfo:'skip',legendgroup:g},{x,y:indices.map(j=>interval[j][1]),mode:'lines',line:{width:0},fill:'tonexty',fillcolor:rgba,showlegend:false,hoverinfo:'skip',legendgroup:g});
   curves.push({x,y,customdata:n,mode:'lines',name:g+' (n='+sessions.length+')',legendgroup:g,line:{color:c},hovertemplate:'Trial %{x}<br>Accuracy %{y:.3f}<br>Recordings %{customdata}<extra>%{fullData.name}</extra>'});
  }
+ $('reversal').dataset.helpMetric='Reversal_probability';
  plot('reversal',[...bands,...curves],'Trial relative to switch','P(high-probability choice)',{xaxis:{title:'Trial relative to switch',range:[-10,10],autorange:false,showline:true,showgrid:false,zeroline:false,automargin:true},yaxis:{title:'P(high-probability choice)',range:[0,1],autorange:false,showline:true,showgrid:false,zeroline:false,automargin:true},shapes:[chanceLine,{type:'line',xref:'x',x0:0,x1:0,yref:'paper',y0:0,y1:1,line:{color:'#d62728',width:1.5,dash:'dash'}}],legend:{orientation:'h',x:0.5,xanchor:'center',y:1.03,yanchor:'bottom'},margin:{l:75,r:30,t:52,b:55}});
 }
