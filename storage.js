@@ -178,7 +178,7 @@ async function loadVizSession(file){
   restorePreferences(d.preferences);
   selectedProtocol=typeof state.selectedProtocol==='string'?state.selectedProtocol:'';protocolSignature=[...protocolCounts().keys()].sort().join('|');applyProtocolPreferences();
   if(Array.isArray(d.picked))picked=d.picked.filter(m=>typeof m==='string'&&allNames().includes(m));
-  view=['Data Slicer','Data Selection','Quality Control','Analysis','Circadian','Daily Analysis','Meal analysis','Correlational analyses','PCA','AI Report'].includes(d.view)?(d.view==='Data Slicer'?'Data Selection':d.view):'Data Selection';page=d.page===2?2:d.page===1?1:0;
+  view=['Data Slicer','Data Selection','Quality Control','Analysis','Circadian','Daily Analysis','Meal analysis','Correlational analyses','PCA'].includes(d.view)?(d.view==='Data Slicer'?'Data Selection':d.view):'Data Selection';page=d.page===2?2:d.page===1?1:0;
   if(['light','dark'].includes(d.theme)&&document.documentElement.dataset.theme!==d.theme)$('themeToggle').click();
   savePreferences();render();await rememberDataset();
  }catch(e){alert('Could not load session: '+e.message)}
