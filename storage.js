@@ -209,7 +209,7 @@ async function loadVizSession(file){
     if(await folderPermission()){
      for await(const [name,handle] of sessionFolder.entries()){
       if(handle.kind!=='file'||!name.toLowerCase().endsWith('.viz'))continue;
-      try{const file=await handle.getFile();entries.push({name,modified:file.lastModified,size:file.size,handle,location:'folder'})}catch{}
+      try{const file=await handle.getFile();entries.push({name,modified:file.lastModified,size:file.size,handle,folder:sessionFolder,location:'folder'})}catch{}
      }
     }else folderMessage+=' — click Reconnect folder to grant access.';
    }
@@ -230,12 +230,13 @@ async function loadVizSession(file){
     const del=document.createElement('button');del.type='button';del.textContent='Delete';del.onclick=async()=>{
      if(!confirm('Delete '+e.name+' from '+(e.location==='folder'?'your local folder':'this browser')+'? Currently loaded data will remain open.'))return;
      try{
-      if(e.handle){if(!await folderPermission(true,true))throw Error('Folder permission denied');await sessionFolder.removeEntry(e.name)}
+      if(e.handle){if(sessionFolder!==e.folder)throw Error('Folder changed. Refresh and try again.');if(!await folderPermission(true,true))throw Error('Folder permission denied');await e.folder.removeEntry(e.name)}
       else await datasetTransaction('readwrite',store=>store.delete(sessionPrefix+e.name));
       sessionStatus('Deleted '+e.name);await refreshRecentSessions();
      }catch(err){sessionStatus('Could not delete session: '+err.message)}
     };
-    row.append(info,open,del);list.append(row);
+    const download=document.createElement('button');download.type='button';download.textContent='Download';download.onclick=async()=>{try{const blob=e.handle?await e.handle.getFile():e.blob;const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=e.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),3000)}catch(err){sessionStatus('Could not download session: '+err.message)}};
+    row.append(info,open,download,del);list.append(row);
    }
   }catch(err){if(generation===sessionListGeneration)sessionStatus('Could not list local sessions: '+err.message)}
  }
