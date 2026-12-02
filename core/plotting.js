@@ -155,3 +155,17 @@ function plotWithCode(id,data,layout,config={},exportData=null){
  }).catch(err=>console.error('Plot rendering failed',err));
  return result;
 }
+
+ // Label synthetic figures in the plot itself, including direct QC and upload
+ // previews and image exports. The demo flag is also restored from .viz files.
+ function syntheticPlotLayout(layout={}){
+  const annotations=(layout.annotations||[]).filter(a=>a.name!=='fedviz-synthetic-label');
+  if(!demoMode)return {...layout,annotations};
+  return {...layout,annotations:[...annotations,{name:'fedviz-synthetic-label',text:'Synthetic data',xref:'paper',yref:'paper',x:1,y:1,xanchor:'right',yanchor:'top',xshift:-4,yshift:-3,showarrow:false,font:{size:10,color:'#888888'},opacity:.85}]};
+ }
+ for(const method of ['newPlot','react']){
+  const original=Plotly[method];
+  Plotly[method]=function(el,data,layout,config){
+   return original.call(this,el,data,syntheticPlotLayout(layout),config);
+  };
+ }
