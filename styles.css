@@ -271,4 +271,6 @@ header .privacy-note>#themeToggle{grid-column:2;grid-row:1 / 3;align-self:center
 
 .auc-help-dialog{width:min(740px,92vw);max-height:85vh;overflow:auto}.auc-help-header{display:flex;align-items:center;justify-content:space-between;gap:12px}.auc-help-header h2{margin:0}.auc-help-dialog p{line-height:1.5}.auc-help-dialog svg{display:block;width:100%;height:auto}.auc-help-figures{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}.auc-help-figures figure{margin:0;min-width:0}.auc-help-figures figcaption{font-size:12px;line-height:1.45}.auc-help-figures h3{font-size:14px;margin:12px 0}@media(max-width:650px){.auc-help-figures{grid-template-columns:1fr}}
 
-.metric-help-axis{cursor:pointer;pointer-events:all}.metric-help-axis:focus-visible{outline:1px dotted currentColor;outline-offset:3px}.metric-help-example{padding:14px;text-align:center;border:1px solid var(--border,#8795a4);border-radius:6px;margin:10px 0}.metric-help-example div{font-size:17px;margin-bottom:10px}.metric-help-example strong{font-size:15px}.auc-help-dialog figcaption{font-size:12px;line-height:1.45}
+.metric-help-axis{cursor:pointer;pointer-events:all}.metric-help-axis:focus-visible{outline:1px dotted currentColor;outline-offset:3px}.auc-help-dialog figcaption{font-size:12px;line-height:1.45}
+
+#plotMetricHelpDialog{width:min(440px,90vw)}#plotMetricHelpBody>p:last-child{margin-bottom:0}
