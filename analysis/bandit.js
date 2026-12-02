@@ -56,11 +56,6 @@ function reversalMetrics(rows){
   for(const [k,label] of ['Rewarded','Unrewarded'].entries())traces.push({x:[null],y:[null],mode:'lines',name:label,line:{color:'#9299a5',dash:k?'dash':'solid'},hoverinfo:'skip',showlegend:true});
   plot('choiceHistory',traces,'Previous choice (lag)','Logistic coefficient',{height:370,margin:{l:65,r:15,t:65,b:55},legend:{orientation:'h',x:.5,xanchor:'center',y:1.05,yanchor:'bottom',groupclick:'togglegroup'},xaxis:{title:'Previous choice (lag)',tickvals:x,range:[-5.3,-.7],showgrid:false},yaxis:{title:'Logistic coefficient',zeroline:true,showgrid:false}});
   plotMetric('choiceHistoryAUC','ChoiceHistory_AUC',fs,{height:370,yaxis:{title:'Held-out ROC AUC',range:[0,1],showgrid:false},shapes:[chanceLine]});
-  bind('aucHelpBtn',()=>{$('aucHelpDialog').showModal()});
-  const aucPlot=$('choiceHistoryAUC'),help=$('aucHelpBtn');
-  function alignAucHelp(){const label=aucPlot.querySelector('.g-ytitle .ytitle, .ytitle');if(!label||!help.isConnected)return;const a=label.getBoundingClientRect(),b=help.parentElement.getBoundingClientRect();if(!a.height)return;help.style.left=(a.left+a.width/2-b.left)+'px';help.style.top=(a.top-b.top-12)+'px'}
-  requestAnimationFrame(()=>{alignAucHelp();if(typeof aucPlot.on==='function')aucPlot.on('plotly_afterplot',alignAucHelp)});
-  if(typeof ResizeObserver!=='undefined'){const observer=new ResizeObserver(()=>{if(!help.isConnected){observer.disconnect();return}alignAucHelp()});observer.observe(aucPlot);}
   $('historyCoverage').textContent=fits.length+' of '+fs.length+' recordings eligible';
   bind('historyCSV',()=>save('FEDViz_choice_history',fs.map(f=>{const m=choiceHistory(f.rows);return {filename:f.name,...f.meta,ChoiceHistory_AUC:m?.auc??NaN,Training_trials:m?.train??0,Test_trials:m?.test??0,Intercept:m?.b[0]??NaN,...Object.fromEntries(x.flatMap((_,i)=>[['Rewarded_lag_'+(i+1),m?.b[i+1]??NaN],['Unrewarded_lag_'+(i+1),m?.b[i+1+HISTORY_LAGS]??NaN]]))}})));
  }
