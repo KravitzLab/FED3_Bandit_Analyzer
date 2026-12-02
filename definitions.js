@@ -13,6 +13,11 @@ const metricDefinitions=[
   "Recording & feeding",
   [
    [
+    "Pokes_per_hour","Total pokes / observed hours","Daily poke rate per recording, using the observed duration of each daily window."
+   ],
+   ["Pellets_per_hour","Total pellets / observed hours","Daily pellet rate per recording."],
+   ["Meals_per_hour","Meal count / observed hours","Daily meal rate per recording; uses the selected meal definition."],
+   [
     "Total_pokes",
     "N(Left) + N(Right)",
     "How many times did the mouse poke either port? We count ordinary Left and Right events, but not pokes during timeout or other specially labeled events."
@@ -243,7 +248,7 @@ const metricDefinitions=[
   ]
  ]
 ];
-function availableMetricNames(recordings=analyzed()){const values=recordings.map(f=>summary(f));return allNames().filter(m=>(!freeFeedOnly()||! /poke|accuracy|win.stay|lose.shift|breakpoint|demand|numberofblocks/i.test(m))&&(view!=='Circadian'||circMetricSupported(m))&&(view!=='Daily Analysis'||!metadataMetrics().includes(m))&&values.some(v=>finite(v[m])))}
+function availableMetricNames(recordings=analyzed()){if(view==='Daily Analysis')return dailyMetricNames(dailyDataset(recordings));const values=recordings.map(f=>summary(f));return allNames().filter(m=>(!freeFeedOnly()||! /poke|accuracy|win.stay|lose.shift|breakpoint|demand|numberofblocks/i.test(m))&&(view!=='Circadian'||circMetricSupported(m))&&(view!=='Daily Analysis'||!metadataMetrics().includes(m))&&values.some(v=>finite(v[m])))}
 function showMetricDefinitions(){
  const dialog=$('metricDefinitionsDialog'),out=$('metricDefinitionsBody');
  const known=new Set(metricDefinitions.flatMap(([,rows])=>rows.map(r=>r[0])));
@@ -261,4 +266,4 @@ function showMetricDefinitions(){
  if(!available.size)out.innerHTML='<p>No metrics have valid values in the current analysis selection. Load recordings or review data selection and exclusions.</p>';
  if(!dialog.open)dialog.showModal();
 }
-function axisLabel(m){return ({Demand_alpha_FR:'Alpha (FR)',MedianBreakPoint:'Median breakpoint',Meal_pct_within:'Pellets within meals (%)',Meal_pct_outside:'Grazing pellets (%)',Total_pokes:'Total pokes',Total_pellets:'Total pellets',Accuracy:'Total Accuracy',PeakAccuracy:'Pre-rev accuracy',Recording_hours:'Recording duration (hours)',Weight_Baseline:'Baseline weight',Weight_Final:'Final weight',Weight_gain:'Weight gain',Weight_gain_pct:'Weight gain (%)'})[m]||m}
+function axisLabel(m){return ({Pokes_per_hour:'Pokes/hour',Pellets_per_hour:'Pellets/hour',Meals_per_hour:'Meals/hour',Demand_alpha_FR:'Alpha (FR)',MedianBreakPoint:'Median breakpoint',Meal_pct_within:'Pellets within meals (%)',Meal_pct_outside:'Grazing pellets (%)',Total_pokes:'Total pokes',Total_pellets:'Total pellets',Accuracy:'Total Accuracy',PeakAccuracy:'Pre-rev accuracy',Recording_hours:'Recording duration (hours)',Weight_Baseline:'Baseline weight',Weight_Final:'Final weight',Weight_gain:'Weight gain',Weight_gain_pct:'Weight gain (%)'})[m]||m}
