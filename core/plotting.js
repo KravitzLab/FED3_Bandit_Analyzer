@@ -109,7 +109,7 @@ function observationPlotCode(id,info,layout){
  const list=values=>'['+values.map(py).join(', ')+']';
  const plain=v=>String(v?.text??v??'').replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]*>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'");
  const ungrouped=info.rows.every(r=>!r.group||r.group==='Unassigned'||r.group==='All');
- const columns=['filename',...(!ungrouped?['group']:[]),...(info.paired?['phase']:[]),...(info.daily?['day']:[]),'value'];
+ const columns=['filename',...(!ungrouped?['group']:[]),...(info.paired?['phase']:[]),...(info.daily?['day','hours']:[]),'value'];
  if(info.secondary&&info.rows.some(r=>r[info.secondary]&&r[info.secondary]!=='Unassigned'&&r[info.secondary]!=='All'))columns.push(info.secondary);
  const metric=plain(info.label||layout.yaxis?.title)||'value';
  const metricColumn=columns.filter(k=>k!=='value').includes(metric)?metric+' (value)':metric;

@@ -1,9 +1,9 @@
-// Daily analysis: full 18:00–18:00 intervals on the recording clock.
+// Daily analysis: 18:00–18:00 intervals, including partial edge days.
 const DAILY_MS=86400000,DAILY_OFFSET=18*3600000,dailyCache=new WeakMap(),dailyGapCache=new WeakMap();
 function dailyBounds(first,last){
  if(!finite(first)||!finite(last)||last<first)return [];
- const start=Math.ceil((first-DAILY_OFFSET)/DAILY_MS)*DAILY_MS+DAILY_OFFSET,out=[];
- for(let t=start;t+DAILY_MS<=last;t+=DAILY_MS)out.push({start:t,end:t+DAILY_MS,day:out.length+1});
+ const start=Math.floor((first-DAILY_OFFSET)/DAILY_MS)*DAILY_MS+DAILY_OFFSET,out=[];
+ for(let t=start;t<last;t+=DAILY_MS){const lo=Math.max(t,first),hi=Math.min(t+DAILY_MS,last);if(hi>lo)out.push({start:lo,end:hi,day:out.length+1,clockStart:t,hours:(hi-lo)/3600000})}
  return out;
 }
 function dailyGaps(rows){
@@ -28,7 +28,7 @@ function dailyRecords(f){
  const gaps=bounds.length?dailyGaps(source):[];
  for(const r of bounds.length?f.rows:[]){
   if(!finite(r.t))continue;
-  const i=Math.floor((r.t-bounds[0].start)/DAILY_MS);
+  const i=Math.floor((r.t-bounds[0].clockStart)/DAILY_MS);
   if(i>=0&&i<bins.length)bins[i].push(r);
  }
  const records=[];
@@ -36,7 +36,7 @@ function dailyRecords(f){
   // Do not turn a long unobserved gap, restart or empty day into a zero-activity day.
   if(!bins[i].length||gaps.some(([a,z])=>a<b.end&&z>b.start||a===z&&a>=b.start&&a<b.end))continue;
   const r={...f,rows:bins[i],profile:null,observedStart:b.start,alignedStart:b.start,alignedEnd:b.end,dailyDay:b.day,dailyStart:b.start,dailyEnd:b.end};
-  calc(r);r.m.Recording_hours=24;records.push(r);
+  calc(r);r.m.Recording_hours=b.hours;r.dailyHours=b.hours;records.push(r);
  }
  dailyCache.set(f.rows,{source,signature,records});return records;
 }
@@ -51,7 +51,7 @@ function dailyBuckets(records,metrics,primary,secondary){
   if(!buckets.has(g))buckets.set(g,new Map());
   const byDay=buckets.get(g);if(!byDay.has(r.dailyDay))byDay.set(r.dailyDay,[]);
   const v={};for(const m of wanted)if(finite(values[m]))v[m]=values[m];
-  byDay.get(r.dailyDay).push({filename:r.name,h,v});
+  byDay.get(r.dailyDay).push({filename:r.name,h,v,hours:r.dailyHours});
  }
  return buckets;
 }
@@ -60,30 +60,31 @@ function dailySEM(values){if(values.length<2)return null;const m=mean(values);re
 function dailyAnalysis(fs){
  const records=dailyDataset(fs),days=uniq(records.map(r=>r.dailyDay)).sort((a,b)=>a-b);
  if(days.length<2){
-  $('summary').textContent=records.length+' complete recording-days';
+  $('summary').textContent=records.length+' recording-days';
   $('metricsCSV').disabled=!records.length;
   $('pngZip').disabled=$('pdf').disabled=true;
-  $('body').innerHTML='<p class="daily-insufficient" role="status">Daily Analysis requires at least 2 complete days (6 pm–6 pm). Only '+days.length+' complete '+(days.length===1?'day is':'days are')+' available in the current selection.</p>';
+  $('body').innerHTML='<p class="daily-insufficient" role="status">Daily Analysis requires at least 2 daily windows (6 pm–6 pm). Only '+days.length+' daily '+(days.length===1?'window is':'windows are')+' available in the current selection.</p>';
   return;
  }
  const available=new Set(dailyMetricNames(records)),metrics=picked.filter(m=>available.has(m)),groups=uniqueGroups(fs,gx),hues=uniqueGroups(fs,gh),buckets=dailyBuckets(records,metrics,gx,gh),groupColors=new Map(groups.map(g=>[g,color(g)]));
- $('summary').textContent=records.length+' complete recording-days · '+new Set(records.map(r=>r.name)).size+' of '+fs.length+' recordings';
+ $('summary').textContent=records.length+' recording-days · '+new Set(records.map(r=>r.name)).size+' of '+fs.length+' recordings';
  $('metricsCSV').disabled=!records.length;
  $('pngZip').disabled=$('pdf').disabled=!records.length||!metrics.length;
- $('body').innerHTML='<div class="actions" style="margin-bottom:8px"><label><input type="checkbox" id="dailyShowRaw" '+(dailyShowRaw?'checked':'')+'> Show raw data</label></div><p>Complete 6 pm–6 pm windows only. Day 1 is the first complete window per recording; later day numbers are preserved even if a day is omitted. Windows containing a restart, counter segment change, or gap over 8 hours are omitted. Bars show mean ± SEM; sample sizes may vary by day. SEM is omitted when n < 2.</p>'+(!records.length?'<p>No complete eligible days in the current selection.</p>':!metrics.length?'<p>Select a daily metric to plot.</p>':'<div class="dashboard-grid daily-metrics">'+metrics.map((m,i)=>'<div class="mini-card">'+plotDiv('dailyMetric'+i)+'</div>').join('')+'</div>');
+ $('body').innerHTML='<div class="actions" style="margin-bottom:8px"><label><input type="checkbox" id="dailyShowRaw" '+(dailyShowRaw?'checked':'')+'> Show raw data</label></div><p>Days follow 6 pm–6 pm boundaries. Partial first and last days are included and labeled with mean observed hours (range when durations differ). Counts are not scaled to 24 h. Day 1 is the first observed window; omitted days retain their numbering. Windows containing a restart, counter segment change, or gap over 8 hours are omitted. Bars show mean ± SEM; sample sizes may vary by day. SEM is omitted when n < 2.</p>'+(!records.length?'<p>No eligible days in the current selection.</p>':!metrics.length?'<p>Select a daily metric to plot.</p>':'<div class="dashboard-grid daily-metrics">'+metrics.map((m,i)=>'<div class="mini-card">'+plotDiv('dailyMetric'+i)+'</div>').join('')+'</div>');
  $('dailyShowRaw').onchange=e=>{dailyShowRaw=e.target.checked;dashboard()};
  const tickStep=Math.max(1,Math.ceil(days.length/12)),ticks=days.filter((_,i)=>i%tickStep===0||i===days.length-1);
+ const hourLabel=a=>{if(!a.length)return '';const hours=a.map(r=>r.hours),lo=Math.min(...hours),hi=Math.max(...hours);if(lo>=24-1e-8)return '';const avg=mean(hours);return (hi-lo>0.05?'mean ':'')+avg.toFixed(1)+' h'+(hi-lo>0.05?' ('+lo.toFixed(1)+'–'+hi.toFixed(1)+')':'')};
  for(const [i,m] of metrics.entries()){
   const data=[],rows=[];
   for(const [gi,g] of groups.entries()){
    const byDay=days.map(d=>(buckets.get(g)?.get(d)||[]).filter(r=>finite(r.v[m]))),c=groupColors.get(g);
    const offset=(gi-(groups.length-1)/2)*.8/groups.length;
-   data.push({type:'bar',x:days.map(d=>d+offset),y:byDay.map(a=>a.length?mean(a.map(r=>r.v[m])):null),customdata:byDay.map(a=>a.length),width:.75/groups.length,name:g,marker:{color:c},opacity:.75,error_y:{type:'data',array:byDay.map(a=>dailySEM(a.map(r=>r.v[m]))),visible:true,color:c,thickness:1.4,width:2},hovertemplate:'%{fullData.name}<br>Mean: %{y:.3g}<br>n=%{customdata}<extra></extra>'});
+   data.push({type:'bar',x:days.map(d=>d+offset),y:byDay.map(a=>a.length?mean(a.map(r=>r.v[m])):null),customdata:byDay.map(a=>[a.length,a.length?mean(a.map(r=>r.hours)):null,a.length?Math.min(...a.map(r=>r.hours)):null,a.length?Math.max(...a.map(r=>r.hours)):null]),text:byDay.map(hourLabel),textposition:'auto',textfont:{size:10},cliponaxis:false,width:.75/groups.length,name:g,marker:{color:c},opacity:.75,error_y:{type:'data',array:byDay.map(a=>dailySEM(a.map(r=>r.v[m]))),visible:true,color:c,thickness:1.4,width:2},hovertemplate:'%{fullData.name}<br>Mean: %{y:.3g}<br>n=%{customdata[0]}<br>Mean observed hours: %{customdata[1]:.2f}<br>Range: %{customdata[2]:.2f}–%{customdata[3]:.2f} h<extra></extra>'});
    for(const [hi,h] of hues.entries()){
     const x=[],y=[],text=[];
     for(const [di,a] of byDay.entries())for(const [j,r] of a.entries())if(r.h===h){
-     const v=r.v[m];if(dailyShowRaw){x.push(days[di]+offset+((j*.61803399)%1-.5)*.45/groups.length);y.push(v);text.push(esc(r.filename)+' · Day '+days[di])}
-     rows.push({filename:r.filename,group:g,day:days[di],value:v,...(gh?{secondary_group:h}:{})});
+     const v=r.v[m];if(dailyShowRaw){x.push(days[di]+offset+((j*.61803399)%1-.5)*.45/groups.length);y.push(v);text.push(esc(r.filename)+' · Day '+days[di]+' · '+r.hours.toFixed(2)+' h')}
+     rows.push({filename:r.filename,group:g,day:days[di],hours:r.hours,value:v,...(gh?{secondary_group:h}:{})});
     }
     if(dailyShowRaw&&x.length)data.push({type:'scatter',mode:'markers',x,y,text,showlegend:false,marker:{color:c,symbol:['circle','x','diamond','square'][hi%4],size:6,opacity:.6},hovertemplate:'%{text}<br>%{y:.3g}<extra></extra>'});
    }
@@ -92,4 +93,4 @@ function dailyAnalysis(fs){
   plot('dailyMetric'+i,data,'Day',axisLabel(m),{height:330,barmode:'overlay',margin:{l:60,r:12,t:45,b:55},legend:{orientation:'h',y:1.04,yanchor:'bottom'},xaxis:{title:'Day',tickmode:'array',tickvals:ticks,ticktext:ticks.map(d=>String(d)),tickangle:0,showgrid:false},yaxis:{title:axisLabel(m),showgrid:false,rangemode:'tozero',...(m.includes('Accuracy')?{range:[0,1]}:{})},shapes:m.includes('Accuracy')?[chanceLine]:[]},{daily:true,showRaw:dailyShowRaw,groups,colors:groups.map(color),label:axisLabel(m),rows,secondary:gh?'secondary_group':null});
  }
 }
-function dailyExport(){const records=dailyDataset(analyzed());save('FEDViz_daily_metrics_'+plotDownloadStamp(),records.map(r=>({...summary(r),filename:r.name,Day:r.dailyDay,Day_start:new Date(r.dailyStart).toISOString().slice(0,19),Day_end:new Date(r.dailyEnd).toISOString().slice(0,19)})))}
+function dailyExport(){const records=dailyDataset(analyzed());save('FEDViz_daily_metrics_'+plotDownloadStamp(),records.map(r=>({...summary(r),filename:r.name,Day:r.dailyDay,Observed_hours:r.dailyHours,Day_start:new Date(r.dailyStart).toISOString().slice(0,19),Day_end:new Date(r.dailyEnd).toISOString().slice(0,19)})))}
