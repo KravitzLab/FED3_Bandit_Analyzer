@@ -40,13 +40,15 @@ function correlationMatrix(fs){
   const el=$('corrHeat'+k),wrap=document.createElement('div');wrap.className='corr-heat-scroll';
   const table=document.createElement('table');table.className='corr-heat-table';table.setAttribute('aria-label',s.name+' Pearson correlation matrix');
   const head=table.createTHead().insertRow();head.append(document.createElement('th'));labels.forEach(label=>{const th=document.createElement('th');th.scope='col';th.textContent=label;head.append(th)});
+  const legend=document.createElement('div');legend.className='corr-heat-legend';legend.innerHTML='<span>−1</span><span class="corr-heat-gradient"></span><span>+1</span><span> Pearson r</span>';
   const tbody=table.createTBody();
   labels.forEach((label,i)=>{const tr=tbody.insertRow(),th=document.createElement('th');th.scope='row';th.textContent=label;tr.append(th);labels.forEach((_,j)=>{
+   if(i===0&&j>0&&ms.length>=3){if(j===1){const cell=tr.insertCell();cell.colSpan=ms.length-1;cell.className='corr-heat-legend-cell';cell.append(legend)}return}
    const td=tr.insertCell();if(j>i){td.style.visibility='hidden';td.setAttribute('aria-hidden','true');return}if(i===j){td.className='corr-heat-diagonal';td.textContent='—';return}
    const o=pairs.get(Math.max(i,j)+','+Math.min(i,j)).fits[k],v=signed(o),b=document.createElement('button');b.type='button';b.className='corr-heat-cell'+(v===null?' corr-heat-missing':'');b.textContent=v===null?'NA':v.toFixed(2);if(v!==null){b.style.background=cellColor(v);b.style.color=Math.abs(v)>.68?'#fff':'#182333'}
    const detail=labels[i]+' / '+labels[j]+' · '+s.name+' · r='+(v===null?'NA':v.toFixed(3))+' · n='+o.n+' · p '+fmt(o.fit?.p)+' · BH '+fmt(o.q);b.title=detail;b.setAttribute('aria-label',detail);b.setAttribute('aria-pressed','false');b.dataset.pair=Math.max(i,j)+','+Math.min(i,j);b.onclick=()=>openCell(i,j);td.append(b);
   })});
-  wrap.append(table);el.append(wrap);const legend=document.createElement('div');legend.className='corr-heat-legend';legend.innerHTML='<span>−1</span><span class="corr-heat-gradient"></span><span>+1</span><span> Pearson r</span>';el.append(legend);
+  wrap.append(table);el.append(wrap);if(ms.length<3)el.append(legend);
  });
  if(ms.length===2)openCell(1,0);
  else if(correlationSelectedPair){const [a,b]=correlationSelectedPair.map(m=>ms.indexOf(m));if(a>=0&&b>=0&&a!==b)openCell(a,b);else{correlationSelectedPair=null;const box=$('corrPreview'),old=$('corrDetail');if(old?._fullLayout)Plotly.purge(old);box.innerHTML='<p>Click a heatmap cell to preview its scatterplot.</p><div id="corrDetail"></div>'}}
