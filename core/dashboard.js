@@ -1,7 +1,7 @@
 // FEDViz — core/dashboard.js
 function reportAnalyzedRecordings(fs){if(typeof fedAnalytics!=='undefined'&&$('body').querySelector('.js-plotly-plot'))fedAnalytics.record('analysis',fs)}
 function dashboard(){stopQCPlots();$('body').querySelectorAll('.js-plotly-plot').forEach(el=>Plotly.purge(el));
- const analysis=view==='Analysis'||view==='Correlational analyses'||view==='PCA'||view==='Circadian'||view==='Daily Analysis'||view==='Meal analysis';if(analysis)$('summary').textContent='';else updateSummary();
+ const analysis=view==='Analysis'||view==='Correlational analyses'||view==='PCA'||view==='Circadian'||view==='Daily Analysis'||view==='AI Report'||view==='Meal analysis';if(analysis)$('summary').textContent='';else updateSummary();
  for(const id of ['pngZip','pdf','metricsCSV'])$(id).style.display=analysis?'':'none';
  $('exportUpdatedKey').style.display=view==='Quality Control'&&files.length?'':'none';
  $('circCSV').style.display=view==='Circadian'?'':'none';$('circCSV').disabled=true;
@@ -17,6 +17,7 @@ function dashboard(){stopQCPlots();$('body').querySelectorAll('.js-plotly-plot')
  const available=new Set(availableMetricNames(fs));if(Array.isArray(metricPrefs[protocolMode()]))picked=[...metricPrefs[protocolMode()]];picked=[...defaultMetrics.filter(m=>picked.includes(m)),...picked.filter(m=>!defaultMetrics.includes(m))].filter(m=>available.has(m));
  for(const id of ['pngZip','pdf','metricsCSV'])$(id).disabled=!fs.length;
  if(!fs.length){showEmptyAnalysis();return}
+ if(view==='AI Report'){aiReportView(fs);return}
  if(view==='Daily Analysis'){dailyAnalysis(fs);reportAnalyzedRecordings(fs.filter(f=>dailyRecords(f).length));return}
  if(view==='Circadian'){circadian(fs);reportAnalyzedRecordings(fs);return}
  if(view==='Meal analysis'){mealAnalysis(fs);reportAnalyzedRecordings(fs.filter(secondsOK));return}
