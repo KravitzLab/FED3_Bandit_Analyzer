@@ -1,4 +1,5 @@
 // FEDViz — core/dashboard.js
+function reportAnalyzedRecordings(fs){if(typeof fedAnalytics!=='undefined'&&$('body').querySelector('.js-plotly-plot'))fedAnalytics.record('analysis',fs)}
 function dashboard(){stopQCPlots();$('body').querySelectorAll('.js-plotly-plot').forEach(el=>Plotly.purge(el));
  const analysis=view==='Analysis'||view==='Correlational analyses'||view==='PCA'||view==='Circadian'||view==='Daily Analysis'||view==='Meal analysis';if(analysis)$('summary').textContent='';else updateSummary();
  for(const id of ['pngZip','pdf','metricsCSV'])$(id).style.display=analysis?'':'none';
@@ -16,12 +17,12 @@ function dashboard(){stopQCPlots();$('body').querySelectorAll('.js-plotly-plot')
  const available=new Set(availableMetricNames(fs));if(Array.isArray(metricPrefs[protocolMode()]))picked=[...metricPrefs[protocolMode()]];picked=[...defaultMetrics.filter(m=>picked.includes(m)),...picked.filter(m=>!defaultMetrics.includes(m))].filter(m=>available.has(m));
  for(const id of ['pngZip','pdf','metricsCSV'])$(id).disabled=!fs.length;
  if(!fs.length){showEmptyAnalysis();return}
- if(view==='Daily Analysis'){dailyAnalysis(fs);return}
- if(view==='Circadian'){circadian(fs);return}
- if(view==='Meal analysis'){mealAnalysis(fs);return}
- if(view==='Correlational analyses'){correlationMatrix(fs);return}
- if(view==='PCA'){pcaView(fs);return}
+ if(view==='Daily Analysis'){dailyAnalysis(fs);reportAnalyzedRecordings(fs.filter(f=>dailyRecords(f).length));return}
+ if(view==='Circadian'){circadian(fs);reportAnalyzedRecordings(fs);return}
+ if(view==='Meal analysis'){mealAnalysis(fs);reportAnalyzedRecordings(fs.filter(secondsOK));return}
+ if(view==='Correlational analyses'){correlationMatrix(fs);reportAnalyzedRecordings(fs);return}
+ if(view==='PCA'){pcaView(fs);reportAnalyzedRecordings(fs);return}
  const pr=pr1Only()&&pr1Only(fs),fr1=fr1Only()&&fr1Only(fs),bandit=fs.every(isBandit),metrics=bandit?picked.filter(m=>m!=='PeakAccuracy'):picked;$('body').innerHTML=(pr?'<h2>Normalized demand curve</h2>'+plotDiv('prDemand'):fr1?'<h2>Pellets over time</h2>'+plotDiv('fr1Pellets'):bandit?'<h2>Reversal histogram</h2><div class="bandit-overview">'+plotDiv('reversal')+plotDiv('preRevAccuracy')+'</div>':'<h2>Reversal histogram</h2>'+plotDiv('reversal'))+'<div class="dashboard-grid'+(pr?' pr-demand-metrics':bandit?' bandit-metrics':'')+'">'+metrics.map(m=>'<div class="mini-card">'+plotDiv('m'+picked.indexOf(m))+'</div>').join('')+'</div><div id="statsBlock" class="analysis-heading"></div>';
  if(pr)prDemandChart(fs);else if(fr1){const label=document.createElement('label');label.innerHTML='<input type="checkbox" id="fr1Common" '+(fr1CommonDuration?'checked':'')+'> Common observation duration';$('fr1Pellets').before(label);$('fr1Common').onchange=e=>{fr1CommonDuration=e.target.checked;savePreferences();dashboard()};fr1PelletChart(fs)}else revChart(fs.filter(f=>!isFR1(f)&&!isPR1(f)));
- if(bandit)plotMetric('preRevAccuracy','PeakAccuracy',fs,{height:370,margin:{l:55,r:12,t:52,b:55},yaxis:{title:'Pre-rev accuracy',range:[0,1],autorange:false,showline:true,showgrid:false,zeroline:false,automargin:true},legend:{orientation:'h',x:.5,xanchor:'center',y:1.08,yanchor:'bottom'}});metrics.forEach(m=>plotMetric('m'+picked.indexOf(m),m,fs));statistics(fs);
+ if(bandit)plotMetric('preRevAccuracy','PeakAccuracy',fs,{height:370,margin:{l:55,r:12,t:52,b:55},yaxis:{title:'Pre-rev accuracy',range:[0,1],autorange:false,showline:true,showgrid:false,zeroline:false,automargin:true},legend:{orientation:'h',x:.5,xanchor:'center',y:1.08,yanchor:'bottom'}});metrics.forEach(m=>plotMetric('m'+picked.indexOf(m),m,fs));statistics(fs);reportAnalyzedRecordings(fs);
 }

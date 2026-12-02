@@ -103,6 +103,7 @@ async function load(list,continuingDrop=false){
     n++;
    }
   }
+  if(typeof fedAnalytics!=='undefined')fedAnalytics.record('import',pending);
   loadedSources.push(...sources);uploadProgress('Updating analysis…',pending.length+' new recordings loaded');await uploadYield();render();
   if(pending.length||autoKey){uploadProgress('Saving dataset locally…','Keeping recordings available in this browser');await uploadYield();await rememberDataset()}
   uploadProgress('Import complete',pending.length+' recordings loaded'+(autoKey?' · key matched':'')+(skipped?' · '+skipped+' skipped':'')+(uploadWarnings.length?' · '+uploadWarnings.length+' warnings':''),1,1);
