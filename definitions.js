@@ -273,6 +273,8 @@ function showMetricDefinitions(){
 function axisLabel(m){return ({ChoiceHistory_AUC:'Held-out ROC AUC',Meal_count:'Meal count',Meal_mean_size:'Mean meal size (pellets)',Meal_mean_duration_s:'Mean meal duration (s)',Meal_pellets_within:'Pellets within meals',Meal_pellets_outside:'Pellets outside meals',Meal_mean_IPI_s:'Mean interpellet interval (s)',Meal_median_IPI_s:'Median interpellet interval (s)',Pokes_per_hour:'Pokes/hour',Pellets_per_hour:'Pellets/hour',Meals_per_hour:'Meals/hour',Demand_alpha_FR:'Alpha (FR)',MedianBreakPoint:'Median breakpoint',Meal_pct_within:'Pellets within meals (%)',Meal_pct_outside:'Grazing pellets (%)',Total_pokes:'Total pokes',Total_pellets:'Total pellets',Accuracy:'Total Accuracy',PeakAccuracy:'Pre-rev accuracy',Recording_hours:'Recording duration (hours)',Weight_Baseline:'Baseline weight',Weight_Final:'Final weight',Weight_gain:'Weight gain',Weight_gain_pct:'Weight gain (%)'})[m]||m}
 
 const shortMetricHelp={
+ Reversal_probability:'Fraction of choices directed to the currently higher-reward-probability port at each trial relative to a reversal. The red line marks the switch; 0.5 is chance performance. Shading shows the group confidence interval.',
+ ChoiceHistory_coefficient:'How strongly a previous choice influences the next choice, after accounting for the other four previous choices and their rewards. Positive values favor repeating that port; negative values favor switching. Solid lines show rewarded choices, dashed lines unrewarded choices. Error bars show SEM.',
  Total_pokes:'Number of ordinary left and right pokes during the selected recording. Timeout and other specially labeled pokes are excluded.',
  Total_pellets:'Number of recorded pellet deliveries. This is not necessarily the number eaten.',
  PokesPerPellet:'Total pokes divided by total pellets. For example, 10 pokes for 5 pellets = 2 pokes per pellet.',
@@ -320,7 +322,7 @@ function openPlotMetricDialog(d){
 function showPlotMetricHelp(m,context=''){
  if(m==='ChoiceHistory_AUC'){openPlotMetricDialog($('aucHelpDialog'));return}
  const entry=metricDefinitions.flatMap(([,rows])=>rows).find(r=>r[0]===m),d=$('plotMetricHelpDialog');
- $('plotMetricHelpTitle').textContent=({Meal_IPI_distribution:'Interpellet interval distribution',PCA_PC1:'Principal component 1',PCA_PC2:'Principal component 2',PCA_loadings:'PCA loadings'})[m]||axisLabel(m);
+ $('plotMetricHelpTitle').textContent=({Reversal_probability:'P(high-probability choice)',ChoiceHistory_coefficient:'Logistic coefficient',Meal_IPI_distribution:'Interpellet interval distribution',PCA_PC1:'Principal component 1',PCA_PC2:'Principal component 2',PCA_loadings:'PCA loadings'})[m]||axisLabel(m);
  const body=$('plotMetricHelpBody');body.replaceChildren();
  const add=(tag,value,parent=body)=>{const e=document.createElement(tag);e.textContent=value;parent.append(e);return e};
  add('p',shortMetricHelp[m]||entry?.[2]||'Numeric value imported from the metadata key. Units and meaning depend on the source data.');
