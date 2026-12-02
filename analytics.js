@@ -8,7 +8,7 @@ const fedAnalytics=(()=>{
  const write=(k,v)=>{try{localStorage.setItem(k,v);return true}catch{return false}};
  const remove=k=>{try{localStorage.removeItem(k)}catch{}};
  const privacySignal=()=>navigator.globalPrivacyControl===true||navigator.doNotTrack==='1'||window.doNotTrack==='1';
- const enabled=()=>!privacySignal()&&read(choiceKey)==='yes'&&location.origin==='https://kravitzlab.github.io';
+ const enabled=()=>{try{return !privacySignal()&&localStorage.getItem(choiceKey)!=='no'&&location.origin==='https://kravitzlab.github.io'}catch{return false}};
  function ids(){
   if(!visitor){visitor=read(visitorKey);if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(visitor||'')){visitor=crypto.randomUUID();write(visitorKey,visitor)}}
   if(!session)session=crypto.randomUUID();
@@ -42,6 +42,7 @@ const fedAnalytics=(()=>{
  function refresh(){
   const cb=document.getElementById('fedAnalyticsConsent'),status=document.getElementById('fedAnalyticsStatus');
   cb.checked=enabled();document.getElementById('fedAnalyticsToggleLabel').textContent=cb.checked?'Click here to turn it off':'Click here to turn it on';cb.disabled=privacySignal()||location.origin!=='https://kravitzlab.github.io';
+  document.getElementById('fedVisitors').title=cb.checked?'Usage tracking is on by default; click to opt out.':'Usage tracking is off; click for privacy settings.';
   status.textContent=privacySignal()?'Browser privacy signal detected: reporting is disabled.':location.origin!=='https://kravitzlab.github.io'?'Reporting is disabled outside the hosted site.':enabled()?'Anonymous usage reporting is enabled.':'Anonymous usage reporting is off.';
  }
  function init(){
@@ -53,7 +54,7 @@ const fedAnalytics=(()=>{
    refresh();
   };
   if(privacySignal())remove(visitorKey);
-  visit();
+  refresh();visit();
  }
  return {init,record};
 })();
