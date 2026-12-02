@@ -248,7 +248,8 @@ const metricDefinitions=[
   ]
  ]
 ];
-function availableMetricNames(recordings=analyzed()){if(view==='Daily Analysis')return dailyMetricNames(dailyDataset(recordings));const values=recordings.map(f=>summary(f));return allNames().filter(m=>(!freeFeedOnly()||! /poke|accuracy|win.stay|lose.shift|breakpoint|demand|numberofblocks/i.test(m))&&(view!=='Circadian'||circMetricSupported(m))&&(view!=='Daily Analysis'||!metadataMetrics().includes(m))&&values.some(v=>finite(v[m])))}
+function isBanditAnalysis(){return selectedFiles().length>0&&selectedFiles().every(isBandit)}
+function availableMetricNames(recordings=analyzed()){if(view==='Daily Analysis')return dailyMetricNames(dailyDataset(recordings));const values=recordings.map(f=>summary(f));if(view==='Meal analysis')return mealKeys.filter(m=>values.some(v=>finite(v[m])));return allNames().filter(m=>(view!=='Analysis'||!isBanditAnalysis()||!mealKeys.includes(m))&&(!freeFeedOnly()||! /poke|accuracy|win.stay|lose.shift|breakpoint|demand|numberofblocks/i.test(m))&&(view!=='Circadian'||circMetricSupported(m))&&(view!=='Daily Analysis'||!metadataMetrics().includes(m))&&values.some(v=>finite(v[m])))}
 function showMetricDefinitions(){
  const dialog=$('metricDefinitionsDialog'),out=$('metricDefinitionsBody');
  const known=new Set(metricDefinitions.flatMap(([,rows])=>rows.map(r=>r[0])));
@@ -266,4 +267,4 @@ function showMetricDefinitions(){
  if(!available.size)out.innerHTML='<p>No metrics have valid values in the current analysis selection. Load recordings or review data selection and exclusions.</p>';
  if(!dialog.open)dialog.showModal();
 }
-function axisLabel(m){return ({Pokes_per_hour:'Pokes/hour',Pellets_per_hour:'Pellets/hour',Meals_per_hour:'Meals/hour',Demand_alpha_FR:'Alpha (FR)',MedianBreakPoint:'Median breakpoint',Meal_pct_within:'Pellets within meals (%)',Meal_pct_outside:'Grazing pellets (%)',Total_pokes:'Total pokes',Total_pellets:'Total pellets',Accuracy:'Total Accuracy',PeakAccuracy:'Pre-rev accuracy',Recording_hours:'Recording duration (hours)',Weight_Baseline:'Baseline weight',Weight_Final:'Final weight',Weight_gain:'Weight gain',Weight_gain_pct:'Weight gain (%)'})[m]||m}
+function axisLabel(m){return ({ChoiceHistory_AUC:'Held-out ROC AUC',Meal_count:'Meal count',Meal_mean_size:'Mean meal size (pellets)',Meal_mean_duration_s:'Mean meal duration (s)',Meal_pellets_within:'Pellets within meals',Meal_pellets_outside:'Pellets outside meals',Meal_mean_IPI_s:'Mean interpellet interval (s)',Meal_median_IPI_s:'Median interpellet interval (s)',Pokes_per_hour:'Pokes/hour',Pellets_per_hour:'Pellets/hour',Meals_per_hour:'Meals/hour',Demand_alpha_FR:'Alpha (FR)',MedianBreakPoint:'Median breakpoint',Meal_pct_within:'Pellets within meals (%)',Meal_pct_outside:'Grazing pellets (%)',Total_pokes:'Total pokes',Total_pellets:'Total pellets',Accuracy:'Total Accuracy',PeakAccuracy:'Pre-rev accuracy',Recording_hours:'Recording duration (hours)',Weight_Baseline:'Baseline weight',Weight_Final:'Final weight',Weight_gain:'Weight gain',Weight_gain_pct:'Weight gain (%)'})[m]||m}
