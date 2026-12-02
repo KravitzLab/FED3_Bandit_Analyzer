@@ -272,22 +272,39 @@ function showMetricDefinitions(){
 }
 function axisLabel(m){return ({ChoiceHistory_AUC:'Held-out ROC AUC',Meal_count:'Meal count',Meal_mean_size:'Mean meal size (pellets)',Meal_mean_duration_s:'Mean meal duration (s)',Meal_pellets_within:'Pellets within meals',Meal_pellets_outside:'Pellets outside meals',Meal_mean_IPI_s:'Mean interpellet interval (s)',Meal_median_IPI_s:'Median interpellet interval (s)',Pokes_per_hour:'Pokes/hour',Pellets_per_hour:'Pellets/hour',Meals_per_hour:'Meals/hour',Demand_alpha_FR:'Alpha (FR)',MedianBreakPoint:'Median breakpoint',Meal_pct_within:'Pellets within meals (%)',Meal_pct_outside:'Grazing pellets (%)',Total_pokes:'Total pokes',Total_pellets:'Total pellets',Accuracy:'Total Accuracy',PeakAccuracy:'Pre-rev accuracy',Recording_hours:'Recording duration (hours)',Weight_Baseline:'Baseline weight',Weight_Final:'Final weight',Weight_gain:'Weight gain',Weight_gain_pct:'Weight gain (%)'})[m]||m}
 
-const metricHelpExamples={
- Total_pokes:['Every ordinary port choice adds one to the count.','L R L L R','5 choices = 5 pokes','More pokes may reflect greater activity, longer recording time or inefficient choices.'],
- Total_pellets:['Count each recorded pellet delivery.','● ● ● ● ●','5 deliveries = 5 pellets','Delivery does not necessarily mean the pellet was eaten.'],
- PokesPerPellet:['Compare effort with rewards earned.','10 pokes → 5 pellets','10 ÷ 5 = 2 pokes/pellet','Lower values mean fewer pokes per delivered pellet; reward probability also affects this measure.'],
- Accuracy:['Suppose the left port is the higher-probability port.','L L R L L','4 of 5 correct = 0.8','This measures choosing the better port, not whether a pellet was delivered.'],
- PeakAccuracy:['Look at the ten choices before the final choice that precedes the switch.','8 correct / 10 choices → switch','Pre-reversal accuracy = 0.8','A high value means good performance near the end of eligible blocks, not necessarily rapid adaptation after switching.'],
- 'Win-stay':['After a pellet, does the mouse repeat the same port?','Left + pellet → Left','Stay on 3 of 4 rewarded choices = 0.75','A high score indicates reward-associated repetition, which is not always optimal.'],
- 'Lose-shift':['After no pellet, does the mouse try the other port?','Left + no pellet → Right','Shift on 3 of 4 unrewarded choices = 0.75','In probabilistic tasks, a correct choice can still be unrewarded.'],
- Daily_Pellets:['Convert the observed rate to a 24-hour estimate.','60 pellets in 12 hours','60 × 24 ÷ 12 = 120','This assumes the observed rate continues; it is not a measured 24-hour total.'],
- Recording_hours:['Compare the first and last valid timestamps.','06:00 → 18:00','12 hours','Elapsed recording time does not guarantee continuous observation.'],
- RetrievalTime:['Measure the delay to retrieve a pellet.','Pellet delivered → 2 s → retrieved','Example median = 2 seconds','The median excludes retrieval times of 10 seconds or longer.'],
- PokeTime:['Measure how long the nose remains in the port.','Nose enters → 0.2 s → exits','Example median = 0.2 seconds','Only durations above zero and below one second contribute.'],
- Weight_Baseline:['Starting weight from your metadata.','Start: 25 g','Baseline = 25 g','The app does not calculate weight from behavior.'],
- Weight_Final:['Ending weight from your metadata.','End: 30 g','Final = 30 g','Units are those supplied in your key.'],
- Weight_gain:['Compare beginning and ending weight.','25 g → 30 g','Gain = 5 g','This example illustrates the convention; FEDViz reads the imported value.'],
- Weight_gain_pct:['Express weight change relative to baseline.','25 g → 30 g','5 ÷ 25 × 100 = 20%','FEDViz reads the imported percentage rather than recalculating it.']
+const shortMetricHelp={
+ Total_pokes:'Number of ordinary left and right pokes during the selected recording. Timeout and other specially labeled pokes are excluded.',
+ Total_pellets:'Number of recorded pellet deliveries. This is not necessarily the number eaten.',
+ PokesPerPellet:'Total pokes divided by total pellets. For example, 10 pokes for 5 pellets = 2 pokes per pellet.',
+ Daily_Pellets:'Pellets per observed hour multiplied by 24: estimated daily pellet deliveries.',
+ Recording_hours:'Elapsed recording time in hours.',
+ RetrievalTime:'Median pellet retrieval time in seconds, excluding times of 10 seconds or more.',
+ PokeTime:'Median nose-poke duration in seconds, using positive durations shorter than one second.',
+ Accuracy:'Fraction of choices made at the higher-reward-probability (or active) port. A value of 0.8 means 80% correct choices, not 80% rewarded.',
+ PeakAccuracy:'Mean accuracy across trials −11 to −2 before eligible reversals. The final choice before the switch is excluded.',
+ 'Win-stay':'Fraction of rewarded choices followed by another poke at the same port.',
+ 'Lose-shift':'Fraction of unrewarded choices followed by a poke at the opposite port.',
+ Pokes_per_hour:'Number of ordinary pokes divided by observed hours.',
+ Pellets_per_hour:'Number of pellet deliveries divided by observed hours.',
+ Meals_per_hour:'Number of qualifying meals divided by observed hours.',
+ Meal_count:'Number of pellet clusters meeting the selected meal interval and minimum pellet settings.',
+ Meal_mean_size:'Average number of pellets in a qualifying meal.',
+ Meal_mean_duration_s:'Average time from first to last pellet in a meal, in seconds.',
+ Meal_pellets_within:'Number of analyzed pellets belonging to qualifying meals.',
+ Meal_pellets_outside:'Number of analyzed pellets outside qualifying meals.',
+ Meal_pct_within:'Percentage of analyzed pellets within qualifying meals.',
+ Meal_pct_outside:'Percentage of analyzed pellets outside qualifying meals (grazing). Depends on your meal interval and minimum size settings.',
+ Meal_mean_IPI_s:'Mean time between consecutive pellet events within a recording segment, in seconds.',
+ Meal_median_IPI_s:'Median time between consecutive pellet events within a recording segment, in seconds.',
+ Weight:'Body weight imported from the Weight5_Friday column of the metadata key.',
+ Weight_Baseline:'Starting body weight supplied in your metadata key.',
+ Weight_Final:'Final body weight supplied in your metadata key.',
+ Weight_gain:'Weight change supplied in your metadata key.',
+ Weight_gain_pct:'Percentage weight change supplied in your metadata key.',
+ Meal_IPI_distribution:'Percentage of analyzed positive interpellet intervals in each time bin. The red line marks the selected meal interval cutoff; minimum meal size also determines meal membership.',
+ PCA_PC1:'Position along the first principal component, which captures the largest variation across the standardized selected metrics.',
+ PCA_PC2:'Position along the second principal component, which captures the next largest variation, independently of PC1.',
+ PCA_loadings:'Coefficients describing how each standardized metric relates to the displayed principal components. Larger absolute coefficients indicate stronger association.'
 };
 function openPlotMetricDialog(d){
  if(!d.dataset.dismissBound){
@@ -300,19 +317,20 @@ function openPlotMetricDialog(d){
  }
  if(!d.open)d.showModal();
 }
-function showPlotMetricHelp(m){
- if(m==='ChoiceHistory_AUC'){const d=$('aucHelpDialog');openPlotMetricDialog(d);return}
- const entry=metricDefinitions.flatMap(([,rows])=>rows).find(r=>r[0]===m),example=metricHelpExamples[m];
- const d=$('plotMetricHelpDialog');$('plotMetricHelpTitle').textContent=axisLabel(m);
+function showPlotMetricHelp(m,context=''){
+ if(m==='ChoiceHistory_AUC'){openPlotMetricDialog($('aucHelpDialog'));return}
+ const entry=metricDefinitions.flatMap(([,rows])=>rows).find(r=>r[0]===m),d=$('plotMetricHelpDialog');
+ $('plotMetricHelpTitle').textContent=({Meal_IPI_distribution:'Interpellet interval distribution',PCA_PC1:'Principal component 1',PCA_PC2:'Principal component 2',PCA_loadings:'PCA loadings'})[m]||axisLabel(m);
  const body=$('plotMetricHelpBody');body.replaceChildren();
  const add=(tag,value,parent=body)=>{const e=document.createElement(tag);e.textContent=value;parent.append(e);return e};
- add('p',entry?.[2]||'This numeric metric is supplied by your metadata key. Refer to your original measurements for its units and interpretation.');
- if(example){add('h3','Example');add('p',example[0]);const fig=document.createElement('div');fig.className='metric-help-example';add('div',example[1],fig);add('strong',example[2],fig);body.append(fig);add('h3','How to interpret it');add('p',example[3])}
- if(entry){const details=document.createElement('details');add('summary','Exact calculation',details);add('p',entry[1],details);body.append(details)}
- add('p','Each dot represents one eligible recording; bars summarize the group mean. Missing or undefined values are omitted.');
+ add('p',shortMetricHelp[m]||entry?.[2]||'Numeric value imported from the metadata key. Units and meaning depend on the source data.');
+ if(context==='circHour')add('p',circCountMetrics.has(m)?'Here, counts are divided by observed time in each clock-hour bin.':'Here, values are calculated within each clock-hour bin.');
+ if(context==='circPhase')add('p',circCountMetrics.has(m)?'Here, the observed hourly rate is scaled to a 12-hour light or dark phase.':'Here, values are combined within each light or dark phase.');
+ if(context==='daily'&&m==='Recording_hours')add('p','Each day is a 6 pm–6 pm window; partial days can be shorter than 24 hours.');
+ if(entry&&['PeakAccuracy','Win-stay','Lose-shift','Demand_alpha_FR','Demand_beta_FR'].includes(m)){const details=document.createElement('details');add('summary','Calculation',details);add('p',entry[1],details);body.append(details)}
  openPlotMetricDialog(d);
 }
-function bindPlotMetricHelp(el,m){
- const attach=()=>{const label=el.querySelector('.g-ytitle .ytitle, .ytitle');if(!label)return;label.classList.add('metric-help-axis');label.setAttribute('tabindex','0');label.setAttribute('role','button');label.setAttribute('aria-label','Explain '+axisLabel(m));label.setAttribute('aria-haspopup','dialog');label.style.pointerEvents='all';let t=label.querySelector('title');if(!t){t=document.createElementNS('http://www.w3.org/2000/svg','title');label.append(t)}t.textContent='Click for metric definition';label.onclick=e=>{e.stopPropagation();showPlotMetricHelp(m)};label.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showPlotMetricHelp(m)}}};
+function bindPlotMetricHelp(el,m,xMetric='',context=''){
+ const attach=()=>{for(const [axis,key] of [['y',m],['x',xMetric]]){if(!key)continue;const label=el.querySelector('.g-'+axis+'title .'+axis+'title, .'+axis+'title');if(!label)continue;label.classList.add('metric-help-axis');label.setAttribute('tabindex','0');label.setAttribute('role','button');label.setAttribute('aria-label','Explain '+axisLabel(key));label.setAttribute('aria-haspopup','dialog');label.style.pointerEvents='all';let t=label.querySelector('title');if(!t){t=document.createElementNS('http://www.w3.org/2000/svg','title');label.append(t)}t.textContent='Click for metric definition';label.onclick=e=>{e.stopPropagation();showPlotMetricHelp(key,context)};label.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showPlotMetricHelp(key,context)}}}};
  attach();if(typeof el.on==='function'){if(el._metricHelpHandler&&typeof el.removeListener==='function')el.removeListener('plotly_afterplot',el._metricHelpHandler);el._metricHelpHandler=attach;el.on('plotly_afterplot',attach)}
 }
