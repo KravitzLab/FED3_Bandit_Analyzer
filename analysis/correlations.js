@@ -30,7 +30,7 @@ function correlationMatrix(fs,preserveSelection=false){
   const label=fits.map(o=>esc(o.name)+': '+(o.fit?'r='+signed(o).toFixed(2)+' · p '+fmt(o.fit.p)+' · BH '+fmt(o.q):'fit unavailable')+' · n='+o.n).join('<br>');
   const ax=m=>({title:{text:axisLabel(m),font:{size:11}},showgrid:false,zeroline:false,showline:true,automargin:true});
   const extraTitleSpace=Math.max(0,groups.length-1)*15;
-  plotWithCode(id,traces,{height:(large?300:245)+extraTitleSpace,margin:{l:60,r:15,t:48+extraTitleSpace,b:large?85:55,autoexpand:false},font:{size:10},xaxis:{...ax(a),automargin:false},yaxis:{...ax(b),automargin:false},title:{text:label,font:{size:11},y:0.97,yanchor:'top',xref:'paper',yref:'container'},showlegend:large,legend:{orientation:'h',y:-.25},uirevision:JSON.stringify([a,b])},{responsive:true,displaylogo:false});
+  plotWithCode(id,traces,{height:(large?300:245)+extraTitleSpace,margin:{l:60,r:15,t:78+extraTitleSpace,b:55,autoexpand:false},font:{size:10},xaxis:{...ax(a),automargin:false},yaxis:{...ax(b),automargin:false},title:{text:label,font:{size:11},y:0.97,yanchor:'top',xref:'paper',yref:'container'},showlegend:large,legend:{orientation:'h',x:.5,xanchor:'center',y:1.02,yanchor:'bottom'},uirevision:JSON.stringify([a,b])},{responsive:true,displaylogo:false});
  }
  content.innerHTML='<div class="corr-heat-layout"><div class="corr-heat-main">'+sets.map((s,i)=>'<h3>'+esc(s.name)+'</h3><div id="corrHeat'+i+'"></div>').join('')+'</div><aside id="corrPreview" class="corr-preview-side"><p>Click a heatmap cell to preview its scatterplot.</p><div id="corrDetail"></div></aside></div>';
  if(retainedPreview)$('corrPreview').replaceWith(retainedPreview);
