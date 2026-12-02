@@ -289,8 +289,19 @@ const metricHelpExamples={
  Weight_gain:['Compare beginning and ending weight.','25 g → 30 g','Gain = 5 g','This example illustrates the convention; FEDViz reads the imported value.'],
  Weight_gain_pct:['Express weight change relative to baseline.','25 g → 30 g','5 ÷ 25 × 100 = 20%','FEDViz reads the imported percentage rather than recalculating it.']
 };
+function openPlotMetricDialog(d){
+ if(!d.dataset.dismissBound){
+  d.dataset.dismissBound='1';
+  let outsideDown=false;
+  const outside=e=>{const r=d.getBoundingClientRect();return e.target===d&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)};
+  d.addEventListener('pointerdown',e=>{outsideDown=outside(e)});
+  d.addEventListener('click',e=>{if(outsideDown&&outside(e)&&d.open)d.close();outsideDown=false});
+  d.addEventListener('cancel',e=>{e.preventDefault();if(d.open)d.close()});
+ }
+ if(!d.open)d.showModal();
+}
 function showPlotMetricHelp(m){
- if(m==='ChoiceHistory_AUC'){const d=$('aucHelpDialog');if(!d.open)d.showModal();return}
+ if(m==='ChoiceHistory_AUC'){const d=$('aucHelpDialog');openPlotMetricDialog(d);return}
  const entry=metricDefinitions.flatMap(([,rows])=>rows).find(r=>r[0]===m),example=metricHelpExamples[m];
  const d=$('plotMetricHelpDialog');$('plotMetricHelpTitle').textContent=axisLabel(m);
  const body=$('plotMetricHelpBody');body.replaceChildren();
@@ -299,7 +310,7 @@ function showPlotMetricHelp(m){
  if(example){add('h3','Example');add('p',example[0]);const fig=document.createElement('div');fig.className='metric-help-example';add('div',example[1],fig);add('strong',example[2],fig);body.append(fig);add('h3','How to interpret it');add('p',example[3])}
  if(entry){const details=document.createElement('details');add('summary','Exact calculation',details);add('p',entry[1],details);body.append(details)}
  add('p','Each dot represents one eligible recording; bars summarize the group mean. Missing or undefined values are omitted.');
- if(!d.open)d.showModal();
+ openPlotMetricDialog(d);
 }
 function bindPlotMetricHelp(el,m){
  const attach=()=>{const label=el.querySelector('.g-ytitle .ytitle, .ytitle');if(!label)return;label.classList.add('metric-help-axis');label.setAttribute('tabindex','0');label.setAttribute('role','button');label.setAttribute('aria-label','Explain '+axisLabel(m));label.setAttribute('aria-haspopup','dialog');label.style.pointerEvents='all';let t=label.querySelector('title');if(!t){t=document.createElementNS('http://www.w3.org/2000/svg','title');label.append(t)}t.textContent='Click for metric definition';label.onclick=e=>{e.stopPropagation();showPlotMetricHelp(m)};label.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showPlotMetricHelp(m)}}};
