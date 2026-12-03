@@ -91,6 +91,7 @@ async function loadLastDataset(){
  if(files.length||datasetBusy||!datasetAvailable)return;
  datasetBusy=true;updateDatasetButtons();$('fileInput').disabled=true;$('keyInput').disabled=true;$('loadSampleData').disabled=true;datasetNotice('Loading saved dataset…');
  try{
+  await sessionLoadingStage('Reading last used data…');
   await datasetQueue;
   const saved=await datasetTransaction('readonly',(store,done)=>{
    const a=store.get('recordings'),b=store.get('state');let n=0;
@@ -99,16 +100,14 @@ async function loadLastDataset(){
   const {data,state}=saved||{};
   if(!data||!state||data.id!==state.id||!Array.isArray(data.recordings)||!data.recordings.length)throw Error('No saved dataset');
   const byName=new Map(state.meta.map(m=>[m.name,m]));
-  const restored=data.recordings.map(r=>{
-   const m=byName.get(r.name);
-   const f={...r,meta:{...(m?.meta||r.baseMeta)},status:m?.status||'No key'};calc(f);return f;
-  });
+  const restored=[];let lastPaint=0;
+  for(const r of data.recordings){if(performance.now()-lastPaint>80){await sessionLoadingStage('Restoring recordings ('+restored.length+'/'+data.recordings.length+')…');lastPaint=performance.now()}const m=byName.get(r.name);const f={...r,meta:{...(m?.meta||r.baseMeta)},status:m?.status||'No key'};calc(f);restored.push(f)}
   files=restored;key=state.key||[];keyMsg=state.keyMsg||'';loadedSources=state.sources||[];logs=[];uploadWarnings=[];demoMode=false;focusTask='';idx=0;
   overrides.clear();for(const [name,value] of state.overrides||[])overrides.set(name,value);
   duplicateReviewExclusions.clear();for(const name of state.duplicateExclusions||[])duplicateReviewExclusions.add(name);
-  currentDatasetId=state.id;selectedProtocol=state.selectedProtocol||'';protocolSignature=[...protocolCounts().keys()].sort().join('|');applyProtocolPreferences();applyDefaultSynchronization();page=0;render();datasetNotice(describeLastDataset(state));
+  currentDatasetId=state.id;selectedProtocol=state.selectedProtocol||'';protocolSignature=[...protocolCounts().keys()].sort().join('|');applyProtocolPreferences();applyDefaultSynchronization();page=0;await sessionLoadingStage('Rendering dataset…');render();datasetNotice(describeLastDataset(state));
  }catch(e){datasetNotice('Could not restore saved dataset. Please choose the original files.')}
- finally{datasetBusy=false;$('fileInput').disabled=false;$('keyInput').disabled=false;$('loadSampleData').disabled=!!files.length;updateDatasetButtons()}
+ finally{datasetBusy=false;$('fileInput').disabled=false;$('keyInput').disabled=false;$('loadSampleData').disabled=!!files.length;updateDatasetButtons();$('saveSession').disabled=!files.length;endSessionLoading()}
 }
 async function forgetLastDataset(){
  if(datasetBusy||!confirm('Remove the saved dataset from this browser? Currently loaded recordings will remain open.'))return;
@@ -165,11 +164,36 @@ function decodeVizSession(d){
  });
  return restored;
 }
+let sessionLoadingActive=false;
+async function sessionLoadingStage(label){sessionLoadingActive=true;const el=$('tabLoading');el.hidden=false;el.querySelector('span').textContent=label;await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))}
+function endSessionLoading(){sessionLoadingActive=false;$('tabLoading').hidden=true}
+async function decodeVizSessionWithProgress(d){
+ if(!d||d.format!==VIZ_FORMAT||d.schema!==VIZ_SCHEMA||!Array.isArray(d.recordings)||!d.recordings.length||!d.state||!Array.isArray(d.state.meta)||!d.preferences)throw Error('Not a supported FEDViz session file.');
+ const names=new Set(),meta=new Map(d.state.meta.map(m=>[m.name,m]));
+ const numericFields=['t','pr','pl','lc','rc','pc','bpc','rt','pt','mt'];
+ const restored=[];let lastPaint=0;
+ for(const r of d.recordings){if(performance.now()-lastPaint>80){await sessionLoadingStage('Restoring recordings ('+restored.length+'/'+d.recordings.length+')…');lastPaint=performance.now()}
+  if(!r||typeof r.name!=='string'||names.has(r.name)||!Array.isArray(r.rows)||!r.rows.length||!r.baseMeta||typeof r.baseMeta!=='object')throw Error('Invalid recording in session.');
+  names.add(r.name);
+  const m=meta.get(r.name),rows=r.rows.map(o=>{
+   if(!o||typeof o.e!=='string')throw Error('Invalid event row.');
+   const row={...o};for(const k of numericFields)row[k]=finite(o[k])?o[k]:NaN;return row;
+  });
+  const f={name:r.name,rows,baseMeta:{...r.baseMeta},meta:{...(m?.meta||r.baseMeta)},status:m?.status||'No key',sessionType:r.sessionType||'',secondsOK:r.secondsOK===true,contentFingerprint:r.contentFingerprint};calc(f);restored.push(f);
+ }
+ return restored;
+}
 async function loadVizSession(file){
  if(!file||datasetBusy)return;
+ if(files.length&&!confirm('Replace current recordings and settings with this saved session?'))return;
+ datasetBusy=true;updateDatasetButtons();
  try{
-  const d=JSON.parse(await file.text()),restored=decodeVizSession(d);
-  if(files.length&&!confirm('Replace current recordings and settings with this saved session?'))return;
+  await sessionLoadingStage('Reading session…');
+  const raw=await file.text();
+  await sessionLoadingStage('Parsing session…');
+  const d=JSON.parse(raw);
+  await sessionLoadingStage('Restoring recordings…');
+  const restored=await decodeVizSessionWithProgress(d);
   const state=d.state;
   files=restored;key=Array.isArray(state.key)?state.key:[];keyMsg=typeof state.keyMsg==='string'?state.keyMsg:'';loadedSources=Array.isArray(state.sources)?state.sources.filter(x=>typeof x==='string'):[];logs=Array.isArray(d.logs)?d.logs.filter(x=>typeof x==='string'):[];uploadWarnings=Array.isArray(d.uploadWarnings)?d.uploadWarnings.filter(x=>typeof x==='string'):[];demoMode=d.demoMode===true;focusTask='';idx=0;currentDatasetId=null;
   overrides.clear();for(const pair of Array.isArray(state.overrides)?state.overrides:[])if(Array.isArray(pair)&&typeof pair[0]==='string'&&typeof pair[1]==='boolean')overrides.set(pair[0],pair[1]);
@@ -181,8 +205,8 @@ async function loadVizSession(file){
   if(Array.isArray(d.picked))picked=d.picked.filter(m=>typeof m==='string'&&allNames().includes(m));
   view=['Data Slicer','Data Selection','Quality Control','Analysis','Circadian','Daily Analysis','Meal analysis','Correlational analyses','PCA','Behavioral Variability','Learning','Stats'].includes(d.view)?(d.view==='Data Slicer'?'Data Selection':d.view):'Data Selection';page=d.page===2?2:d.page===1?1:0;
   if(['light','dark'].includes(d.theme)&&document.documentElement.dataset.theme!==d.theme)$('themeToggle').click();
-  savePreferences();render();await rememberDataset();
- }catch(e){alert('Could not load session: '+e.message)}
+  savePreferences();await sessionLoadingStage('Rendering session…');render();await sessionLoadingStage('Saving local cache…');await rememberDataset();
+ }catch(e){alert('Could not load session: '+e.message)}finally{datasetBusy=false;updateDatasetButtons();$('saveSession').disabled=!files.length;endSessionLoading()}
 }
 
 
