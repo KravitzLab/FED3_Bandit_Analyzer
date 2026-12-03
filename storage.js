@@ -187,7 +187,11 @@ async function loadVizSession(file){
 
 
  // Named sessions are independent of the automatic last-dataset cache.
- let sessionListGeneration=0;
+ let sessionListGeneration=0,sessionFolder=null;
+ const folderSupported=typeof window.showDirectoryPicker==='function';
+ async function folderPermission(ask=false){if(!sessionFolder)return false;const options={mode:'readwrite'};return await sessionFolder.queryPermission(options)==='granted'||(ask&&await sessionFolder.requestPermission(options)==='granted')}
+ async function writeSessionFile(folder,name,blob){const handle=await folder.getFileHandle(name,{create:true}),writer=await handle.createWritable();try{await writer.write(blob);await writer.close()}catch(e){try{await writer.abort()}catch{}throw e}}
+ async function chooseSessionFolder(entry){try{const folder=await window.showDirectoryPicker({mode:'readwrite'});if(entry){let exists=false;try{await folder.getFileHandle(entry.name);exists=true}catch(e){if(e.name!=='NotFoundError')throw e}if(exists&&!confirm('Replace '+entry.name+' in this folder?'))return;await writeSessionFile(folder,entry.name,entry.blob)}await datasetTransaction('readwrite',store=>store.put(folder,'session-folder'));sessionFolder=folder;sessionStatus('');await refreshRecentSessions()}catch(e){if(e.name!=='AbortError')sessionStatus('Could not select folder: '+e.message)}}
  const sessionPrefix='named-session:';
  function sessionStatus(message){const el=$('recentSessionStatus');if(el)el.textContent=message}
  async function sessionCacheEntries(){
@@ -197,39 +201,40 @@ async function loadVizSession(file){
   const list=$('recentSessionList');if(!list)return;
   const generation=++sessionListGeneration;
   try{
-   const entries=await sessionCacheEntries();
+   const entries=(await sessionCacheEntries()).map(e=>({...e,location:'browser'}));
+   let folderReadable=false;if(sessionFolder)try{folderReadable=await folderPermission();if(folderReadable)for await(const [name,handle] of sessionFolder.entries()){if(handle.kind!=='file'||!name.toLowerCase().endsWith('.viz'))continue;try{const file=await handle.getFile();entries.push({name,modified:file.lastModified,size:file.size,handle,location:'folder',folder:sessionFolder})}catch{}}}catch{}
    if(generation!==sessionListGeneration)return;
    list.replaceChildren();
+   if(folderSupported&&sessionFolder){const label=document.createElement('div');label.className='session-open-detail';label.textContent='Saving to: '+sessionFolder.name+' · ';const change=document.createElement('button');change.type='button';change.className='session-folder-link';change.textContent='Change folder';change.onclick=()=>chooseSessionFolder();label.append(change);if(!folderReadable){const reconnect=document.createElement('button');reconnect.type='button';reconnect.className='session-folder-link';reconnect.textContent='Reconnect folder';reconnect.onclick=async()=>{try{if(!await folderPermission(true))throw Error('Permission denied');await refreshRecentSessions()}catch(e){sessionStatus(e.message)}};label.append(' · ',reconnect)}const disconnect=document.createElement('button');disconnect.type='button';disconnect.className='session-folder-link';disconnect.textContent='Use browser storage';disconnect.onclick=async()=>{try{await datasetTransaction('readwrite',store=>store.delete('session-folder'));sessionFolder=null;await refreshRecentSessions()}catch(e){sessionStatus(e.message)}};label.append(' · ',disconnect);list.append(label)}
    entries.sort((a,b)=>b.modified-a.modified||a.name.localeCompare(b.name));
    if(!entries.length){const p=document.createElement('p');p.textContent='No saved sessions yet.';list.append(p)}
    for(const e of entries){
     const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--border,#8884)';
     const info=document.createElement('button');info.type='button';info.className='session-open-link';info.title='Open '+e.name;
     const name=document.createElement('strong');name.textContent=e.name;
-    const detail=document.createElement('span');detail.className='session-open-detail';detail.textContent=new Date(e.modified).toLocaleString()+' · '+(e.size/1048576).toFixed(2)+' MB · This browser';
+    const detail=document.createElement('span');detail.className='session-open-detail';detail.textContent=new Date(e.modified).toLocaleString()+' · '+(e.size/1048576).toFixed(2)+' MB · '+(e.location==='folder'?'Saved in '+e.folder.name:'Saved in temp browser storage.');
     info.append(name,detail);
-    info.onclick=async()=>{try{await loadVizSession(e.blob)}catch(err){sessionStatus('Could not open session: '+err.message)}};
+    info.onclick=async()=>{try{await loadVizSession(e.handle?await e.handle.getFile():e.blob)}catch(err){sessionStatus('Could not open session: '+err.message)}};
     const del=document.createElement('button');del.type='button';del.textContent='Delete';del.onclick=async()=>{
-     if(!confirm('Delete '+e.name+' from this browser? Currently loaded data will remain open.'))return;
+     if(!confirm('Delete '+e.name+' from '+(e.handle?'the selected folder':'this browser')+'? Currently loaded data will remain open.'))return;
      try{
-      await datasetTransaction('readwrite',store=>store.delete(sessionPrefix+e.name));
+      if(e.handle){if(sessionFolder!==e.folder||!await folderPermission(true))throw Error('Folder access unavailable');await e.folder.removeEntry(e.name)}else await datasetTransaction('readwrite',store=>store.delete(sessionPrefix+e.name));
       sessionStatus('Deleted '+e.name);await refreshRecentSessions();
      }catch(err){sessionStatus('Could not delete session: '+err.message)}
     };
-    const download=document.createElement('button');download.type='button';download.textContent='Download';download.onclick=async()=>{try{const blob=e.blob;const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=e.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),3000)}catch(err){sessionStatus('Could not download session: '+err.message)}};
-    row.append(info,download,del);list.append(row);
+    const download=document.createElement('button');download.type='button';download.textContent='Download';download.onclick=async()=>{try{const blob=e.handle?await e.handle.getFile():e.blob;const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=e.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),3000)}catch(err){sessionStatus('Could not download session: '+err.message)}};
+    const block=document.createElement('div');block.style.cssText='flex:1;min-width:140px;display:flex;flex-direction:column;align-items:stretch';block.append(info);if(!e.handle&&folderSupported){const link=document.createElement('button');link.type='button';link.className='session-folder-link';link.textContent='Click here to select a folder';link.onclick=()=>chooseSessionFolder(e);block.append(link)}else if(!e.handle&&!folderSupported){const note=document.createElement('span');note.className='session-open-detail';note.textContent='Folder access unsupported in this browser. Download to save permanently.';block.append(note)}row.append(block,download,del);list.append(row);
    }
   }catch(err){if(generation===sessionListGeneration)sessionStatus('Could not list local sessions: '+err.message)}
  }
  async function saveRecentSession(blob,suggested){
   const answer=prompt('Save session as:',suggested);if(answer===null||!answer.trim())return;
   const name=answer.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').replace(/\.viz$/i,'')+'.viz';
-  const entries=await sessionCacheEntries();if(entries.some(e=>e.name===name)&&!confirm('Replace existing session '+name+'?'))return;
-  await datasetTransaction('readwrite',store=>store.put({name,blob,modified:Date.now(),size:blob.size},sessionPrefix+name));
+  if(sessionFolder){if(!await folderPermission(true))throw Error('Folder access denied. Reconnect the folder or choose browser storage.');let exists=false;try{await sessionFolder.getFileHandle(name);exists=true}catch(e){if(e.name!=='NotFoundError')throw e}if(exists&&!confirm('Replace existing session '+name+'?'))return;await writeSessionFile(sessionFolder,name,blob)}else{const entries=await sessionCacheEntries();if(entries.some(e=>e.name===name)&&!confirm('Replace existing session '+name+'?'))return;await datasetTransaction('readwrite',store=>store.put({name,blob,modified:Date.now(),size:blob.size},sessionPrefix+name))}
   sessionStatus('');await refreshRecentSessions();
  }
  function initRecentSessions(){
   if(!$('recentSessions'))return;
-  refreshRecentSessions();
+  if(folderSupported)datasetTransaction('readonly',(store,done)=>{const req=store.get('session-folder');req.onsuccess=()=>done(req.result)}).then(handle=>{sessionFolder=handle||null;return refreshRecentSessions()}).catch(()=>refreshRecentSessions());else refreshRecentSessions();
  }
  initRecentSessions();
