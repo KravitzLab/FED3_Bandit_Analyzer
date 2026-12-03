@@ -59,9 +59,9 @@
     const el=template.cloneNode(true);el.removeAttribute('id');el.hidden=false;header.append(el);
     const m={el,svg:el.querySelector('svg'),x:max*(i+.5)/count,target:0,wait:Math.random()*1.5,dir:1,speed:28+Math.random()*24,lane:i%2*9,social:false,cooldown:0};
     m.svg.style.filter=['none','brightness(1.18)','brightness(.83)','sepia(.18)'][i];
-    // At most one royal mouse per activation; pink and blue are equally likely.
+    // At most one royal mouse per activation, with a light purple coat.
     if(i===royalIndex){
-     const pink=Math.random()<.5,coat=pink?['#e9a9bd','#c58199','#f4c5d3']:['#92b7e0','#658bb5','#bed8f2'];
+     const coat=['#c4afe8','#9980c4','#dfd0f5'];
      const body=m.svg.querySelector('.mouse-body');
      for(const node of body.querySelectorAll('[fill="#8d98a4"],[fill="#929da8"]'))node.setAttribute('fill',coat[0]);
      for(const node of body.querySelectorAll('[fill="#aab4be"]'))node.setAttribute('fill',coat[2]);
