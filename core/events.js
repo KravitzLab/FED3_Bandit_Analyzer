@@ -2,6 +2,7 @@
 // Yield a painted frame before synchronous analysis so loading feedback appears immediately.
 let tabLoadGeneration=0;
 document.querySelectorAll('.top-nav button[data-tab]').forEach(b=>b.onclick=()=>{
+ if(datasetBusy||sessionLoadingActive)return;
  const generation=++tabLoadGeneration,tab=b.dataset.tab,nav=b.closest('.top-nav'),indicator=$('tabLoading');
  nav.querySelectorAll('.nav').forEach(el=>el.classList.toggle('tab-pending',el===b));
  indicator.hidden=false;indicator.querySelector('span').textContent='Loading '+b.textContent.trim()+'…';
@@ -9,7 +10,7 @@ document.querySelectorAll('.top-nav button[data-tab]').forEach(b=>b.onclick=()=>
  requestAnimationFrame(()=>requestAnimationFrame(()=>{
   if(generation!==tabLoadGeneration)return;
   try{if(tab==='Upload')switchTab(0);else if(tab==='Key')switchTab(2);else{view=tab;switchTab(1)}}
-  finally{requestAnimationFrame(()=>{if(generation!==tabLoadGeneration)return;indicator.hidden=true;nav.removeAttribute('aria-busy');nav.querySelectorAll('.tab-pending').forEach(el=>el.classList.remove('tab-pending'))})}
+  finally{requestAnimationFrame(()=>{if(generation!==tabLoadGeneration||sessionLoadingActive)return;indicator.hidden=true;nav.removeAttribute('aria-busy');nav.querySelectorAll('.tab-pending').forEach(el=>el.classList.remove('tab-pending'))})}
  }));
 });$('fileInput').onchange=async e=>{let list=[...e.target.files];e.target.value='';await load(list)};let readingDroppedKey=false;
 async function importKeyFile(f){if(!f||importInProgress()||datasetBusy||readingDroppedKey)return;readingDroppedKey=true;try{await readKey(f)}finally{readingDroppedKey=false}}
