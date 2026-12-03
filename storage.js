@@ -89,7 +89,7 @@ function rememberMetadata(){
 }
 async function loadLastDataset(){
  if(files.length||datasetBusy||!datasetAvailable)return;
- datasetBusy=true;updateDatasetButtons();$('fileInput').disabled=true;$('keyInput').disabled=true;$('loadSampleData').disabled=true;datasetNotice('Loading saved dataset…');
+ sessionLoadingRow=$('lastDatasetRow');datasetBusy=true;updateDatasetButtons();$('fileInput').disabled=true;$('keyInput').disabled=true;$('loadSampleData').disabled=true;datasetNotice('Loading saved dataset…');
  try{
   await sessionLoadingStage('Reading last used data…');
   await datasetQueue;
@@ -164,9 +164,9 @@ function decodeVizSession(d){
  });
  return restored;
 }
-let sessionLoadingActive=false;
-async function sessionLoadingStage(label){sessionLoadingActive=true;const el=$('tabLoading');el.hidden=false;el.querySelector('span').textContent=label;await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))}
-function endSessionLoading(){sessionLoadingActive=false;$('tabLoading').hidden=true}
+let sessionLoadingActive=false,sessionLoadingRow=null,sessionLoadingInline=null;
+async function sessionLoadingStage(label){sessionLoadingActive=true;let el=$('tabLoading');if(sessionLoadingRow?.isConnected&&sessionLoadingRow.getClientRects().length){if(!sessionLoadingInline){sessionLoadingInline=document.createElement('div');sessionLoadingInline.className='session-inline-loading';sessionLoadingInline.setAttribute('role','status');sessionLoadingInline.setAttribute('aria-live','polite');sessionLoadingInline.innerHTML='<span></span><div class="tab-loading-track"><i></i></div>';sessionLoadingRow.append(sessionLoadingInline)}el.hidden=true;el=sessionLoadingInline}else if(sessionLoadingInline){sessionLoadingInline.remove();sessionLoadingInline=null}el.hidden=false;el.querySelector('span').textContent=label;await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))}
+function endSessionLoading(){sessionLoadingActive=false;$('tabLoading').hidden=true;sessionLoadingInline?.remove();sessionLoadingInline=null;sessionLoadingRow=null}
 async function decodeVizSessionWithProgress(d){
  if(!d||d.format!==VIZ_FORMAT||d.schema!==VIZ_SCHEMA||!Array.isArray(d.recordings)||!d.recordings.length||!d.state||!Array.isArray(d.state.meta)||!d.preferences)throw Error('Not a supported FEDViz session file.');
  const names=new Set(),meta=new Map(d.state.meta.map(m=>[m.name,m]));
@@ -183,10 +183,10 @@ async function decodeVizSessionWithProgress(d){
  }
  return restored;
 }
-async function loadVizSession(file){
+async function loadVizSession(file,row=null){
  if(!file||datasetBusy)return;
  if(files.length&&!confirm('Replace current recordings and settings with this saved session?'))return;
- datasetBusy=true;updateDatasetButtons();
+ sessionLoadingRow=row;datasetBusy=true;updateDatasetButtons();
  try{
   await sessionLoadingStage('Reading session…');
   const raw=await file.text();
@@ -238,7 +238,7 @@ async function loadVizSession(file){
     const name=document.createElement('strong');name.textContent=e.name;
     const detail=document.createElement('span');detail.className='session-open-detail';detail.textContent=new Date(e.modified).toLocaleString()+' · '+(e.size/1048576).toFixed(2)+' MB · '+(e.location==='folder'?'Saved in '+e.folder.name:'Saved in temp browser storage.');
     info.append(name,detail);
-    info.onclick=async()=>{try{await loadVizSession(e.handle?await e.handle.getFile():e.blob)}catch(err){sessionStatus('Could not open session: '+err.message)}};
+    info.onclick=async()=>{try{await loadVizSession(e.handle?await e.handle.getFile():e.blob,block)}catch(err){sessionStatus('Could not open session: '+err.message)}};
     const del=document.createElement('button');del.type='button';del.textContent='Delete';del.onclick=async()=>{
      if(!confirm('Delete '+e.name+' from '+(e.handle?'the selected folder':'this browser')+'? Currently loaded data will remain open.'))return;
      try{
