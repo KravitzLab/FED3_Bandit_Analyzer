@@ -1,5 +1,17 @@
 // FEDViz — core/events.js
-document.querySelectorAll('.top-nav button[data-tab]').forEach(b=>b.onclick=()=>{if(b.dataset.tab==='Upload')switchTab(0);else if(b.dataset.tab==='Key')switchTab(2);else{view=b.dataset.tab;switchTab(1)}});$('fileInput').onchange=async e=>{let list=[...e.target.files];e.target.value='';await load(list)};let readingDroppedKey=false;
+// Yield a painted frame before synchronous analysis so loading feedback appears immediately.
+let tabLoadGeneration=0;
+document.querySelectorAll('.top-nav button[data-tab]').forEach(b=>b.onclick=()=>{
+ const generation=++tabLoadGeneration,tab=b.dataset.tab,nav=b.closest('.top-nav'),indicator=$('tabLoading');
+ nav.querySelectorAll('.nav').forEach(el=>el.classList.toggle('tab-pending',el===b));
+ indicator.hidden=false;indicator.querySelector('span').textContent='Loading '+b.textContent.trim()+'…';
+ nav.setAttribute('aria-busy','true');
+ requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  if(generation!==tabLoadGeneration)return;
+  try{if(tab==='Upload')switchTab(0);else if(tab==='Key')switchTab(2);else{view=tab;switchTab(1)}}
+  finally{requestAnimationFrame(()=>{if(generation!==tabLoadGeneration)return;indicator.hidden=true;nav.removeAttribute('aria-busy');nav.querySelectorAll('.tab-pending').forEach(el=>el.classList.remove('tab-pending'))})}
+ }));
+});$('fileInput').onchange=async e=>{let list=[...e.target.files];e.target.value='';await load(list)};let readingDroppedKey=false;
 async function importKeyFile(f){if(!f||importInProgress()||datasetBusy||readingDroppedKey)return;readingDroppedKey=true;try{await readKey(f)}finally{readingDroppedKey=false}}
 $('keyInput').onchange=async e=>{const f=e.target.files[0];e.target.value='';await importKeyFile(f)};
 {const zone=$('keyDropZone');let depth=0;
