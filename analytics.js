@@ -43,8 +43,9 @@ const fedAnalytics=(()=>{
   const cb=document.getElementById('fedAnalyticsConsent'),status=document.getElementById('fedAnalyticsStatus');
   cb.checked=enabled();document.getElementById('fedAnalyticsToggleLabel').textContent=cb.checked?'On':'Off';cb.disabled=privacySignal()||location.origin!=='https://kravitzlab.github.io';
   document.getElementById('fedVisitors').title=cb.checked?'Usage tracking is on by default; click to opt out.':'Usage tracking is off; click for privacy settings.';
+  document.getElementById('fedAnalyticsReportingControl').hidden=privacySignal();
   status.hidden=!cb.disabled;
-  status.textContent=privacySignal()?'Browser privacy signal detected: reporting is disabled.':location.origin!=='https://kravitzlab.github.io'?'Reporting is disabled outside the hosted site.':enabled()?'Anonymous usage reporting is enabled.':'Anonymous usage reporting is off.';
+  status.textContent=privacySignal()?'Usage tracking is disabled by your browser’s privacy settings. If you wish to enable reporting, turn off Do Not Track or Global Privacy Control in your browser’s privacy settings (or privacy extension), then reload FEDViz.':location.origin!=='https://kravitzlab.github.io'?'Reporting is disabled outside the hosted site.':enabled()?'Anonymous usage reporting is enabled.':'Anonymous usage reporting is off.';
  }
  function init(){
   const button=document.getElementById('fedVisitors'),dialog=document.getElementById('fedVisitorsDialog'),cb=document.getElementById('fedAnalyticsConsent');
