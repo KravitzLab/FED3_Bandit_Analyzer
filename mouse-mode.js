@@ -67,7 +67,7 @@
      for(const node of body.querySelectorAll('[fill="#aab4be"]'))node.setAttribute('fill',coat[2]);
      for(const node of body.querySelectorAll('[stroke="#667482"]'))node.setAttribute('stroke',coat[1]);
      const crown=document.createElementNS('http://www.w3.org/2000/svg','g');
-     crown.setAttribute('transform','translate(-8 -5) rotate(5 54 14)');
+     crown.setAttribute('transform','translate(46 11) rotate(5) scale(.75) translate(-54 -15)');
      crown.setAttribute('class','mouse-crown');
      crown.innerHTML='<path d="M46 5 L50 8 L54 2 L58 8 L62 5 L60 15 L48 15 Z" fill="#f6cc58" stroke="#a77820" stroke-width="1" stroke-linejoin="round"/><path d="M48 12 H60 V15 H48 Z" fill="#e6a937"/><circle cx="54" cy="10" r="1.5" fill="#b64d72"/>';
      body.append(crown);
