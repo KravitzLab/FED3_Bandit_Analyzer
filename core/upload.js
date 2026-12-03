@@ -42,10 +42,10 @@ function shortcutKeyMatches(rows,recordings){
  return recordings.some(f=>keyMatches(f,rows,recordings)?.length===1);
 }
 async function load(list,continuingDrop=false){
- if(datasetBusy||importingFED||scanningFED&&!continuingDrop)return;if(demoMode){alert('Clear the synthetic sample before loading recordings.');return}
+ if(datasetBusy||importingFED||scanningFED&&!continuingDrop)return;const append=$('appendFEDData').checked;if(demoMode&&append){alert('Clear the synthetic sample before appending recordings.');return}
  if(!continuingDrop)importCancelled=false;importingFED=true;lockImportControls(true);setImportCancellable(true);
  let pending=[],sources=[],jobs=[],keyCandidates=[],done=0,skipped=0;const previousWarnings=uploadWarnings,logStart=logs.length;uploadWarnings=[];
- const names=new Set(files.map(f=>f.name));
+ const names=new Set(append?files.map(f=>f.name):[]);
  try{
   uploadProgress('Preparing import…',list.length+' selected files or archives');await uploadYield();checkImportCancelled();
   for(let i=0;i<list.length;i++){
@@ -84,14 +84,16 @@ async function load(list,continuingDrop=false){
    done++;
   }
   await uploadYield();checkImportCancelled();
-  const combined=[...files,...pending],matchingKeys=keyCandidates.filter(k=>shortcutKeyMatches(k.rows,combined));
+  if(!append&&!pending.length){uploadProgress('No new recordings loaded','Existing recordings retained.',1,1);return}
+  const combined=append?[...files,...pending]:pending,matchingKeys=keyCandidates.filter(k=>shortcutKeyMatches(k.rows,combined));
   let autoKey=null;
   if(matchingKeys.length===1){
-   if(!key.length||confirm('Replace the current metadata key with '+matchingKeys[0].name+'?'))autoKey=matchingKeys[0];
+   if(!append||!key.length||confirm('Replace the current metadata key with '+matchingKeys[0].name+'?'))autoKey=matchingKeys[0];
   }else if(matchingKeys.length>1){uploadWarnings.push('Multiple matching metadata keys found — choose one on Upload Key.')}
   for(const k of keyCandidates.filter(k=>!matchingKeys.includes(k)))uploadWarnings.push(k.name+' — metadata key did not uniquely match a recording.');
   checkImportCancelled();setImportCancellable(false);
   sources=[...acceptedSources].map(file=>file.webkitRelativePath||file.name);
+  if(!append){currentDatasetId=null;selectedProtocol='';protocolSignature='';quickGroupSelection.clear();quickGroupAnchor=null;$('groupFilter').value='';$('groupName').value='';files=[];approvedMixed.clear();loadedSources=[];key=[];logs=logs.slice(logStart);overrides.clear();duplicateReviewExclusions.clear();demoMode=false;keyMsg='';focusTask='';idx=0;}
   files.push(...pending);
   if(autoKey){key=autoKey.rows;keyMsg=autoKey.name;overrides.clear();for(const name of duplicateReviewExclusions)overrides.set(name,true);focusTask='';}
   if(key.length){
