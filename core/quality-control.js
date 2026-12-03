@@ -89,7 +89,8 @@ function investigationPlot(f,reason,el){
  f=qcSlice(f);
  const rows=f.rows, valid=rows.filter(r=>finite(r.t)), byRow=!valid.length;
  const a=byRow?rows:valid, start=byRow?0:valid.reduce((m,r)=>Math.min(m,r.t),Infinity);
- const x=a.map((r,i)=>byRow?i+1:(r.t-start)/3600000);
+ const span=byRow?0:valid.reduce((m,r)=>Math.max(m,r.t),start)-start, useDays=span>48*3600000, unit=useDays?86400000:3600000;
+ const x=a.map((r,i)=>byRow?i+1:(r.t-start)/unit);
  const traces=[],shapes=[], ink='#c43b3b';
  const add=(key,name,color,axis='y',mode='lines')=>{if(a.some(r=>finite(r[key])))traces.push({x,y:a.map(r=>finite(r[key])?r[key]:null),name,mode,yaxis:axis,line:{color,width:1.5,shape:'hv'},marker:{color,size:5},connectgaps:false})};
  add('pc','Pellet counter','#253b52');
@@ -103,15 +104,15 @@ function investigationPlot(f,reason,el){
  }else if(reason==='Counter resets'){
   add('lc','Left pokes','#388b83','y2');add('rc','Right pokes','#8b68ad','y2');
   const last={};let prev;
-  rows.forEach(r=>{let reset=false;for(const k of ['pc','lc','rc'])if(finite(r[k])){if(finite(last[k])&&r[k]<last[k])reset=true;last[k]=r[k]}if(reset){if(byRow)mark(rows.indexOf(r)+1);else if(finite(r.t))mark((r.t-start)/3600000)}});
+  rows.forEach(r=>{let reset=false;for(const k of ['pc','lc','rc'])if(finite(r[k])){if(finite(last[k])&&r[k]<last[k])reset=true;last[k]=r[k]}if(reset){if(byRow)mark(rows.indexOf(r)+1);else if(finite(r.t))mark((r.t-start)/unit)}});
  }else if(reason==='Recording gaps'){
   for(let i=1;i<a.length;i++)if(a[i].t-a[i-1].t>28800000)shapes.push({type:'rect',xref:'x',yref:'paper',x0:x[i-1],x1:x[i],y0:0,y1:1,fillcolor:'rgba(220,150,55,.22)',line:{width:0},layer:'below'});
  }
  if(!byRow&&reason!=='Missing seconds'){
-  for(const tr of traces.filter(t=>t.mode==='lines'&&t.x===x)){const xx=[],yy=[];for(let i=0;i<x.length;i++){if(i&&x[i]-x[i-1]>4){xx.push((x[i]+x[i-1])/2);yy.push(null)}xx.push(x[i]);yy.push(tr.y[i])}tr.x=xx;tr.y=yy}
+  for(const tr of traces.filter(t=>t.mode==='lines'&&t.x===x)){const xx=[],yy=[];for(let i=0;i<x.length;i++){if(i&&(x[i]-x[i-1])*unit>4*3600000){xx.push((x[i]+x[i-1])/2);yy.push(null)}xx.push(x[i]);yy.push(tr.y[i])}tr.x=xx;tr.y=yy}
  }
  const plot=document.createElement('div');el.appendChild(plot);
- Plotly.newPlot(plot,traces,{height:180,margin:{t:18,l:44,r:155,b:36},hovermode:'closest',showlegend:true,legend:{orientation:'v',x:1.25,xanchor:'left',y:1,yanchor:'top',font:{size:9}},xaxis:{title:byRow?'Recording row':'Elapsed hours',showgrid:false},yaxis:{title:'Pellets',showgrid:false,rangemode:'tozero'},yaxis2:{title:reason==='Potential pellet jam'?'Motor turns':'Poke counters',overlaying:'y',side:'right',showgrid:false,rangemode:'tozero',visible:traces.some(t=>t.yaxis==='y2')},shapes,font:{size:11}},{responsive:true,displayModeBar:false,displaylogo:false});
+ Plotly.newPlot(plot,traces,{height:180,margin:{t:18,l:44,r:155,b:36},hovermode:'closest',showlegend:true,legend:{orientation:'v',x:1.25,xanchor:'left',y:1,yanchor:'top',font:{size:9}},xaxis:{title:byRow?'Recording row':useDays?'Days':'Elapsed hours',showgrid:false},yaxis:{title:'Pellets',showgrid:false,rangemode:'tozero'},yaxis2:{title:reason==='Potential pellet jam'?'Motor turns':'Poke counters',overlaying:'y',side:'right',showgrid:false,rangemode:'tozero',visible:traces.some(t=>t.yaxis==='y2')},shapes,font:{size:11}},{responsive:true,displayModeBar:false,displaylogo:false});
 }
 function bindInvestigationPlots(){
  document.querySelectorAll('[data-investigation]').forEach(button=>button.onclick=()=>{
