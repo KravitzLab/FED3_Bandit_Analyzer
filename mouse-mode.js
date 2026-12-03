@@ -54,14 +54,14 @@
   button.setAttribute('aria-pressed',String(on));button.title=on?'Turn off mouse mode':'Turn on mouse mode';button.setAttribute('aria-label',button.title);
   if(on){
    const count=1+Math.floor(Math.random()*4),{max}=limits();
+   const royalIndex=Math.random()<.20?Math.floor(Math.random()*count):-1;
    for(let i=0;i<count;i++){
     const el=template.cloneNode(true);el.removeAttribute('id');el.hidden=false;header.append(el);
     const m={el,svg:el.querySelector('svg'),x:max*(i+.5)/count,target:0,wait:Math.random()*1.5,dir:1,speed:28+Math.random()*24,lane:i%2*9,social:false,cooldown:0};
     m.svg.style.filter=['none','brightness(1.18)','brightness(.83)','sepia(.18)'][i];
-    // Rare pastel coat variants, independently sampled for each mouse.
-    const rare=Math.random();
-    if(rare<.20){
-     const pink=rare<.10,coat=pink?['#e9a9bd','#c58199','#f4c5d3']:['#92b7e0','#658bb5','#bed8f2'];
+    // At most one royal mouse per activation; pink and blue are equally likely.
+    if(i===royalIndex){
+     const pink=Math.random()<.5,coat=pink?['#e9a9bd','#c58199','#f4c5d3']:['#92b7e0','#658bb5','#bed8f2'];
      const body=m.svg.querySelector('.mouse-body');
      for(const node of body.querySelectorAll('[fill="#8d98a4"],[fill="#929da8"]'))node.setAttribute('fill',coat[0]);
      for(const node of body.querySelectorAll('[fill="#aab4be"]'))node.setAttribute('fill',coat[2]);
@@ -70,7 +70,7 @@
      crown.setAttribute('class','mouse-crown');
      crown.innerHTML='<path d="M46 5 L50 8 L54 2 L58 8 L62 5 L60 15 L48 15 Z" fill="#f6cc58" stroke="#a77820" stroke-width="1" stroke-linejoin="round"/><path d="M48 12 H60 V15 H48 Z" fill="#e6a937"/><circle cx="54" cy="10" r="1.5" fill="#b64d72"/>';
      // Draw the ear over the lower edge of the crown, keeping the points visible.
-     crown.setAttribute('transform','translate(46 9) rotate(5) scale(.75) translate(-54 -15)');
+     crown.setAttribute('transform','translate(46 11) rotate(5) scale(.85) translate(-54 -15)');
      const ear=body.querySelector('circle[cx="45"][cy="14"][r="7"]');
      body.insertBefore(crown,ear);
      m.svg.style.filter='none';
