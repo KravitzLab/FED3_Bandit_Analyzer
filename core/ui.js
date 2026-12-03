@@ -104,7 +104,7 @@ function rtcIssues(f){
  if(outside)issues.push(outside+' timestamps before 2015 or more than 7 days in the future');
  rtcCache.set(f,{rows:f.rows,issues});return issues;
 }
-function uploadView(){duplicateReview();const warning=$('uploadWarning');warning.hidden=!uploadWarnings.length;warning.textContent=uploadWarnings.length?(uploadWarnings.length===1?'Not a FED recording: ':'Invalid FED files: ')+uploadWarnings.slice(0,3).map(w=>w.split(' — ')[0]).join(', ')+(uploadWarnings.length>3?' + '+(uploadWarnings.length-3)+' more':''):'';warning.title=uploadWarnings.join('\n');
+function uploadView(){$('loadedRecordingsCard').hidden=!files.length;duplicateReview();const warning=$('uploadWarning');warning.hidden=!uploadWarnings.length;warning.textContent=uploadWarnings.length?(uploadWarnings.length===1?'Not a FED recording: ':'Invalid FED files: ')+uploadWarnings.slice(0,3).map(w=>w.split(' — ')[0]).join(', ')+(uploadWarnings.length>3?' + '+(uploadWarnings.length-3)+' more':''):'';warning.title=uploadWarnings.join('\n');
  $('clearBtn').disabled=!files.length;$('message').textContent=files.length?(demoMode?'Synthetic sample · ':'')+files.length+' recordings loaded':'';$('message').className='upload-success';$('keyMessage').hidden=!logs.length;$('keyMessage').textContent=logs.join(' • ');$('loadSampleData').disabled=!!files.length;
  uploadPelletPreview();
  const duplicates=new Set(duplicateGroups().flat());
@@ -116,7 +116,7 @@ function uploadView(){duplicateReview();const warning=$('uploadWarning');warning
   if(rtc){warnings.push('Possible RTC issue');details.push(...rtcDetails)}
   const cls=rtc&&duplicates.has(f)?'upload-warning-both':rtc?'upload-warning-rtc':duplicates.has(f)?'upload-warning-duplicate':'';
   return '<tr class="'+cls+'" title="'+esc(details.join(' · '))+'"><td>'+esc(f.name)+'</td><td>'+esc(f.meta.Session_type||f.sessionType||'Unknown')+'</td><td>'+p.trials+'</td><td>'+(finite(p.minutes)?(p.minutes/60).toFixed(1):'—')+'</td><td>'+esc(warnings.join(' · '))+'</td></tr>'
- }).join('')+'</tbody></table>':'<p>Load FED recordings or try the synthetic sample to begin.</p>';
+ }).join('')+'</tbody></table>' :'';
  updateDatasetButtons();
 }
 // Preview unfiltered, unsynchronized device counters on their recorded clock.
