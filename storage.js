@@ -203,7 +203,7 @@ async function loadVizSession(file){
   const generation=++sessionListGeneration;
   try{
    const entries=(await sessionCacheEntries()).map(e=>({...e,location:'browser'}));
-   let folderMessage='Browser-local storage (no folder selected).';
+   let folderMessage='Saved in this browser.';
    if(sessionFolder){
     folderMessage='Folder: '+sessionFolder.name;
     if(await folderPermission()){
