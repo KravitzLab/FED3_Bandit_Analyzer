@@ -55,14 +55,14 @@ function updateDatasetButtons(){
  if(!load||!forget)return;
  load.disabled=datasetBusy||!!files.length||!datasetAvailable;
  const loaded=files.length>0;
- load.hidden=loaded; $('loadSampleData').hidden=loaded;
+ $('lastDatasetRow').hidden=loaded||(!datasetAvailable&&!$('datasetCacheStatus').textContent);load.hidden=loaded||!datasetAvailable; $('loadSampleData').hidden=loaded;
  $('alternateLoaders').hidden=loaded;
  forget.hidden=loaded||!datasetAvailable;forget.disabled=datasetBusy;
  $('datasetCacheStatus').hidden=loaded;
  $('clearBtn').hidden=!files.length;
  $('uploadActionsDivider').hidden=!files.length&&!datasetAvailable;
 }
-function datasetNotice(message){const el=$('datasetCacheStatus');el.textContent=message;el.title=message;}
+function datasetNotice(message){const el=$('datasetCacheStatus');el.textContent=message;el.title=message;$('lastDatasetRow').hidden=!!files.length||(!datasetAvailable&&!message);}
 function describeLastDataset(state){const sources=state.sources?.length?state.sources:state.meta?.map(m=>m.name)||[];const names=sources.map(n=>String(n).split(/[\\/]/).pop());const name=names[0]||'Dataset';return 'Last used: '+name+(names.length>1?' + '+(names.length-1)+' more':'')+', '+state.count+' '+(state.count===1?'file':'files')+'.';}
 function metadataSnapshot(id){
  return {id,selectedProtocol,key:key.map(k=>({...k})),keyMsg,meta:files.map(f=>({name:f.name,meta:{...f.meta},status:f.status})),overrides:[...overrides],duplicateExclusions:[...duplicateReviewExclusions],sources:[...loadedSources],count:files.length};
@@ -203,7 +203,7 @@ async function loadVizSession(file){
   const generation=++sessionListGeneration;
   try{
    const entries=(await sessionCacheEntries()).map(e=>({...e,location:'browser'}));
-   let folderMessage='Saved in this browser.';
+   let folderMessage='';
    if(sessionFolder){
     folderMessage='Folder: '+sessionFolder.name;
     if(await folderPermission()){
@@ -253,7 +253,7 @@ async function loadVizSession(file){
    const entries=await sessionCacheEntries();if(entries.some(e=>e.name===name)&&!confirm('Replace existing session '+name+'?'))return;
    await datasetTransaction('readwrite',store=>store.put({name,blob,modified:Date.now(),size:blob.size},sessionPrefix+name));
   }
-  sessionStatus('Saved locally: '+name);await refreshRecentSessions();
+  sessionStatus('');await refreshRecentSessions();
  }
  function initRecentSessions(){
   if(!$('recentSessions'))return;
