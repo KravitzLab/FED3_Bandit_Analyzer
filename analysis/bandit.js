@@ -63,9 +63,10 @@ function reversalMetrics(rows){
   const omitted=fs.length-fits.length,short=fs.filter(f=>historyEligibilityCache.get(f.rows)==='short').length,other=omitted-short;
   const minGroup=Math.min(...uniqueGroups(fs,gx).map(g=>fits.filter(o=>group(o.f,gx)===g).length));
   const warning=$('historyWarning'),notes=[];
-  if(short)notes.push(short+' of '+fs.length+' recordings excluded: too few eligible trials (minimum 70 training and 30 test trials after the buffer).');
-  if(other)notes.push(other+' additional recording'+(other===1?'':'s')+' excluded due to insufficient left/right choices or model fitting failure.');
-  if(omitted||minGroup<10)notes.push('Interpret results carefully, especially with small numbers of recordings or trials; exclusions may bias group comparisons.');
+  if(omitted)notes.push(omitted+' of '+fs.length+' recordings excluded from logistic regression analysis.');
+  if(short)notes.push(short+' had too few eligible trials (minimum 70 training, 30 test after buffer).');
+  if(other)notes.push(other+' had insufficient choice balance or fitting failure.');
+  if(omitted||minGroup<10)notes.push('Small samples and exclusions may bias comparisons.');
   warning.textContent=notes.join(' ');warning.hidden=!notes.length;
   bind('historyCSV',()=>save('FEDViz_choice_history',fs.map(f=>{const m=choiceHistory(f.rows);return {filename:f.name,...f.meta,ChoiceHistory_AUC:m?.auc??NaN,Training_trials:m?.train??0,Test_trials:m?.test??0,Intercept:m?.b[0]??NaN,...Object.fromEntries(x.flatMap((_,i)=>[['Rewarded_lag_'+(i+1),m?.b[i+1]??NaN],['Unrewarded_lag_'+(i+1),m?.b[i+1+HISTORY_LAGS]??NaN]]))}})));
  }
