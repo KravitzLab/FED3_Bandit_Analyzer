@@ -60,12 +60,17 @@
     m.svg.style.filter=['none','brightness(1.18)','brightness(.83)','sepia(.18)'][i];
     // Rare pastel coat variants, independently sampled for each mouse.
     const rare=Math.random();
-    if(rare<.04){
-     const pink=rare<.02,coat=pink?['#e9a9bd','#c58199','#f4c5d3']:['#92b7e0','#658bb5','#bed8f2'];
+    if(rare<.20){
+     const pink=rare<.10,coat=pink?['#e9a9bd','#c58199','#f4c5d3']:['#92b7e0','#658bb5','#bed8f2'];
      const body=m.svg.querySelector('.mouse-body');
      for(const node of body.querySelectorAll('[fill="#8d98a4"],[fill="#929da8"]'))node.setAttribute('fill',coat[0]);
      for(const node of body.querySelectorAll('[fill="#aab4be"]'))node.setAttribute('fill',coat[2]);
      for(const node of body.querySelectorAll('[stroke="#667482"]'))node.setAttribute('stroke',coat[1]);
+     const crown=document.createElementNS('http://www.w3.org/2000/svg','g');
+     crown.setAttribute('transform','rotate(10 54 14)');
+     crown.setAttribute('class','mouse-crown');
+     crown.innerHTML='<path d="M46 5 L50 8 L54 2 L58 8 L62 5 L60 15 L48 15 Z" fill="#f6cc58" stroke="#a77820" stroke-width="1" stroke-linejoin="round"/><path d="M48 12 H60 V15 H48 Z" fill="#e6a937"/><circle cx="54" cy="10" r="1.5" fill="#b64d72"/>';
+     body.append(crown);
      m.svg.style.filter='none';
     }
     mice.push(m);next(m);draw(m);
