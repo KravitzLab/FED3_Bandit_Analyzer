@@ -1,7 +1,7 @@
 // FEDViz — core/dashboard.js
 function reportAnalyzedRecordings(fs){if(typeof fedAnalytics!=='undefined'&&$('body').querySelector('.js-plotly-plot'))fedAnalytics.record('analysis',fs)}
 function metricPreferenceKey(){const mode=protocolMode();return view==='Daily Analysis'?'Daily:'+mode:view==='Meal analysis'?'Meal:'+mode:view==='Analysis'&&isBanditAnalysis()?'BanditAnalysis:'+mode:mode}
-function dashboard(){stopQCPlots();$('body').querySelectorAll('.js-plotly-plot').forEach(el=>Plotly.purge(el));
+function dashboard(){resetColorLookup();invalidateMetadataMetrics();stopQCPlots();$('body').querySelectorAll('.js-plotly-plot').forEach(el=>Plotly.purge(el));
  const analysis=view==='Analysis'||view==='Correlational analyses'||view==='PCA'||view==='Circadian'||view==='Daily Analysis'||view==='Meal analysis';if(analysis)$('summary').textContent='';else updateSummary();
  for(const id of ['pngZip','pdf','metricsCSV'])$(id).style.display=analysis?'':'none';
  $('exportUpdatedKey').style.display=view==='Quality Control'&&files.length?'':'none';
