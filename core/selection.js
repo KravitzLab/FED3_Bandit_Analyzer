@@ -15,7 +15,7 @@ let alignmentDatasetRows=null,alignmentDatasetProtocol='';
 function resetAlignmentForNewDataset(fs){
  const rows=fs.map(f=>f.rows);
  const changed=!alignmentDatasetRows||alignmentDatasetProtocol!==selectedProtocol||rows.length!==alignmentDatasetRows.length||rows.some((r,i)=>r!==alignmentDatasetRows[i]);
- if(changed){alignmentDatasetRows=rows;alignmentDatasetProtocol=selectedProtocol;if(shortAlignmentSummary(fs).many){slice.syncManual=false;slice.syncMode='None';slice.syncDay=null}}
+ if(changed){alignmentDatasetRows=rows;alignmentDatasetProtocol=selectedProtocol;if(!slice.syncManual&&shortAlignmentSummary(fs).many){slice.syncMode='None';slice.syncDay=null}}
 }
 function applyDefaultSynchronization(fs=selectedFiles()){
  resetAlignmentForNewDataset(fs);
