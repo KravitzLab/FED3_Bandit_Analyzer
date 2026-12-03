@@ -73,6 +73,10 @@
      crown.setAttribute('transform','translate(46 13) rotate(5) scale(1.05) translate(-54 -15)');
      const ear=body.querySelector('circle[cx="45"][cy="14"][r="7"]');
      body.insertBefore(crown,ear);
+     // Keep the ear in front, but reveal more of the royal crown.
+     ear.setAttribute('r','5.5');
+     const innerEar=body.querySelector('circle[cx="45"][cy="14"][r="4.2"]');
+     if(innerEar)innerEar.setAttribute('r','3.3');
      const necklace=document.createElementNS('http://www.w3.org/2000/svg','g');
      necklace.setAttribute('class','mouse-necklace');
      necklace.innerHTML='<path d="M39 17 Q35 24 40 30 Q42 32 45 31" fill="none" stroke="#a77820" stroke-width="2" stroke-linecap="round"/><path d="M39 17 Q35 24 40 30 Q42 32 45 31" fill="none" stroke="#f6cc58" stroke-width="1.2" stroke-linecap="round"/><circle cx="42" cy="31" r="2.1" fill="#f6cc58" stroke="#a77820" stroke-width=".6"/><circle cx="42" cy="31" r="1.1" fill="#b64d72"/>';
