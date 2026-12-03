@@ -20,7 +20,6 @@ function correlationMatrix(fs,preserveSelection=false){
  for(let i=1;i<ms.length;i++)for(let j=0;j<i;j++){
   const a=ms[j],b=ms[i],valid=rows.filter(r=>finite(r.v[a])&&finite(r.v[b])),fits=sets.map(s=>{const v=separate?valid.filter(r=>r.g===s.name):valid,x=v.map(r=>r.v[a]),y=v.map(r=>r.v[b]),fit=correlationFit(x,y),o={name:s.name,fit,n:v.length,x,y};tests.push(o);return o});pairs.set(i+','+j,{a,b,valid,fits});
  }
- const adj=bhAdjust(tests.map(o=>o.fit?.p??NaN));tests.forEach((o,i)=>o.q=adj[i]);
  const fmt=p=>!finite(p)?'NA':p<.001?'<0.001':p.toFixed(3);
  const signed=o=>o.fit?Math.sign(o.fit.slope)*Math.sqrt(o.fit.r2):null;
  function preview(id,p,large=false){
@@ -45,7 +44,7 @@ function correlationMatrix(fs,preserveSelection=false){
     }
    }
   }
-  const label=fits.map(o=>{const line=esc(o.name)+': '+(o.fit?'r='+signed(o).toFixed(2)+' · p '+esc(fmt(o.fit.p))+' · BH '+esc(fmt(o.q)):'fit unavailable')+' · n='+o.n;return separate?'<span style="color:'+esc(color(o.name))+'">'+line+'</span>':line}).join('<br>');
+  const label=fits.map(o=>{const line=esc(o.name)+': '+(o.fit?'r='+signed(o).toFixed(2)+' · p '+esc(fmt(o.fit.p)):'fit unavailable')+' · n='+o.n;return separate?'<span style="color:'+esc(color(o.name))+'">'+line+'</span>':line}).join('<br>');
   const ax=m=>({title:{text:axisLabel(m),font:{size:11}},showgrid:false,zeroline:false,showline:true,automargin:true});
   const extraTitleSpace=Math.max(0,groups.length-1)*15;
   $(id).dataset.helpMetric=b;$(id).dataset.helpXMetric=a;
@@ -66,7 +65,7 @@ function correlationMatrix(fs,preserveSelection=false){
    if(i===0&&j>0&&ms.length>=3){if(j===1){const cell=tr.insertCell();cell.colSpan=ms.length-1;cell.className='corr-heat-legend-cell';cell.append(legend)}return}
    const td=tr.insertCell();if(j>i){td.style.visibility='hidden';td.setAttribute('aria-hidden','true');return}if(i===j){td.className='corr-heat-diagonal';td.textContent='—';return}
    const o=pairs.get(Math.max(i,j)+','+Math.min(i,j)).fits[k],v=signed(o),b=document.createElement('button');b.type='button';b.className='corr-heat-cell'+(v===null?' corr-heat-missing':'');b.textContent=v===null?'NA':v.toFixed(2);if(v!==null){b.style.background=cellColor(v);b.style.color=Math.abs(v)>.68?'#fff':'#182333'}
-   const detail=labels[i]+' / '+labels[j]+' · '+s.name+' · r='+(v===null?'NA':v.toFixed(3))+' · n='+o.n+' · p '+fmt(o.fit?.p)+' · BH '+fmt(o.q);b.title=detail;b.setAttribute('aria-label',detail);b.setAttribute('aria-pressed','false');b.dataset.pair=Math.max(i,j)+','+Math.min(i,j);b.onclick=()=>openCell(i,j);td.append(b);
+   const detail=labels[i]+' / '+labels[j]+' · '+s.name+' · r='+(v===null?'NA':v.toFixed(3))+' · n='+o.n+' · p '+fmt(o.fit?.p);b.title=detail;b.setAttribute('aria-label',detail);b.setAttribute('aria-pressed','false');b.dataset.pair=Math.max(i,j)+','+Math.min(i,j);b.onclick=()=>openCell(i,j);td.append(b);
   })});
   wrap.append(table);el.append(wrap);if(ms.length<3)el.append(legend);
  });

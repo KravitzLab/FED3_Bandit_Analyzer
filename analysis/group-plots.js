@@ -18,4 +18,4 @@ function barTestAnnotations(test, primaryGroupOnly) {
   ];
 }
 
-function metricPlotTest(m,fs,samples){if(view!=='Analysis')return null;const rows=statRows.filter(r=>r.Metric===m),r=rows.find(r=>r.Comparison==='Omnibus'&&r.Effect===(gx||'Group'))|| (uniqueGroups(fs,gx).length===2&&(!gh||uniqueGroups(fs,gh).length<=1)?rows.find(r=>r.Effect==='Welch t-test'):null);if(!r)return null;const name=r.Comparison==='Omnibus'?'Type II ANOVA: '+r.Effect:r.Effect,p=r.p_BH,pLabel=finite(p)?'BH p '+(p<.0001?'< 0.0001':'= '+Number(p.toPrecision(3))):'BH p unavailable';return {name,p,pLabel,label:name+' · '+pLabel};}
+function metricPlotTest(m,fs,samples){return null;}
