@@ -55,7 +55,7 @@ function updateDatasetButtons(){
  if(!load||!forget)return;
  load.disabled=datasetBusy||!!files.length||!datasetAvailable;
  const loaded=files.length>0;
- $('lastDatasetRow').hidden=loaded||(!datasetAvailable&&!$('datasetCacheStatus').textContent);load.hidden=loaded||!datasetAvailable; $('loadSampleData').hidden=loaded;
+ $('lastDatasetRow').hidden=loaded||(!datasetAvailable&&!$('datasetCacheStatus').textContent);load.hidden=loaded; $('loadSampleData').hidden=loaded;
  $('alternateLoaders').hidden=loaded;
  forget.hidden=loaded||!datasetAvailable;forget.disabled=datasetBusy;
  $('datasetCacheStatus').hidden=loaded;
@@ -222,11 +222,11 @@ async function loadVizSession(file){
    if(!entries.length){const p=document.createElement('p');p.textContent='No saved sessions yet.';list.append(p)}
    for(const e of entries){
     const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--border,#8884)';
-    const info=document.createElement('div');info.style.cssText='flex:1;min-width:140px;overflow-wrap:anywhere';
+    const info=document.createElement('button');info.type='button';info.className='session-open-link';info.title='Open '+e.name;
     const name=document.createElement('strong');name.textContent=e.name;
-    const detail=document.createElement('div');detail.style.cssText='font-size:11px;opacity:.75';detail.textContent=new Date(e.modified).toLocaleString()+' · '+(e.size/1048576).toFixed(2)+' MB · '+(e.location==='folder'?'Local folder':'This browser');
+    const detail=document.createElement('span');detail.className='session-open-detail';detail.textContent=new Date(e.modified).toLocaleString()+' · '+(e.size/1048576).toFixed(2)+' MB · '+(e.location==='folder'?'Local folder':'This browser');
     info.append(name,detail);
-    const open=document.createElement('button');open.type='button';open.textContent='Open';open.onclick=async()=>{try{await loadVizSession(e.handle?await e.handle.getFile():e.blob)}catch(err){sessionStatus('Could not open session: '+err.message)}};
+    info.onclick=async()=>{try{await loadVizSession(e.handle?await e.handle.getFile():e.blob)}catch(err){sessionStatus('Could not open session: '+err.message)}};
     const del=document.createElement('button');del.type='button';del.textContent='Delete';del.onclick=async()=>{
      if(!confirm('Delete '+e.name+' from '+(e.location==='folder'?'your local folder':'this browser')+'? Currently loaded data will remain open.'))return;
      try{
@@ -236,7 +236,7 @@ async function loadVizSession(file){
      }catch(err){sessionStatus('Could not delete session: '+err.message)}
     };
     const download=document.createElement('button');download.type='button';download.textContent='Download';download.onclick=async()=>{try{const blob=e.handle?await e.handle.getFile():e.blob;const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=e.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),3000)}catch(err){sessionStatus('Could not download session: '+err.message)}};
-    row.append(info,open,download,del);list.append(row);
+    row.append(info,download,del);list.append(row);
    }
   }catch(err){if(generation===sessionListGeneration)sessionStatus('Could not list local sessions: '+err.message)}
  }
