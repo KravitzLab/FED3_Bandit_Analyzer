@@ -15,6 +15,7 @@ function reorderPlotGroups(shown,from,to,column){
 }
 // Keep the viewport and sidebar state stable during cosmetic group changes.
 function refreshGroupPlots(reorder=false){
+ resetColorLookup();
  const scroller=document.querySelector('.app-scroll'),body=$('body');
  const top=scroller?.scrollTop??0,left=scroller?.scrollLeft??0;
  const metricScroll=document.querySelector('#analysisFilters .metric-scroll');
