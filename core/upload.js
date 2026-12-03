@@ -98,8 +98,8 @@ async function load(list,continuingDrop=false){
    let n=0;const all=files.length,added=new Set(pending);
    for(const f of files){
     uploadProgress('Matching metadata · '+n+' / '+all,f.name,n,all);await uploadYield();
-    if(autoKey||added.has(f)){if(autoKey)f.meta={...f.baseMeta};match(f,files);calc(f)}
-    else if(f.status==='Matched'&&keyMatches(f,key,files)===null){f.meta={...f.baseMeta};f.status='Ambiguous';calc(f)}
+    if(autoKey||added.has(f)){const before=effectiveSession(f);if(autoKey)f.meta={...f.baseMeta};match(f,files);if(effectiveSession(f)!==before)calc(f)}
+    else if(f.status==='Matched'&&keyMatches(f,key,files)===null){const before=effectiveSession(f);f.meta={...f.baseMeta};f.status='Ambiguous';if(effectiveSession(f)!==before)calc(f)}
     n++;
    }
   }
