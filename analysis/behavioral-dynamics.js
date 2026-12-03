@@ -123,7 +123,12 @@ function mealMicrostructure(fs){
  $('body').append(container);
  const maxSize=Math.max(0,...records.map(r=>r.meals.reduce((m,a)=>Math.max(m,a.length),0))),cap=Math.min(maxSize,50),x=Array.from({length:cap},(_,i)=>i+1);
  dynamicsCurve('mealSizeDist',records,x,(r,k)=>r.meals.length?100*r.meals.filter(a=>k===50?a.length>=50:a.length===k).length/r.meals.length:NaN,'Meal size (pellets; 50 = ≥50)','Meals (%)');
- const positions=Array.from({length:20},(_,i)=>i+1);dynamicsCurve('mealWithinCurve',records,positions,(r,k)=>mean(r.within.filter(a=>a.position===k).map(a=>a.dt)),'Within-meal interval number','Interpellet interval (s)');
+ // Require adequate meal counts within each recording and coverage in every group.
+ const groups=dynamicsGroups(records.filter(r=>r.meals.length>0)),positions=[];
+ const intervalMean=(r,k)=>{const a=r.within.filter(v=>v.position===k).map(v=>v.dt);return a.length>=5?mean(a):NaN};
+ for(let k=1;k<=20;k++){if(!groups.length||!groups.every(g=>g.a.filter(r=>finite(intervalMean(r,k))).length>=Math.max(3,Math.ceil(g.a.length/2))))break;positions.push(k)}
+ dynamicsCurve('mealWithinCurve',records,positions,intervalMean,'Within-meal interval number','Interpellet interval (s)',{xaxis:{title:'Within-meal interval number',range:positions.length?[.5,positions.at(-1)+.5]:[0,1],dtick:1,showgrid:false}});
+ const coverage=document.createElement('p');coverage.style.cssText='font-size:11px;color:var(--mute);margin:4px 0';coverage.textContent=positions.length?'Shown where every group has ≥3 recordings and ≥50% of recordings with meals, each contributing ≥5 meals.':'Insufficient meal coverage (≥5 meals per recording; ≥3 recordings and ≥50% of recordings with meals per group).';$('mealWithinCurve').after(coverage);
  const traces=dynamicsGroups(records).map(o=>{const a=o.a.filter(r=>r.pairs.length);return {type:'scatter',mode:'markers',x:a.map(r=>mean(r.pairs.map(p=>p.size))),y:a.map(r=>mean(r.pairs.map(p=>p.gap))),text:a.map(r=>esc(r.f.name)),name:o.name+' (n='+a.length+')',marker:{color:color(o.g),size:9,opacity:.7},hovertemplate:'%{text}<br>%{x:.2f} pellets<br>%{y:.2f} min<extra></extra>'}});plot('mealSatietyScatter',traces,'Mean meal size (pellets)','Mean subsequent interval (min)');
  for(const [id,k,label] of [['mealRateMicro','Meal_within_rate_per_min','Within-meal feeding rate (pellets/min)'],['mealSatietyRatio','Meal_satiety_ratio_min_per_pellet','Satiety ratio (min/pellet)'],['mealIntermeal','Meal_intermeal_interval_min','Intermeal interval (min)'],['mealSizeCV','Meal_size_CV','Meal size CV']])dynamicsScalar(id,records,k,label);
 }
