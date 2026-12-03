@@ -1,7 +1,7 @@
 // FEDViz — behavioral variability, learning dynamics and meal microstructure.
 // All scalar summaries use one recording per point. Group traces average recordings.
 const dynamicsGap=8*3600000;
-const dynamicsSD=a=>a.length>1?Math.sqrt(a.reduce((s,v)=>s+(v-mean(a))**2,0)/(a.length-1)):NaN;
+function dynamicsSD(a){if(a.length<2)return NaN;const m=mean(a);return Math.sqrt(a.reduce((s,v)=>s+(v-m)**2,0)/(a.length-1))}
 function dynamicsCV(a){const m=mean(a);return a.length>=5&&m>0?dynamicsSD(a)/m:NaN}
 function dynamicsBurst(a){const cv=dynamicsCV(a);return finite(cv)?(cv-1)/(cv+1):NaN}
 function dynamicsSegments(rows){
@@ -66,13 +66,13 @@ function variabilityView(fs){
 function saveVariabilityMetrics(fs){save('FEDViz_variability',fs.map(f=>({...summary(f),...variabilityRecord(f),Meal_gap_s:mealGap,Meal_minimum_pellets:mealMinimum})))}
 let dynamicsWindow=30,dynamicsCriterion=80;
 function learningRecord(f,window=dynamicsWindow,criterion=dynamicsCriterion){
- const a=trials(f.rows),rolling=[],blocks=[];let history=[],sum=0,previous=null,block=null,ordinal=0;
+ const a=trials(f.rows),rolling=[],blocks=[],validChoices=[];let history=[],sum=0,previous=null,block=null,ordinal=0;
  for(const r of a){
-  const valid=['Left','Right'].includes(r.rich)&&['Left','Right'].includes(r.e)&&!r.probConflict;
+  const valid=finite(r.t)&&['Left','Right'].includes(r.rich)&&['Left','Right'].includes(r.e)&&!r.probConflict;
   const boundary=previous&&(r.concat!==previous.concat||!finite(r.t)||!finite(previous.t)||r.t<previous.t||r.t-previous.t>dynamicsGap);
   if(boundary||!valid){history=[];sum=0;block=null}
   if(!valid){previous=r;continue}
-  const correct=+(r.e===r.rich);ordinal++;history.push(correct);sum+=correct;if(history.length>window)sum-=history.shift();
+  const correct=+(r.e===r.rich);validChoices.push(correct);ordinal++;history.push(correct);sum+=correct;if(history.length>window)sum-=history.shift();
   rolling[ordinal-1]=history.length===window?sum/window:null;
   if(block&&r.rich!==block.side){block={side:r.rich,values:[]};blocks.push(block)}
   if(!block)block={side:r.rich,values:[]};
@@ -80,7 +80,7 @@ function learningRecord(f,window=dynamicsWindow,criterion=dynamicsCriterion){
  }
  const eligible=blocks.filter(b=>b.values.length>=window),hits=eligible.map(b=>{let s=0;for(let i=0;i<b.values.length;i++){s+=b.values[i];if(i>=window)s-=b.values[i-window];if(i>=window-1&&s/window>=criterion/100)return i+1}return NaN});
  const reached=hits.filter(finite),first=rolling.findIndex(v=>finite(v)&&v>=criterion/100);
- return {rolling,blocks,eligible,hits,v:{Learning_valid_trials:ordinal,Learning_first_criterion_trial:first>=0?first+1:NaN,Learning_reversals:blocks.length,Learning_eligible_reversals:eligible.length,Learning_criterion_reached:reached.length,Learning_criterion_pct:eligible.length?100*reached.length/eligible.length:NaN,Learning_trials_to_criterion:mean(reached),Learning_early_accuracy:ordinal>=window?mean(a.filter(r=>['Left','Right'].includes(r.rich)&&!r.probConflict).slice(0,window).map(r=>+(r.e===r.rich))):NaN,Learning_late_accuracy:ordinal>=window?mean(a.filter(r=>['Left','Right'].includes(r.rich)&&!r.probConflict).slice(-window).map(r=>+(r.e===r.rich))):NaN}};
+ return {rolling,blocks,eligible,hits,v:{Learning_valid_trials:ordinal,Learning_first_criterion_trial:first>=0?first+1:NaN,Learning_reversals:blocks.length,Learning_eligible_reversals:eligible.length,Learning_criterion_reached:reached.length,Learning_criterion_pct:eligible.length?100*reached.length/eligible.length:NaN,Learning_trials_to_criterion:mean(reached),Learning_early_accuracy:ordinal>=window?mean(validChoices.slice(0,window)):NaN,Learning_late_accuracy:ordinal>=window?mean(validChoices.slice(-window)):NaN}};
 }
 function learningView(fs){
  fs=fs.filter(isBandit);
@@ -119,4 +119,4 @@ function mealMicrostructure(fs){
  for(const [id,k,label] of [['mealRateMicro','Meal_within_rate_per_min','Within-meal feeding rate (pellets/min)'],['mealSatietyRatio','Meal_satiety_ratio_min_per_pellet','Satiety ratio (min/pellet)'],['mealIntermeal','Meal_intermeal_interval_min','Intermeal interval (min)'],['mealSizeCV','Meal_size_CV','Meal size CV']])dynamicsScalar(id,records,k,label);
 }
 function mealAnalysisWithMicrostructure(fs){mealAnalysis(fs);mealMicrostructure(fs);for(const id of ['mealGap','mealMinimum']){const el=$(id);el.onchange=e=>{const v=+e.target.value;if(!finite(v)||v<=0)return;if(id==='mealGap')mealGap=Math.round(v*60);else mealMinimum=Math.round(v);dashboard()}}}
-function saveMealMicrostructureMetrics(fs){save('FEDViz_meal_metrics',fs.filter(secondsOK).map(f=>({...summary(f),...microstructureRecord(f).v,Meal_gap_s:mealGap,Meal_minimum_pellets:mealMinimum,Slice_mode:slice.mode,Statistical_unit:'Recording'})))}
+
