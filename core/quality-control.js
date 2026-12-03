@@ -31,7 +31,7 @@ function isPR1(f){return isPRSession(effectiveSession(f))}
 function pr1Only(fs=selectedFiles()){return fs.length>0&&fs.every(isPR1)}
 function nonSwitchingOnly(fs=selectedFiles()){return fs.length>0&&fs.every(f=>isFR1(f)||isPR1(f))}
 function fr1Only(fs=selectedFiles()){return fs.length>0&&fs.every(isFR1)}
-function qcHours(f){const o=sliceFile(f),p=profile(o);return finite(o.observedStart)&&finite(o.alignedEnd)?Math.max(0,(o.alignedEnd-o.observedStart)/3600000):finite(p.minutes)?p.minutes/60:0}
+function qcHours(f){const o=sliceFile(f,false),p=profile(o);return finite(o.observedStart)&&finite(o.alignedEnd)?Math.max(0,(o.alignedEnd-o.observedStart)/3600000):finite(p.minutes)?p.minutes/60:0}
 function failures(f){const p=profile(qcSlice(f)),r=[];if(recordingProtocol(f).startsWith('Bandit mixed')&&!approvedMixed.has(recordingProtocol(f)))r.push('Mixed reward schedule requires confirmation');if(qc.excludeRTC&&rtcIssues(f).length)r.push('Possible RTC issue');if(key.length&&f.status==='Ambiguous')r.push('Ambiguous key match');if(qc.hours>0&&qcHours(f)<qc.hours-1e-9)r.push('Too little time');if(!isFreeFeed(f)&&p.trials<qc.trials)r.push('Too few trials');if(p.switches<minimumSwitches(f))r.push('Too few switches');return r}
 function keyExcludes(f){return /^(1(?:\.0+)?|true|yes|y|x|exclude[d]?)$/i.test(String(f.meta.Exclude??'').trim())}
 function excludedFile(f){return failures(f).length>0||(overrides.get(f.name)??keyExcludes(f))}
