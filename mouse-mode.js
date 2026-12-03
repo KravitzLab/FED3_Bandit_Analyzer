@@ -70,7 +70,7 @@
      crown.setAttribute('class','mouse-crown');
      crown.innerHTML='<path d="M46 5 L50 8 L54 2 L58 8 L62 5 L60 15 L48 15 Z" fill="#f6cc58" stroke="#a77820" stroke-width="1" stroke-linejoin="round"/><path d="M48 12 H60 V15 H48 Z" fill="#e6a937"/><circle cx="54" cy="10" r="1.5" fill="#b64d72"/>';
      // Draw the ear over the lower edge of the crown, keeping the points visible.
-     crown.setAttribute('transform','translate(46 14) rotate(5) scale(1.05) translate(-54 -15)');
+     crown.setAttribute('transform','translate(46 15) rotate(5) scale(1.05) translate(-54 -15)');
      const ear=body.querySelector('circle[cx="45"][cy="14"][r="7"]');
      body.insertBefore(crown,ear);
      // Keep the ear in front, but reveal more of the royal crown.
