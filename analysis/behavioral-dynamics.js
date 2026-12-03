@@ -64,7 +64,13 @@ function variabilityView(fs){
  for(const [id,prefix,label] of [['varPelletFano','Pellet','Pellet count Fano factor'],['varPokeFano','Poke','Poke count Fano factor']])dynamicsCurve(id,records,[1,5,15,60],(r,m)=>r.v[prefix+'_Fano_'+m+'min'],'Bin duration (min)',label,{xaxis:{type:'log',tickvals:[1,5,15,60],title:'Bin duration (min)'},shapes:[{type:'line',xref:'paper',x0:0,x1:1,y0:1,y1:1,line:{dash:'dash',color:'#999'}}]});
 }
 function saveVariabilityMetrics(fs){save('FEDViz_variability',fs.map(f=>({...summary(f),...variabilityRecord(f),Meal_gap_s:mealGap,Meal_minimum_pellets:mealMinimum})))}
-let dynamicsWindow=30,dynamicsCriterion=80;
+let dynamicsWindow=30,dynamicsCriterion=80,dynamicsPeakWindow=5;
+// Same pre-reversal accuracy definition as PeakAccuracy: ten choices before the forced final choice.
+function rollingPreReversalAccuracy(rows,window=dynamicsPeakWindow){
+ const values=rev(rows,11).map(v=>mean(v.slice(0,10))),rolling=[];let sum=0;
+ for(let i=0;i<values.length;i++){sum+=values[i];if(i>=window)sum-=values[i-window];rolling.push(i+1>=window?sum/window:null)}
+ return {values,rolling};
+}
 function learningRecord(f,window=dynamicsWindow,criterion=dynamicsCriterion){
  const a=trials(f.rows),rolling=[],blocks=[],validChoices=[];let history=[],sum=0,previous=null,block=null,ordinal=0;
  for(const r of a){
@@ -80,17 +86,20 @@ function learningRecord(f,window=dynamicsWindow,criterion=dynamicsCriterion){
  }
  const eligible=blocks.filter(b=>b.values.length>=window),hits=eligible.map(b=>{let s=0;for(let i=0;i<b.values.length;i++){s+=b.values[i];if(i>=window)s-=b.values[i-window];if(i>=window-1&&s/window>=criterion/100)return i+1}return NaN});
  const reached=hits.filter(finite),first=rolling.findIndex(v=>finite(v)&&v>=criterion/100);
- return {rolling,blocks,eligible,hits,v:{Learning_valid_trials:ordinal,Learning_first_criterion_trial:first>=0?first+1:NaN,Learning_reversals:blocks.length,Learning_eligible_reversals:eligible.length,Learning_criterion_reached:reached.length,Learning_criterion_pct:eligible.length?100*reached.length/eligible.length:NaN,Learning_trials_to_criterion:mean(reached),Learning_early_accuracy:ordinal>=window?mean(validChoices.slice(0,window)):NaN,Learning_late_accuracy:ordinal>=window?mean(validChoices.slice(-window)):NaN}};
+ const peak=rollingPreReversalAccuracy(f.rows);
+ return {rolling,blocks,eligible,hits,peak,v:{Learning_peak_window_reversals:dynamicsPeakWindow,Learning_peak_eligible_reversals:peak.values.length,Learning_last_rolling_peak_accuracy:peak.rolling.at(-1)??NaN,Learning_valid_trials:ordinal,Learning_first_criterion_trial:first>=0?first+1:NaN,Learning_reversals:blocks.length,Learning_eligible_reversals:eligible.length,Learning_criterion_reached:reached.length,Learning_criterion_pct:eligible.length?100*reached.length/eligible.length:NaN,Learning_trials_to_criterion:mean(reached),Learning_early_accuracy:ordinal>=window?mean(validChoices.slice(0,window)):NaN,Learning_late_accuracy:ordinal>=window?mean(validChoices.slice(-window)):NaN}};
 }
 function learningView(fs){
  fs=fs.filter(isBandit);
- const records=fs.map(f=>({f,...learningRecord(f)})),max=Math.max(0,...records.map(r=>r.rolling.length)),maxBlocks=Math.max(0,...records.map(r=>r.blocks.length));
+ const records=fs.map(f=>({f,...learningRecord(f)})),max=Math.max(0,...records.map(r=>r.rolling.length)),maxBlocks=Math.max(0,...records.map(r=>r.blocks.length)),maxPeak=Math.max(0,...records.map(r=>r.peak.rolling.length));
  $('summary').textContent=fs.length+' bandit recordings';
- $('body').innerHTML='<div class="grid2 meal-controls">'+rangeControl('learnWindow','Rolling window (trials)',10,100,dynamicsWindow,5)+rangeControl('learnCriterion','Accuracy criterion (%)',50,100,dynamicsCriterion,5)+'</div><h2>Learning across trials</h2>'+plotDiv('learnRolling')+'<h2>Performance across reversals</h2>'+dynamicsGrid(['learnBlockAccuracy','learnCriterionPct','learnCriterionTrials','learnFirstCriterion'])+'<details><summary>Methods</summary><p>Accuracy is choice of the higher-probability port, not reward receipt. Unknown or conflicting target labels are skipped. Rolling windows reset at recording boundaries, invalid labels and gaps >8 h. Reversal curves use the first 10 choices following each observed change of high-probability port (≥10 required). Criterion uses the selected rolling window within each reversal; blocks shorter than the window are ineligible. Trials-to-criterion includes successful blocks only; interpret with the criterion success percentage. Means ± SEM across recordings, no extrapolation.</p></details>';
- for(const [id,set] of [['learnWindow',v=>dynamicsWindow=v],['learnCriterion',v=>dynamicsCriterion=v]]){$(id).oninput=e=>$(id+'Value').textContent=e.target.value;$(id).onchange=e=>{set(+e.target.value);dashboard()}}
+ $('body').innerHTML='<div class="grid2 meal-controls">'+rangeControl('learnWindow','Rolling window (trials)',10,100,dynamicsWindow,5)+rangeControl('learnCriterion','Accuracy criterion (%)',50,100,dynamicsCriterion,5)+'</div><h2>Learning across trials</h2>'+plotDiv('learnRolling')+'<h2>Rolling peak accuracy</h2><div class="meal-controls">'+rangeControl('learnPeakWindow','Rolling window (reversals)',1,20,dynamicsPeakWindow,1)+'</div>'+plotDiv('learnPeakRolling')+'<h2>Performance across reversals</h2>'+dynamicsGrid(['learnBlockAccuracy','learnCriterionPct','learnCriterionTrials','learnFirstCriterion'])+'<details><summary>Methods</summary><p>Accuracy is choice of the higher-probability port, not reward receipt. Unknown or conflicting target labels are skipped. Rolling windows reset at recording boundaries, invalid labels and gaps >8 h. Reversal curves use the first 10 choices following each observed change of high-probability port (≥10 required). Criterion uses the selected rolling window within each reversal; blocks shorter than the window are ineligible. Trials-to-criterion includes successful blocks only; interpret with the criterion success percentage. Rolling peak accuracy uses the existing PeakAccuracy definition: ten choices before each eligible reversal, excluding the final pre-reversal choice. Averages use the selected number of consecutive eligible reversals. Means ± SEM across recordings, no extrapolation.</p></details>';
+ for(const [id,set] of [['learnWindow',v=>dynamicsWindow=v],['learnCriterion',v=>dynamicsCriterion=v],['learnPeakWindow',v=>dynamicsPeakWindow=v]]){$(id).oninput=e=>$(id+'Value').textContent=e.target.value;$(id).onchange=e=>{set(+e.target.value);dashboard()}}
  const step=Math.max(1,Math.ceil(max/400)),x=[];for(let i=dynamicsWindow;i<=max;i+=step)x.push(i);if(max>=dynamicsWindow&&x.at(-1)!==max)x.push(max);
  const chance={type:'line',xref:'paper',x0:0,x1:1,y0:.5,y1:.5,line:{color:'#999',dash:'dash'}},threshold={...chance,y0:dynamicsCriterion/100,y1:dynamicsCriterion/100,line:{color:'#999',dash:'dot'}};
  dynamicsCurve('learnRolling',records,x,(r,t)=>r.rolling[t-1],'Valid choice number','Rolling accuracy',{yaxis:{title:'Rolling accuracy',range:[0,1]},shapes:[chance,threshold]});
+ const px=[];for(let i=dynamicsPeakWindow;i<=maxPeak;i+=Math.max(1,Math.ceil(maxPeak/400)))px.push(i);if(maxPeak>=dynamicsPeakWindow&&px.at(-1)!==maxPeak)px.push(maxPeak);
+ dynamicsCurve('learnPeakRolling',records,px,(r,i)=>r.peak.rolling[i-1],'Eligible reversal number','Rolling peak accuracy',{yaxis:{title:'Rolling peak accuracy',range:[0,1]},shapes:[chance,threshold]});
  const bstep=Math.max(1,Math.ceil(maxBlocks/200)),bx=[];for(let i=1;i<=maxBlocks;i+=bstep)bx.push(i);
  dynamicsCurve('learnBlockAccuracy',records,bx,(r,i)=>{const b=r.blocks[i-1];return b&&b.values.length>=10?mean(b.values.slice(0,10)):NaN},'Reversal number','First 10 choices: accuracy',{yaxis:{title:'Accuracy',range:[0,1]},shapes:[chance]});
  dynamicsScalar('learnCriterionPct',records,'Learning_criterion_pct','Reversals reaching criterion (%)',{yaxis:{title:'Reversals reaching criterion (%)',range:[0,100]}});
