@@ -1,0 +1,122 @@
+// FEDViz — behavioral variability, learning dynamics and meal microstructure.
+// All scalar summaries use one recording per point. Group traces average recordings.
+const dynamicsGap=8*3600000;
+const dynamicsSD=a=>a.length>1?Math.sqrt(a.reduce((s,v)=>s+(v-mean(a))**2,0)/(a.length-1)):NaN;
+function dynamicsCV(a){const m=mean(a);return a.length>=5&&m>0?dynamicsSD(a)/m:NaN}
+function dynamicsBurst(a){const cv=dynamicsCV(a);return finite(cv)?(cv-1)/(cv+1):NaN}
+function dynamicsSegments(rows){
+ const out=[];let run=[],prev=null;
+ for(const r of rows){
+  if(!finite(r.t)){if(run.length)out.push(run);run=[];prev=null;continue}
+  if(prev&&(r.concat!==prev.concat||r.e==='Startup'||r.t<prev.t||r.t-prev.t>dynamicsGap)){if(run.length)out.push(run);run=[]}
+  run.push(r);prev=r;
+ }if(run.length)out.push(run);return out;
+}
+function dynamicsPellets(rows){const taken=new Set(rows.filter(r=>r.e==='PelletTaken').map(r=>r.concat));return r=>r.e===(taken.has(r.concat)?'PelletTaken':'Pellet')}
+function dynamicsPoke(r){return choice(r)||r.e==='Poke'}
+function dynamicsIntervals(segments,predicate){
+ const out=[];for(const rows of segments){let prev=null;for(const r of rows){if(!predicate(r))continue;if(prev!==null&&r.t>prev)out.push((r.t-prev)/1000);prev=r.t}}return out;
+}
+function dynamicsFano(segments,predicate,minutes){
+ const w=minutes*60000,counts=[];
+ for(const rows of segments){const start=rows[0].t,n=Math.floor((rows.at(-1).t-start)/w);if(n<=0)continue;
+  // Avoid unbounded allocation for malformed dates; segments split at gaps.
+  if(n>527040)return NaN;
+  const bins=Array(n).fill(0);for(const r of rows){const i=Math.floor((r.t-start)/w);if(i<n&&predicate(r))bins[i]++}for(const b of bins)counts.push(b);
+ }
+ const m=mean(counts);return counts.length>=10&&m>0?dynamicsSD(counts)**2/m:NaN;
+}
+function dynamicsEntropy(a){const n=a.length;if(n<10)return NaN;const p=a.filter(r=>r.e==='Right').length/n;return p===0||p===1?0:-p*Math.log2(p)-(1-p)*Math.log2(1-p)}
+function variabilityRecord(f){
+ const seg=dynamicsSegments(f.rows),pellet=dynamicsPellets(f.rows),poke=dynamicsPoke;
+ const ipi=secondsOK(f)?dynamicsIntervals(seg,pellet):[],ipp=secondsOK(f)?dynamicsIntervals(seg,poke):[];
+ return {IPI_CV:dynamicsCV(ipi),Poke_interval_CV:dynamicsCV(ipp),IPI_burstiness:dynamicsBurst(ipi),Poke_burstiness:dynamicsBurst(ipp),Choice_entropy_bits:dynamicsEntropy(f.rows.filter(choice)),Meal_size_CV:secondsOK(f)?dynamicsCV(seg.flatMap(rows=>mealData({...f,rows}).meals.map(a=>a.length))):NaN,IPI_n:ipi.length,Poke_interval_n:ipp.length,...Object.fromEntries([1,5,15,60].flatMap(m=>[['Pellet_Fano_'+m+'min',dynamicsFano(seg,pellet,m)],['Poke_Fano_'+m+'min',dynamicsFano(seg,poke,m)]]))};
+}
+function dynamicsGroups(records){
+ const groups=[];for(const g of uniqueGroups(records.map(o=>o.f),gx))for(const h of uniqueGroups(records.filter(o=>group(o.f,gx)===g).map(o=>o.f),gh)){
+  const a=records.filter(o=>group(o.f,gx)===g&&group(o.f,gh)===h);if(a.length)groups.push({name:gh?g+' | '+h:g,g,h,a});
+ }return groups;
+}
+function dynamicsScalar(id,records,key,label,extra={}){
+ const gs=dynamicsGroups(records),data=[],ticks=[],names=[];
+ for(const [i,o] of gs.entries()){const a=o.a.filter(r=>finite(r.v[key]));if(!a.length)continue;ticks.push(i);names.push(esc(o.name)+'<br>n='+a.length);
+  data.push({type:'bar',x:[i],y:[mean(a.map(r=>r.v[key]))],marker:{color:color(o.g)},opacity:.4,showlegend:false});
+  data.push({type:'scatter',mode:'markers',x:a.map((_,j)=>i+((j*.61803399)%1-.5)*.25),y:a.map(r=>r.v[key]),text:a.map(r=>esc(r.f.name)),marker:{color:color(o.g),size:8,opacity:.75},showlegend:false,hovertemplate:'%{text}<br>%{y:.3g}<extra></extra>'});
+ }
+ plot(id,data,'',label,{height:300,margin:{l:65,r:15,t:20,b:65},xaxis:{tickmode:'array',tickvals:ticks,ticktext:names,showgrid:false,automargin:true},...extra});
+}
+function dynamicsCurve(id,records,x,get,labelX,labelY,extra={}){
+ const traces=[];
+ for(const [i,o] of dynamicsGroups(records).entries()){
+  const samples=x.map((v,j)=>o.a.map(r=>get(r,v,j)).filter(finite)),n=samples.map(a=>a.length);
+  if(!n.some(Boolean))continue;
+  traces.push({type:'scatter',mode:'lines+markers',x,y:samples.map(a=>a.length?mean(a):null),customdata:n,name:o.name+' (n≤'+Math.max(...n)+')',line:{color:color(o.g),dash:['solid','dash','dot','dashdot'][gh?uniqueGroups(records.map(r=>r.f),gh).indexOf(o.h)%4:0]},marker:{size:4},connectgaps:false,error_y:{type:'data',array:samples.map(a=>a.length>1?dynamicsSD(a)/Math.sqrt(a.length):null),visible:true},hovertemplate:'%{x}<br>%{y:.3g}<br>n=%{customdata}<extra>%{fullData.name}</extra>'});
+ }
+ plot(id,traces,labelX,labelY,{height:330,margin:{l:65,r:20,t:40,b:65},legend:{orientation:'h',x:.5,xanchor:'center',y:1.04,yanchor:'bottom'},...extra});
+}
+const dynamicsGrid=(ids)=>'<div class="dashboard-grid">'+ids.map(id=>'<div class="mini-card">'+plotDiv(id)+'</div>').join('')+'</div>';
+const variabilityScalars=[['IPI_CV','Interpellet interval CV'],['Poke_interval_CV','Interpoke interval CV'],['IPI_burstiness','Pellet burstiness'],['Poke_burstiness','Poke burstiness'],['Choice_entropy_bits','Left/right choice entropy (bits)'],['Meal_size_CV','Meal size CV']];
+function variabilityView(fs){
+ const records=fs.map(f=>({f,v:variabilityRecord(f)})),bad=fs.filter(f=>!secondsOK(f)).length;
+ $('summary').textContent=fs.length+' recordings'+(bad?' · '+bad+' lack second-resolution timestamps':'');
+ $('body').innerHTML='<h2>Timing and variability</h2>'+dynamicsGrid(variabilityScalars.filter(([k])=>records.some(r=>finite(r.v[k]))).map(([k])=>'var_'+k))+'<h2>Activity dispersion</h2>'+dynamicsGrid(['varPelletFano','varPokeFano'])+'<details><summary>Methods</summary><p>CV = sample SD / mean; burstiness = (CV − 1)/(CV + 1). Positive intervals only, at least five per recording. Choice entropy uses at least 10 left/right choices (0 = one side, 1 = equal use; not sequence entropy). Fano factor = sample variance / mean of counts in ≥10 complete bins, including zero-event bins. Bins and intervals do not cross startup, concatenation, backward timestamps or gaps >8 h. PelletTaken preferred where available. Curves show recording means ± SEM; n varies by bin size. Meal size CV uses current meal settings and ≥5 meals.</p></details>';
+ for(const [k,label] of variabilityScalars)if($('var_'+k))dynamicsScalar('var_'+k,records,k,label);
+ for(const [id,prefix,label] of [['varPelletFano','Pellet','Pellet count Fano factor'],['varPokeFano','Poke','Poke count Fano factor']])dynamicsCurve(id,records,[1,5,15,60],(r,m)=>r.v[prefix+'_Fano_'+m+'min'],'Bin duration (min)',label,{xaxis:{type:'log',tickvals:[1,5,15,60],title:'Bin duration (min)'},shapes:[{type:'line',xref:'paper',x0:0,x1:1,y0:1,y1:1,line:{dash:'dash',color:'#999'}}]});
+}
+function saveVariabilityMetrics(fs){save('FEDViz_variability',fs.map(f=>({...summary(f),...variabilityRecord(f),Meal_gap_s:mealGap,Meal_minimum_pellets:mealMinimum})))}
+let dynamicsWindow=30,dynamicsCriterion=80;
+function learningRecord(f,window=dynamicsWindow,criterion=dynamicsCriterion){
+ const a=trials(f.rows),rolling=[],blocks=[];let history=[],sum=0,previous=null,block=null,ordinal=0;
+ for(const r of a){
+  const valid=['Left','Right'].includes(r.rich)&&['Left','Right'].includes(r.e)&&!r.probConflict;
+  const boundary=previous&&(r.concat!==previous.concat||!finite(r.t)||!finite(previous.t)||r.t<previous.t||r.t-previous.t>dynamicsGap);
+  if(boundary||!valid){history=[];sum=0;block=null}
+  if(!valid){previous=r;continue}
+  const correct=+(r.e===r.rich);ordinal++;history.push(correct);sum+=correct;if(history.length>window)sum-=history.shift();
+  rolling[ordinal-1]=history.length===window?sum/window:null;
+  if(block&&r.rich!==block.side){block={side:r.rich,values:[]};blocks.push(block)}
+  if(!block)block={side:r.rich,values:[]};
+  block.values.push(correct);previous=r;
+ }
+ const eligible=blocks.filter(b=>b.values.length>=window),hits=eligible.map(b=>{let s=0;for(let i=0;i<b.values.length;i++){s+=b.values[i];if(i>=window)s-=b.values[i-window];if(i>=window-1&&s/window>=criterion/100)return i+1}return NaN});
+ const reached=hits.filter(finite),first=rolling.findIndex(v=>finite(v)&&v>=criterion/100);
+ return {rolling,blocks,eligible,hits,v:{Learning_valid_trials:ordinal,Learning_first_criterion_trial:first>=0?first+1:NaN,Learning_reversals:blocks.length,Learning_eligible_reversals:eligible.length,Learning_criterion_reached:reached.length,Learning_criterion_pct:eligible.length?100*reached.length/eligible.length:NaN,Learning_trials_to_criterion:mean(reached),Learning_early_accuracy:ordinal>=window?mean(a.filter(r=>['Left','Right'].includes(r.rich)&&!r.probConflict).slice(0,window).map(r=>+(r.e===r.rich))):NaN,Learning_late_accuracy:ordinal>=window?mean(a.filter(r=>['Left','Right'].includes(r.rich)&&!r.probConflict).slice(-window).map(r=>+(r.e===r.rich))):NaN}};
+}
+function learningView(fs){
+ fs=fs.filter(isBandit);
+ const records=fs.map(f=>({f,...learningRecord(f)})),max=Math.max(0,...records.map(r=>r.rolling.length)),maxBlocks=Math.max(0,...records.map(r=>r.blocks.length));
+ $('summary').textContent=fs.length+' bandit recordings';
+ $('body').innerHTML='<div class="grid2 meal-controls">'+rangeControl('learnWindow','Rolling window (trials)',10,100,dynamicsWindow,5)+rangeControl('learnCriterion','Accuracy criterion (%)',50,100,dynamicsCriterion,5)+'</div><h2>Learning across trials</h2>'+plotDiv('learnRolling')+'<h2>Performance across reversals</h2>'+dynamicsGrid(['learnBlockAccuracy','learnCriterionPct','learnCriterionTrials','learnFirstCriterion'])+'<details><summary>Methods</summary><p>Accuracy is choice of the higher-probability port, not reward receipt. Unknown or conflicting target labels are skipped. Rolling windows reset at recording boundaries, invalid labels and gaps >8 h. Reversal curves use the first 10 choices following each observed change of high-probability port (≥10 required). Criterion uses the selected rolling window within each reversal; blocks shorter than the window are ineligible. Trials-to-criterion includes successful blocks only; interpret with the criterion success percentage. Means ± SEM across recordings, no extrapolation.</p></details>';
+ for(const [id,set] of [['learnWindow',v=>dynamicsWindow=v],['learnCriterion',v=>dynamicsCriterion=v]]){$(id).oninput=e=>$(id+'Value').textContent=e.target.value;$(id).onchange=e=>{set(+e.target.value);dashboard()}}
+ const step=Math.max(1,Math.ceil(max/400)),x=[];for(let i=dynamicsWindow;i<=max;i+=step)x.push(i);if(max>=dynamicsWindow&&x.at(-1)!==max)x.push(max);
+ const chance={type:'line',xref:'paper',x0:0,x1:1,y0:.5,y1:.5,line:{color:'#999',dash:'dash'}},threshold={...chance,y0:dynamicsCriterion/100,y1:dynamicsCriterion/100,line:{color:'#999',dash:'dot'}};
+ dynamicsCurve('learnRolling',records,x,(r,t)=>r.rolling[t-1],'Valid choice number','Rolling accuracy',{yaxis:{title:'Rolling accuracy',range:[0,1]},shapes:[chance,threshold]});
+ const bstep=Math.max(1,Math.ceil(maxBlocks/200)),bx=[];for(let i=1;i<=maxBlocks;i+=bstep)bx.push(i);
+ dynamicsCurve('learnBlockAccuracy',records,bx,(r,i)=>{const b=r.blocks[i-1];return b&&b.values.length>=10?mean(b.values.slice(0,10)):NaN},'Reversal number','First 10 choices: accuracy',{yaxis:{title:'Accuracy',range:[0,1]},shapes:[chance]});
+ dynamicsScalar('learnCriterionPct',records,'Learning_criterion_pct','Reversals reaching criterion (%)',{yaxis:{title:'Reversals reaching criterion (%)',range:[0,100]}});
+ dynamicsScalar('learnCriterionTrials',records,'Learning_trials_to_criterion','Trials to criterion (successful reversals)');
+ dynamicsScalar('learnFirstCriterion',records,'Learning_first_criterion_trial','First criterion trial');
+}
+function saveLearningMetrics(fs){save('FEDViz_learning',fs.filter(isBandit).map(f=>({...summary(f),...learningRecord(f).v,Learning_window_trials:dynamicsWindow,Learning_criterion_pct_setting:dynamicsCriterion})))}
+function microstructureRecord(f){
+ const seg=dynamicsSegments(f.rows),meals=[],pairs=[],within=[];if(secondsOK(f))for(const rows of seg){
+  const data=mealData({...f,rows}),runs=data.meals||[];meals.push(...runs);
+  for(const a of runs)for(let j=1;j<a.length;j++){const dt=(a[j]-a[j-1])/1000;if(dt>0)within.push({position:j,dt})}
+  // Interior meals are less vulnerable to observation-window censoring.
+  for(let i=1;i<runs.length-1;i++){const a=runs[i],next=runs[i+1],gap=(next[0]-a.at(-1))/60000;if(gap>0)pairs.push({size:a.length,gap})}
+ }
+ const rates=meals.filter(a=>a.length>=2&&a.at(-1)>a[0]).map(a=>60*(a.length-1)/((a.at(-1)-a[0])/1000));
+ return {f,meals,pairs,within,v:{Meal_size_CV:dynamicsCV(meals.map(a=>a.length)),Meal_within_rate_per_min:mean(rates),Meal_intermeal_interval_min:mean(pairs.map(p=>p.gap)),Meal_satiety_ratio_min_per_pellet:mean(pairs.map(p=>p.gap/p.size)),Meal_microstructure_meals:meals.length,Meal_intermeal_pairs:pairs.length}};
+}
+function mealMicrostructure(fs){
+ const records=fs.filter(secondsOK).map(microstructureRecord),container=document.createElement('section');container.id='mealMicrostructure';
+ container.innerHTML='<h2>Meal microstructure</h2>'+dynamicsGrid(['mealSizeDist','mealWithinCurve','mealSatietyScatter','mealRateMicro','mealSatietyRatio','mealIntermeal','mealSizeCV'])+'<details><summary>Methods</summary><p>Uses the selected meal interval and minimum size. Microstructure excludes intervals across startup, concatenation, backward timestamps and gaps >8 h. Size distribution and within-meal interval curves weight each recording equally. Within-meal rate = (pellets − 1) / duration. Satiety ratio = time until next qualifying meal / meal size; smaller non-meal events may occur between meals. First and last meals in each segment are not used as index meals in satiety estimates; the final meal may serve as the next onset. Scatter shows one mean size and one mean subsequent interval per recording. Curves show mean ± SEM.</p></details>';
+ $('body').append(container);
+ const maxSize=Math.max(0,...records.map(r=>r.meals.reduce((m,a)=>Math.max(m,a.length),0))),cap=Math.min(maxSize,50),x=Array.from({length:cap},(_,i)=>i+1);
+ dynamicsCurve('mealSizeDist',records,x,(r,k)=>r.meals.length?100*r.meals.filter(a=>k===50?a.length>=50:a.length===k).length/r.meals.length:NaN,'Meal size (pellets; 50 = ≥50)','Meals (%)');
+ const positions=Array.from({length:20},(_,i)=>i+1);dynamicsCurve('mealWithinCurve',records,positions,(r,k)=>mean(r.within.filter(a=>a.position===k).map(a=>a.dt)),'Within-meal interval number','Interpellet interval (s)');
+ const traces=dynamicsGroups(records).map(o=>{const a=o.a.filter(r=>r.pairs.length);return {type:'scatter',mode:'markers',x:a.map(r=>mean(r.pairs.map(p=>p.size))),y:a.map(r=>mean(r.pairs.map(p=>p.gap))),text:a.map(r=>esc(r.f.name)),name:o.name+' (n='+a.length+')',marker:{color:color(o.g),size:9,opacity:.7},hovertemplate:'%{text}<br>%{x:.2f} pellets<br>%{y:.2f} min<extra></extra>'}});plot('mealSatietyScatter',traces,'Mean meal size (pellets)','Mean subsequent interval (min)');
+ for(const [id,k,label] of [['mealRateMicro','Meal_within_rate_per_min','Within-meal feeding rate (pellets/min)'],['mealSatietyRatio','Meal_satiety_ratio_min_per_pellet','Satiety ratio (min/pellet)'],['mealIntermeal','Meal_intermeal_interval_min','Intermeal interval (min)'],['mealSizeCV','Meal_size_CV','Meal size CV']])dynamicsScalar(id,records,k,label);
+}
+function mealAnalysisWithMicrostructure(fs){mealAnalysis(fs);mealMicrostructure(fs);for(const id of ['mealGap','mealMinimum']){const el=$(id);el.onchange=e=>{const v=+e.target.value;if(!finite(v)||v<=0)return;if(id==='mealGap')mealGap=Math.round(v*60);else mealMinimum=Math.round(v);dashboard()}}}
+function saveMealMicrostructureMetrics(fs){save('FEDViz_meal_metrics',fs.filter(secondsOK).map(f=>({...summary(f),...microstructureRecord(f).v,Meal_gap_s:mealGap,Meal_minimum_pellets:mealMinimum,Slice_mode:slice.mode,Statistical_unit:'Recording'})))}

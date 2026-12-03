@@ -2,7 +2,7 @@
 function reportAnalyzedRecordings(fs){if(typeof fedAnalytics!=='undefined'&&$('body').querySelector('.js-plotly-plot'))fedAnalytics.record('analysis',fs)}
 function metricPreferenceKey(){const mode=protocolMode();return view==='Daily Analysis'?'Daily:'+mode:view==='Meal analysis'?'Meal:'+mode:view==='Analysis'&&isBanditAnalysis()?'BanditAnalysis:'+mode:mode}
 function dashboard(){resetColorLookup();invalidateMetadataMetrics();stopQCPlots();$('body').querySelectorAll('.js-plotly-plot').forEach(el=>Plotly.purge(el));
- const analysis=view==='Analysis'||view==='Correlational analyses'||view==='PCA'||view==='Circadian'||view==='Daily Analysis'||view==='Meal analysis';if(analysis)$('summary').textContent='';else updateSummary();
+ const analysis=view==='Analysis'||view==='Correlational analyses'||view==='PCA'||view==='Circadian'||view==='Daily Analysis'||view==='Meal analysis'||view==='Behavioral Variability'||view==='Learning';if(analysis)$('summary').textContent='';else updateSummary();
  for(const id of ['pngZip','pdf','metricsCSV'])$(id).style.display=analysis?'':'none';
  $('exportUpdatedKey').style.display=view==='Quality Control'&&files.length?'':'none';
  $('circCSV').style.display=view==='Circadian'?'':'none';$('circCSV').disabled=true;
@@ -20,7 +20,9 @@ function dashboard(){resetColorLookup();invalidateMetadataMetrics();stopQCPlots(
  if(!fs.length){showEmptyAnalysis();return}
  if(view==='Daily Analysis'){dailyAnalysis(fs);reportAnalyzedRecordings(fs.filter(f=>dailyRecords(f).length));return}
  if(view==='Circadian'){circadian(fs);reportAnalyzedRecordings(fs);return}
- if(view==='Meal analysis'){mealAnalysis(fs);reportAnalyzedRecordings(fs.filter(secondsOK));return}
+ if(view==='Meal analysis'){mealAnalysisWithMicrostructure(fs);reportAnalyzedRecordings(fs.filter(secondsOK));return}
+ if(view==='Behavioral Variability'){variabilityView(fs);reportAnalyzedRecordings(fs);return}
+ if(view==='Learning'){learningView(fs);reportAnalyzedRecordings(fs);return}
  if(view==='Correlational analyses'){correlationMatrix(fs);reportAnalyzedRecordings(fs);return}
  if(view==='PCA'){pcaView(fs);reportAnalyzedRecordings(fs);return}
  const pr=pr1Only()&&pr1Only(fs),fr1=fr1Only()&&fr1Only(fs),bandit=fs.every(isBandit),metrics=bandit?picked.filter(m=>m!=='PeakAccuracy'&&m!=='ChoiceHistory_AUC'):picked;$('body').innerHTML=(pr?'<h2>Normalized demand curve</h2>'+plotDiv('prDemand'):fr1?'<h2>Pellets over time</h2>'+plotDiv('fr1Pellets'):bandit?'<h2>Reversal histogram</h2><div class="bandit-overview">'+plotDiv('reversal')+plotDiv('preRevAccuracy')+'</div><h2>Choice/reward history</h2><div class="actions"><small id="historyCoverage"></small>'+btn('Download coefficients CSV','historyCSV')+'</div><p id="historyWarning" class="circadian-duration-warning" role="status" hidden></p><details><summary>Model details</summary><p>Per recording: ridge logistic regression predicting right choice from five signed rewarded and unrewarded previous choices. Histories cannot cross recording segments or gaps over 10 minutes. Coefficients fitted on first 70% of eligible trials; ROC AUC on remaining trials after a five-trial purge. Minimum 70 training and 30 test trials, at least five of each choice per split. Positive coefficients favor repeating that side; group means ± SEM. AUC measures choice predictability, not accuracy or learning ability.</p></details><div class="bandit-overview">'+plotDiv('choiceHistory')+plotDiv('choiceHistoryAUC')+'</div>':'<h2>Reversal histogram</h2>'+plotDiv('reversal'))+'<div class="dashboard-grid'+(pr?' pr-demand-metrics':bandit?' bandit-metrics':'')+'">'+metrics.map(m=>'<div class="mini-card">'+plotDiv('m'+picked.indexOf(m))+'</div>').join('')+'</div><div id="statsBlock" class="analysis-heading"></div>';
