@@ -18,15 +18,17 @@ function mealData(f){
 const mealCache=new WeakMap();
 function cachedMealData(f){let c=mealCache.get(f.rows),key=mealGap+'|'+mealMinimum+'|'+secondsOK(f);if(!c||c.key!==key){c={key,data:mealData(f)};mealCache.set(f.rows,c)}return c.data}
 function mealMetrics(f){return cachedMealData(f).metrics}
-function mealAnalysis(fs){
+function mealAnalysis(fs,live=false){
  const good=fs.filter(secondsOK),bad=fs.filter(f=>!secondsOK(f)),metrics=picked.filter(m=>mealKeys.includes(m)),first=metrics[0];
- $('summary').innerHTML=bad.length?'<div class="meal-warning-block"><span class="meal-warning">Warning: '+bad.length+' of '+fs.length+' files lack seconds resolution<br>and cannot be used for meal analysis.</span><span class="meal-warning-help" tabindex="0" title="FED3 timestamp data should contain MM:DD:YYYY hh:mm:ss. These files are missing the seconds information. They were likely opened and resaved in Excel. If possible, please replace them with the raw FED3 files to fix this issue." aria-label="FED3 timestamp data should contain MM:DD:YYYY hh:mm:ss. These files are missing the seconds information. They were likely opened and resaved in Excel. If possible, please replace them with the raw FED3 files to fix this issue.">?</span>'+(bad.length?'<details><summary>Files excluded from meal analysis: '+bad.length+'</summary><p>'+bad.map(f=>esc(f.name)).join('<br>')+'</p></details>':'')+'</div>':good.length+' eligible recordings';
+ if(!live){$('summary').innerHTML=bad.length?'<div class="meal-warning-block"><span class="meal-warning">Warning: '+bad.length+' of '+fs.length+' files lack seconds resolution<br>and cannot be used for meal analysis.</span><span class="meal-warning-help" tabindex="0" title="FED3 timestamp data should contain MM:DD:YYYY hh:mm:ss. These files are missing the seconds information. They were likely opened and resaved in Excel. If possible, please replace them with the raw FED3 files to fix this issue." aria-label="FED3 timestamp data should contain MM:DD:YYYY hh:mm:ss. These files are missing the seconds information. They were likely opened and resaved in Excel. If possible, please replace them with the raw FED3 files to fix this issue.">?</span>'+(bad.length?'<details><summary>Files excluded from meal analysis: '+bad.length+'</summary><p>'+bad.map(f=>esc(f.name)).join('<br>')+'</p></details>':'')+'</div>':good.length+' eligible recordings';
  $('metricsCSV').disabled=!good.length;
  $('body').innerHTML='<div class="grid2 meal-controls">'+rangeControl('mealGap','Minutes between meals',0.5,10,mealGap/60,0.5)+rangeControl('mealMinimum','Minimum pellets per meal',2,10,Math.max(2,mealMinimum),1)+'</div><div class="circadian-row meal-plots">'+plotDiv('mealIPI')+(first?plotDiv('mealMetric0'):'')+'</div><div class="dashboard-grid">'+metrics.slice(1).map((m,i)=>'<div class="mini-card">'+plotDiv('mealMetric'+(i+1))+'</div>').join('')+'</div>';
  for(const [id,set] of [['mealGap',v=>mealGap=Math.round(v*60)],['mealMinimum',v=>mealMinimum=Math.round(v)]]){
   $(id).oninput=e=>{$(id+'Value').textContent=e.target.value};
   $(id).onchange=e=>{const v=Number(e.target.value);if(finite(v)&&v>0)set(v);mealAnalysis(fs)};
  }
+ }
+ if(!live){
  const perDecade=Math.min(50,Math.max(1,mealBin)),upper=Math.max(1/60+.000001,mealMax),low=0.1,logLow=Math.log10(low),logHigh=Math.log10(upper),n=Math.max(1,Math.ceil((logHigh-logLow)*perDecade)),edges=Array.from({length:n+1},(_,i)=>10**(logLow+(logHigh-logLow)*i/n)),x=edges.slice(0,-1).map((a,i)=>(a+edges[i+1])/2),width=edges.slice(0,-1).map((a,i)=>edges[i+1]-a);let traces=[];
  for(const g of uniqueGroups(good,gx))for(const h of uniqueGroups(good.filter(f=>group(f,gx)===g),gh)){
  const vs=good.filter(f=>group(f,gx)===g&&group(f,gh)===h).map(f=>cachedMealData(f).ipi.filter(dt=>dt>0)).filter(a=>a.length);if(!vs.length)continue;
@@ -41,6 +43,7 @@ function mealAnalysis(fs){
  traces.push({type:'scatter',mode:'lines',x:kdeLog.map(z=>10**z),y:kdeY,name:name+' KDE',legendgroup:name,showlegend:false,line:{color:color(g),width:2.5,dash:['solid','dash','dot','dashdot'][groupIndex]},hovertemplate:'%{x:.3g} min<br>KDE: %{y:.2f}%<extra>'+esc(name)+'</extra>'});}
  $('mealIPI').dataset.helpMetric='Meal_IPI_distribution';$('mealIPI').dataset.helpXMetric='Meal_IPI_distribution';
  plot('mealIPI',traces,'Interpellet interval (minutes)','Intervals (%)',{height:250,margin:{l:55,r:18,t:52,b:48},legend:{orientation:'h',x:.5,xanchor:'center',y:1.05,yanchor:'bottom'},barmode:'overlay',bargap:0,xaxis:{type:'log',range:[logLow,logHigh],title:'Interpellet interval (minutes)',showgrid:false,showline:true,dtick:1},yaxis:{title:'Intervals (%)',showgrid:false,showline:true,rangemode:'tozero'},annotations:[{xref:'x',yref:'paper',x:Math.log10(mealGap/60),y:0.98,xanchor:'right',yanchor:'top',xshift:-10,text:'Meals',showarrow:false,font:{size:12,color:'#233448'}},{xref:'x',yref:'paper',x:Math.log10(mealGap/60),y:0.98,xanchor:'left',yanchor:'top',xshift:10,text:'Grazing',showarrow:false,font:{size:12,color:'#233448'}}],shapes:[{type:'line',xref:'x',yref:'paper',x0:mealGap/60,x1:mealGap/60,y0:0,y1:1,line:{color:'#d62728',dash:'dash',width:2}}]});
+ }else if($('mealIPI')?._fullLayout){Plotly.relayout($('mealIPI'),{'shapes[0].x0':mealGap/60,'shapes[0].x1':mealGap/60,'annotations[0].x':Math.log10(mealGap/60),'annotations[1].x':Math.log10(mealGap/60)})}
  metrics.forEach((m,i)=>{const id='mealMetric'+i;$(id).dataset.metric=m;plotMetric(id,m,good,{height:250,margin:{l:55,r:12,t:65,b:42}})});
 }
 
