@@ -7,7 +7,7 @@ $('vizInput').onchange=async e=>{const f=e.target.files[0];e.target.value='';awa
 
 $('uploadAbsoluteTime').onchange=()=>{savePreferences();uploadPelletPreview()};
 restorePreferences();
-bind('betaTesting',()=>{betaTestingEnabled=!betaTestingEnabled;$('betaTesting').setAttribute('aria-pressed',String(betaTestingEnabled));$('betaTesting').textContent=betaTestingEnabled?'Beta testing: on':'Beta testing';render()});
+bind('betaTesting',()=>{betaTestingEnabled=!betaTestingEnabled;$('betaTesting').setAttribute('aria-pressed',String(betaTestingEnabled));$('betaTesting').textContent=betaTestingEnabled?'Beta features: on':'Beta features';render()});
 bind('resetSettings',resetPreferences);
 // Save analysis preferences separately from the last-dataset cache.
 for(const event of ['change','input','click'])document.addEventListener(event,e=>{
