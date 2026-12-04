@@ -28,13 +28,8 @@ function statsMetadataReview(fs){
   const dates=uniq(recordings.map(f=>day(profile(rawByName.get(f.name)||f).first)).filter(Boolean)).sort();
   return {name,n:recordings.length,hours:median(durations),min:durations.length?Math.min(...durations):NaN,max:durations.length?Math.max(...durations):NaN,dates};
  });
- const ns=details.map(d=>d.n),hs=details.map(d=>d.hours).filter(finite),warnings=[];
- if(details.length>1){
-  const lo=Math.min(...ns),hi=Math.max(...ns);
-  if(hi-lo>=3&&hi>=1.5*lo)warnings.push('Large group-size imbalance: '+details.map(d=>d.name+' n='+d.n).join('; ')+'.');
-  if(hs.length>=2){const a=Math.min(...hs),b=Math.max(...hs);if(b-a>Math.max(1,.1*b))warnings.push('Recording durations differ between groups (median '+a.toFixed(1)+'–'+b.toFixed(1)+' h).')}
-  const dated=details.filter(d=>d.dates.length);if(dated.length>=2&&dated.some(d=>d.dates.join('|')!==dated[0].dates.join('|')))warnings.push('Recording start dates differ between groups; consider possible batch effects.');
- }
+ const hs=details.map(d=>d.hours).filter(finite),warnings=[];
+ if(hs.length>=2){const a=Math.min(...hs),b=Math.max(...hs);if(b-a>Math.max(1,.1*b))warnings.push('Recording durations differ between groups (median '+a.toFixed(1)+'–'+b.toFixed(1)+' h).')}
  const rows=details.map(d=>({Group:d.name,Recordings:d.n,'Median duration (h)':finite(d.hours)?+d.hours.toFixed(2):'—','Duration range (h)':finite(d.min)?d.min.toFixed(1)+'–'+d.max.toFixed(1):'—','Original start dates':d.dates.length?d.dates[0]+(d.dates.length>1?' to '+d.dates.at(-1)+' ('+d.dates.length+' dates)':''):'Unknown'}));
- return '<section class="stats-metadata"><h2>Metadata review</h2>'+'<p class="stats-compact-note">'+(warnings.length?'<span class="circadian-duration-warning" role="note">'+warnings.map(esc).join(' · ')+'</span> Review potential confounds.':'No major group differences flagged.')+'</p>'+table(rows)+'<details><summary>Warning criteria</summary><p>Group-size ratio ≥1.5 with a difference of ≥3 recordings; median retained duration difference >1 h and >10% of the larger median; nonidentical known original recording start-date sets. Grouping includes the secondary factor when selected. Missing dates or durations cannot be assessed. These are descriptive checks, not statistical tests.</p></details></section>';
+ return '<section class="stats-metadata"><h2>Metadata review</h2>'+(warnings.length?'<p class="stats-compact-note"><span class="circadian-duration-warning" role="note">'+warnings.map(esc).join(' · ')+'</span></p>':'')+table(rows)+'<details><summary>Warning criteria</summary><p>Warning appears when group median retained recording durations differ by more than 1 h and more than 10% of the larger median. Grouping includes the secondary factor when selected. Missing durations cannot be assessed. These are descriptive checks, not statistical tests.</p></details></section>';
 }
