@@ -1,4 +1,5 @@
 let betaTestingEnabled=false;
+try{betaTestingEnabled=localStorage.getItem('fedviz-beta-features')==='true'}catch(e){}
 // FEDViz — core/protocols.js
 const PREF_KEY='fedviz-settings-v1';
 const banditScheduleCache=new WeakMap();
