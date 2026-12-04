@@ -104,7 +104,7 @@ function rtcIssues(f){
  if(outside)issues.push(outside+' timestamps before 2015 or more than 7 days in the future');
  rtcCache.set(f,{rows:f.rows,issues});return issues;
 }
-function uploadView(){$('loadedRecordingsCard').hidden=!files.length;duplicateReview();const warning=$('uploadWarning');warning.hidden=!uploadWarnings.length;warning.textContent=uploadWarnings.length?(uploadWarnings.length===1?'Not a FED recording: ':'Invalid FED files: ')+uploadWarnings.slice(0,3).map(w=>w.split(' — ')[0]).join(', ')+(uploadWarnings.length>3?' + '+(uploadWarnings.length-3)+' more':''):'';warning.title=uploadWarnings.join('\n');
+function uploadView(){$('loadedRecordingsCard').hidden=!files.length;duplicateReview();const warning=$('uploadWarning');warning.hidden=!uploadWarnings.length;const recordingLabel=files.length&&files.filter(isBeam).length>files.length/2?'BEAM':'FED';warning.textContent=uploadWarnings.length?(uploadWarnings.length===1?'Not a '+recordingLabel+' recording: ':'Invalid '+recordingLabel+' files: ')+uploadWarnings.slice(0,3).map(w=>w.split(' — ')[0]).join(', ')+(uploadWarnings.length>3?' + '+(uploadWarnings.length-3)+' more':''):'';warning.title=uploadWarnings.join('\n');
  $('clearBtn').disabled=!files.length;$('message').textContent=files.length?(demoMode?'Synthetic sample · ':'')+files.length+' recordings loaded':'';$('message').className='upload-success';$('keyMessage').hidden=!logs.length;$('keyMessage').textContent=logs.join(' • ');$('loadSampleData').disabled=!!files.length;
  uploadPelletPreview();
  const duplicates=new Set(duplicateGroups().flat());
