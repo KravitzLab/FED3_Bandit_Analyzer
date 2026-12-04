@@ -27,9 +27,11 @@ function parse(name,raw){let p=Papa.parse(raw.trim(),{header:true,skipEmptyLines
 
 // BEAM observations are not FED events. Preserve original numeric units.
 function isBeam(f){return f.sessionType==='BEAM'}
+function beamFraction(v){const x=num(v);return finite(x)&&x>=0&&x<=1?x:NaN}
 function beamParse(name,p){
  if(p.errors.some(e=>e.code!=='UndetectableDelimiter'))throw Error(p.errors[0].message);
- const rows=p.data.map(d=>({e:'BEAM',t:time(d.datetime||d.timestamp),concat:null,activity:num(d.activitypercent),inactivity:num(d.inactivitypercent),battery:num(d.batteryvoltage),temperature:num(d.temperaturec),humidity:num(d.humiditypercent),pressure:num(d.pressurehpa),lux:num(d.lux),reboot:num(d.reboot)}));
+ const rows=p.data.map(d=>({e:'BEAM',t:time(d.datetime||d.timestamp),concat:null,activity:beamFraction(d.activitypercent),inactivity:beamFraction(d.inactivitypercent),battery:num(d.batteryvoltage),temperature:num(d.temperaturec),humidity:num(d.humiditypercent),pressure:num(d.pressurehpa),lux:num(d.lux),reboot:num(d.reboot)}));
+ const invalid=p.data.filter(d=>[d.activitypercent,d.inactivitypercent].some(v=>finite(num(v))&&(num(v)<0||num(v)>1))).length;if(invalid)logs.push(name+' · '+invalid+' BEAM rows contain out-of-range activity/inactivity values (expected 0–1); invalid values omitted');
  if(!rows.some(r=>finite(r.t)&&finite(r.activity)))throw Error('BEAM recording lacks valid activity timestamps');
  const ids=uniq(p.data.map(d=>String(d.mouseid||'').trim()).filter(Boolean));if(ids.length>1)throw Error('Multiple mouse IDs in one BEAM recording');
  const meta={Session_type:'BEAM',Group:'',Exclude:'',Mouse_ID:ids[0]||'',Device_ID:String(p.data[0]?.deviceid||'')};
