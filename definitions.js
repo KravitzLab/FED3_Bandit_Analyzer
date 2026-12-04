@@ -288,7 +288,7 @@ function axisLabel(m){const beamLabels={BEAM_activity_mean:'Mean activity (fract
 const shortMetricHelp={
  Reversal_probability:'Fraction of choices directed to the currently higher-reward-probability port at each trial relative to a reversal. The red line marks the switch; 0.5 is chance performance. Shading shows the group confidence interval.',
  ChoiceHistory_coefficient:'How strongly a rewarded choice one to five trials ago predicts the next port choice, accounting for other recent choices and rewards. Positive values indicate a tendency to return to the rewarded port; negative values indicate a tendency to choose the opposite port. Zero indicates no association at that lag. Lines show group averages and shaded areas show pointwise 95% confidence intervals across recordings. The model also includes unrewarded choices, but those coefficients are not displayed.',
- Total_pokes:'Number of ordinary left, right and generic Poke events during the selected recording. Timeout and other specially labeled pokes are excluded.',
+ Total_pokes:'Total number of nose pokes, excluding timeout pokes and other specially labeled pokes.',
  Total_pellets:'Number of recorded pellet deliveries. This is not necessarily the number eaten.',
  PokesPerPellet:'Total pokes divided by total pellets. For example, 10 pokes for 5 pellets = 2 pokes per pellet.',
  Daily_Pellets:'Pellets per observed hour multiplied by 24: estimated daily pellet deliveries.',
