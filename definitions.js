@@ -353,12 +353,12 @@ const axisHelpText={
  'Accuracy':'Fraction of choices at the higher-probability or active port; 0.5 is chance for a two-port task.'
 };
 function axisHelpKey(label){
- const s=String(label||'').replace(/<br\\s*\\/?>/gi,' ').replace(/<[^>]*>/g,'').trim();
+ const s=String(label||'').replace(/<br\s*\/?>/gi,' ').replace(/<[^>]*>/g,'').trim();
  if(axisHelpText[s])return s;
  const keys=metricDefinitions.flatMap(([,rows])=>rows.map(r=>r[0]));
  return keys.find(k=>k===s||axisLabel(k)===s)||s;
 }
 function bindPlotMetricHelp(el,m,xMetric='',context=''){
- const attach=()=>{for(const [axis,explicit] of [['y',m],['x',xMetric]]){const labels=el.querySelectorAll(axis==='y'?'text.ytitle, text[class^="y"][class$="title"]':'text.xtitle');for(const label of labels){const key=(label.classList.contains(axis+'title')&&explicit)|| (axis==='y'?axisHelpKey(label.textContent):'');if(!key)continue;label.classList.add('metric-help-axis');label.setAttribute('tabindex','0');label.setAttribute('role','button');label.setAttribute('aria-label','Explain '+axisLabel(key));label.setAttribute('aria-haspopup','dialog');label.style.pointerEvents='all';let t=label.querySelector('title');if(!t){t=document.createElementNS('http://www.w3.org/2000/svg','title');label.append(t)}t.textContent='Click for metric definition';label.onclick=e=>{e.stopPropagation();showPlotMetricHelp(key,context)};label.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showPlotMetricHelp(key,context)}}}}};
+ const attach=()=>{for(const [axis,explicit] of [['y',m],['x',xMetric]]){const labels=el.querySelectorAll(axis==='y'?'text.ytitle, text[class^="y"][class$="title"]':'text.xtitle');for(const label of labels){const key=(label.classList.contains(axis+'title')&&explicit)|| (axis==='y'?axisHelpKey(Array.from(label.childNodes).filter(n=>n.nodeName.toLowerCase()!=='title').map(n=>n.textContent).join(' ')):'');if(!key)continue;label.classList.add('metric-help-axis');label.setAttribute('tabindex','0');label.setAttribute('role','button');label.setAttribute('aria-label','Explain '+axisLabel(key));label.setAttribute('aria-haspopup','dialog');label.style.pointerEvents='all';let t=label.querySelector('title');if(!t){t=document.createElementNS('http://www.w3.org/2000/svg','title');label.append(t)}t.textContent='Click for metric definition';label.onclick=e=>{e.stopPropagation();showPlotMetricHelp(key,context)};label.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showPlotMetricHelp(key,context)}}}}};
  attach();if(typeof el.on==='function'){if(el._metricHelpHandler&&typeof el.removeListener==='function')el.removeListener('plotly_afterplot',el._metricHelpHandler);el._metricHelpHandler=attach;el.on('plotly_afterplot',attach)}
 }
