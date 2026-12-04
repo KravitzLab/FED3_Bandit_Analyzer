@@ -200,7 +200,11 @@ function selectionRawPreview(fs,eligible){
   traces.push({type:'scatter',mode:'lines',name,x:rx,y:ry,line:{...line,color:color(group(f,gx))},opacity:.85,connectgaps:false,hovertemplate:'%{fullData.name}<br>Hours: %{x:.2f}<br>'+ (beam?'Activity: %{y:.2f}%':'Pellets: %{y}')+'<extra></extra>'});
  }
  if(!traces.length){if(el._fullLayout)Plotly.purge(el);el.textContent='No readable recording timestamps.';return}
- const layout={height:320,margin:{l:64,r:18,t:14,b:48},showlegend:false,hovermode:'closest',xaxis:{title:endAligned?'Hours relative to recording end':'Hours relative to recording start',range:[Math.min(0,xmin)-.2,Math.max(0,xmax)+.2],showgrid:false,zeroline:true},yaxis:{title:beam?'Activity (%)':'Cumulative pellet count',rangemode:'tozero',showgrid:false},font:{size:11}};
+ // Shade only common time-window exclusions; trial and block cutoffs vary by recording.
+ const lo=Math.min(0,xmin)-.2,hi=Math.max(0,xmax)+.2,shapes=[];
+ const shade=(a,b)=>{a=Math.max(lo,a);b=Math.min(hi,b);if(b>a)shapes.push({type:'rect',xref:'x',yref:'paper',x0:a,x1:b,y0:0,y1:1,fillcolor:'rgba(156,163,175,0.19)',line:{width:0},layer:'below'})};
+ if(endAligned){if(syncActive())shade(0,xmax);if(modeTime())shade(xmin,-slice.timeN)}else{if(syncActive())shade(xmin,0);if(modeTime())shade(slice.timeN,xmax)}
+ const layout={shapes,height:320,margin:{l:64,r:18,t:14,b:48},showlegend:false,hovermode:'closest',xaxis:{title:endAligned?'Hours relative to recording end':'Hours relative to recording start',range:[Math.min(0,xmin)-.2,Math.max(0,xmax)+.2],showgrid:false,zeroline:true},yaxis:{title:beam?'Activity (%)':'Cumulative pellet count',rangemode:'tozero',showgrid:false},font:{size:11}};
  const config={responsive:true,displayModeBar:false,displaylogo:false};
  const direction=(syncActive()?'clock-':'raw-')+(endAligned?'end':'start'),animate=el._fullLayout&&el.dataset.direction!==direction&&el.data?.length===traces.length&&traces.length<=80;
  el.dataset.direction=direction;
