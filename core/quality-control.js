@@ -184,7 +184,8 @@ function inspect(){
   const rows=qcSlice(f).rows.filter(r=>finite(r.t)),start=profile(qcSlice(f)).first;
   let count=0;const x=[],y=[];
   for(const r of rows){if(r.e==='Pellet')count++;if(!x.length||r.e==='Pellet'||r===rows.at(-1)){x.push((r.t-start)/3600000);y.push(count)}}
-  Plotly.newPlot('trace'+i,[{x,y,mode:'lines',line:{color:color(group(f,gx)),width:1.6,shape:'hv'}}],{height:98,margin:{t:3,l:36,r:5,b:23},showlegend:false,xaxis:{title:{text:'Hours',font:{size:9}},range:[0,sharedHours],showgrid:false},yaxis:{title:{text:'Pellets',font:{size:9}},rangemode:'tozero',showgrid:false},font:{size:9}},{responsive:true,displayModeBar:false});return;
+  const end=rows.reduce((m,r)=>Math.max(m,r.t),start),span=(end-start)/3600000;const refs=span>0?[previewMeanTrace(span,count,'Mean pellet rate')]:[];
+  Plotly.newPlot('trace'+i,[...refs,{x,y,mode:'lines',line:{color:color(group(f,gx)),width:1.6,shape:'hv'}}],{shapes:previewNightShapes(start,end),height:98,margin:{t:3,l:36,r:5,b:23},showlegend:false,xaxis:{title:{text:'Hours',font:{size:9}},range:[0,sharedHours],showgrid:false},yaxis:{title:{text:'Pellets',font:{size:9}},rangemode:'tozero',showgrid:false},font:{size:9}},{responsive:true,displayModeBar:false});return;
  }
  const a=qcSlice(f).rows.filter(choice),x=a.map((_,k)=>k+1),y=[];let left=0;
  a.forEach((r,k)=>{left+=r.e==='Left';if(k>=10)left-=a[k-10].e==='Left';y.push(k>=9?left/10:null)});
@@ -202,5 +203,6 @@ function beamQCFullPlot(f,id,large=false){
  let previous=NaN;
  for(const r of f.rows){if(!finite(r.t))continue;if(finite(previous)&&(r.t<previous||r.t-previous>H)){x.push(null);y.push(null)}x.push((r.t-start)/H);y.push(finite(r.activity)?r.activity:null);previous=r.t}
  if(finite(span)&&span>=0){const firstDay=Math.floor(start/(24*H))*24*H;for(let t=firstDay+(circLightsOff-24)*H;t<end&&shapes.length<3660;t+=24*H){const lo=Math.max(0,(t-start)/H),hi=Math.min(span,(t+12*H-start)/H);if(hi>lo)shapes.push({type:'rect',xref:'x',yref:'paper',x0:lo,x1:hi,y0:0,y1:1,fillcolor:'#888888',opacity:.20,line:{width:0},layer:'below'})}}
- Plotly.newPlot(id,[{x,y,mode:'lines',connectgaps:false,fill:'tozeroy',line:{color:color(group(f,gx)),width:large?1.5:1}}],{height:large?200:125,margin:{t:5,l:large?55:40,r:8,b:30},showlegend:false,xaxis:{title:'Hours',range:[0,finite(span)&&span>0?Math.ceil(span/24)*24:1],tick0:0,dtick:24,showgrid:false,tickfont:{color:'#8993a1'},titlefont:{color:'#8993a1'}},yaxis:{title:'Activity (fraction)',rangemode:'tozero',autorange:true,showgrid:false,tickfont:{color:'#8993a1'},titlefont:{color:'#8993a1'}},shapes,font:{size:large?11:9,color:'#8993a1'}},{responsive:true,displayModeBar:false});
+ const avg=mean(y.filter(finite)),refs=finite(avg)&&span>0?[previewMeanTrace(span,avg,'Mean activity')]:[];
+ Plotly.newPlot(id,[{x,y,mode:'lines',connectgaps:false,fill:'tozeroy',line:{color:color(group(f,gx)),width:large?1.5:1}},...refs],{height:large?200:125,margin:{t:5,l:large?55:40,r:8,b:30},showlegend:false,xaxis:{title:'Hours',range:[0,finite(span)&&span>0?Math.ceil(span/24)*24:1],tick0:0,dtick:24,showgrid:false,tickfont:{color:'#8993a1'},titlefont:{color:'#8993a1'}},yaxis:{title:'Activity (fraction)',rangemode:'tozero',autorange:true,showgrid:false,tickfont:{color:'#8993a1'},titlefont:{color:'#8993a1'}},shapes,font:{size:large?11:9,color:'#8993a1'}},{responsive:true,displayModeBar:false});
 }
