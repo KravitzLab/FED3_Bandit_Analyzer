@@ -37,7 +37,7 @@ function dynamicsScalar(id,records,key,label,extra={}){
  const gs=dynamicsGroups(records),data=[],ticks=[],names=[];
  for(const [i,o] of gs.entries()){const a=o.a.filter(r=>finite(r.v[key]));if(!a.length)continue;ticks.push(i);names.push(esc(o.name)+'<br>n='+a.length);
   data.push({type:'bar',x:[i],y:[mean(a.map(r=>r.v[key]))],marker:{color:color(o.g)},opacity:.4,showlegend:false});
-  data.push({type:'scatter',mode:'markers',x:a.map((_,j)=>i+((j*.61803399)%1-.5)*.25),y:a.map(r=>r.v[key]),text:a.map(r=>esc(r.f.name)),marker:{color:color(o.g),size:8,opacity:.75},showlegend:false,hovertemplate:'%{text}<br>%{y:.3g}<extra></extra>'});
+  data.push({type:'scatter',mode:'markers',x:a.map((_,j)=>i+((j*.61803399)%1-.5)*.25),y:a.map(r=>r.v[key]),text:a.map(r=>esc(r.f.name)),customdata:a.map(r=>({fedRecording:r.f.name})),marker:{color:color(o.g),size:8,opacity:.75},showlegend:false,hovertemplate:'%{text}<br>%{y:.3g}<extra></extra>'});
  }
  const test=recordingGroupTest(records.map(r=>({y:r.v[key],f:[group(r.f,gx),group(r.f,gh)]})));plot(id,data,'',label,{height:300,margin:{l:65,r:15,t:test?48:20,b:65},xaxis:{tickmode:'array',tickvals:ticks,ticktext:names,showgrid:false,automargin:true},...extra,annotations:barTestAnnotations(test,false)});
 }
