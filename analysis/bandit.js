@@ -64,7 +64,7 @@ function reversalMetrics(rows){
   }
   $('choiceHistory').dataset.helpMetric='ChoiceHistory_coefficient';
   plot('choiceHistory',traces,'Previous choice (lag)','Rewarded choice coefficient',{height:370,margin:{l:65,r:15,t:65,b:55},legend:{orientation:'h',x:.5,xanchor:'center',y:1.05,yanchor:'bottom',groupclick:'togglegroup'},xaxis:{title:'Previous choice (lag)',tickvals:x,range:[-5.3,-.7],showgrid:false},yaxis:{title:'Rewarded choice coefficient',zeroline:true,showgrid:false}});
-  plotMetric('choiceHistoryAUC','ChoiceHistory_AUC',fs,{height:370,yaxis:{title:'Choice predictability (AUC)',range:[0,1],showgrid:false},shapes:[chanceLine]});
+  plotMetric('choiceHistoryAUC','ChoiceHistory_AUC',fs,{height:370,yaxis:{title:'Choice prediction AUC',range:[0,1],showgrid:false},shapes:[chanceLine]});
   $('historyCoverage').textContent=fits.length+' of '+fs.length+' recordings eligible';
   const omitted=fs.length-fits.length,short=fs.filter(f=>historyEligibilityCache.get(f.rows)==='short').length,other=omitted-short;
   const minGroup=Math.min(...uniqueGroups(fs,gx).map(g=>fits.filter(o=>group(o.f,gx)===g).length));
