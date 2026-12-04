@@ -154,7 +154,8 @@ function plotWithCode(id,data,layout,config={},exportData=null){
   button.onclick=()=>{const script=exportData?observationPlotCode(el.id,exportData,layout):pythonPlotCode(el.id,data,layout),blob=new Blob([script],{type:'text/x-python;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='FEDViz_'+String(el.id).replace(/[^a-z0-9_-]/gi,'_')+'_'+plotDownloadStamp()+'.py';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};
   el.append(button);
   if(el._fedInspectHandler&&el.removeListener)el.removeListener('plotly_click',el._fedInspectHandler);
-  el._fedInspectHandler=ev=>{const point=ev.points?.[0],name=point?.customdata?.fedRecording;if(typeof name==='string')inspectRecordingPoint(name)};
+  // Only Plotly's click event opens the full QC preview (a tap on touch screens).
+  el._fedInspectHandler=ev=>{const point=ev.points?.find(p=>typeof p.customdata?.fedRecording==='string'),name=point?.customdata?.fedRecording;if(typeof name==='string')inspectRecordingPoint(name)};
   if(data.some(t=>Array.isArray(t.customdata)&&t.customdata.some(v=>v&&typeof v.fedRecording==='string')))el.on?.('plotly_click',el._fedInspectHandler);
  }).catch(err=>console.error('Plot rendering failed',err));
  return result;
@@ -167,12 +168,12 @@ function plotWithCode(id,data,layout,config={},exportData=null){
   if(!demoMode)return {...layout,annotations};
   return {...layout,annotations:[...annotations,{name:'fedviz-synthetic-label',text:'Synthetic data',xref:'paper',yref:'paper',x:1,y:1,xanchor:'right',yanchor:'top',xshift:-4,yshift:-3,showarrow:false,font:{size:10,color:'#888888'},opacity:.85}]};
  }
- // Place hover information outside the plotting area, never over observations.
+ // Reserve a small readout above the plot; hover never opens the inspector.
  function bindQuietHover(node){
   if(!node?.on)return;
   if(node._fedQuietHover&&node.removeListener){node.removeListener('plotly_hover',node._fedQuietHover);node.removeListener('plotly_unhover',node._fedQuietUnhover)}
   let note=node._fedHoverNote;
-  if(!note?.isConnected){note=document.createElement('div');note.className='fed-hover-note';note.setAttribute('aria-live','off');node.insertAdjacentElement('afterend',note);node._fedHoverNote=note}
+  if(!note?.isConnected){note=document.createElement('div');note.className='fed-hover-note';note.setAttribute('aria-live','off');node.insertAdjacentElement('beforebegin',note);node._fedHoverNote=note}
   const fmt=v=>typeof v==='number'&&finite(v)?Number(v.toPrecision(4)).toString():String(v??'');
   node._fedQuietHover=ev=>{
    const p=ev.points?.[0];if(!p)return;

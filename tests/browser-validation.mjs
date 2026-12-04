@@ -97,6 +97,26 @@ try{
   }catch(e){await page.screenshot({path:'test-results/tasks-failure.png',fullPage:true});throw e}
   finally{await context.close()}
  });
+ await check('Hover readout and click-to-open recording inspector',async()=>{
+  const {page,context,errors}=await fresh();
+  try{
+   await page.locator('#loadSampleData').click();await page.waitForFunction(()=>files.length===40);
+   await tab(page,'Analysis');
+   await page.waitForFunction(()=>{const p=document.getElementById('preRevAccuracy');return p?._fedQuietHover&&p?._fedInspectHandler&&p.data?.some(t=>t.customdata?.some(v=>v?.fedRecording))});
+   const result=await page.evaluate(()=>{
+    const p=document.getElementById('preRevAccuracy'),trace=p.data.find(t=>t.customdata?.some(v=>v?.fedRecording)),i=trace.customdata.findIndex(v=>v?.fedRecording),point={data:trace,customdata:trace.customdata[i],y:trace.y[i],x:trace.x[i]},f=files.find(f=>f.name===point.customdata.fedRecording);
+    const dialog=document.getElementById('recordingInspector'),id=String(f.meta.Mouse_ID||f.meta.id||f.name.split(/[\\/]/).pop().replace(/\.csv$/i,''));
+    p.emit('plotly_hover',{points:[point]});
+    const hover=p._fedHoverNote.textContent,closed=!dialog.open,above=p.previousElementSibling===p._fedHoverNote;
+    p.emit('plotly_unhover',{});const cleared=p._fedHoverNote.textContent==='';
+    p.emit('plotly_click',{points:[point]});
+    return {hover,expected:id+' · '+Number(point.y.toPrecision(4)).toString(),closed,above,cleared,opened:dialog.open};
+   });
+   assert.equal(result.hover,result.expected);assert.ok(result.closed&&result.above&&result.cleared&&result.opened);
+   await page.waitForSelector('#recordingInspectorPlot .js-plotly-plot');
+   assert.deepEqual(errors,[]);
+  }finally{await context.close()}
+ });
  await check('Mobile recording inspector',async()=>{
   const {page,context,errors}=await fresh(390,844);
   try{
