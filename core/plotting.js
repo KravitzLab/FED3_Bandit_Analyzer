@@ -154,7 +154,7 @@ function plotWithCode(id,data,layout,config={},exportData=null){
   button.onclick=()=>{const script=exportData?observationPlotCode(el.id,exportData,layout):pythonPlotCode(el.id,data,layout),blob=new Blob([script],{type:'text/x-python;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='FEDViz_'+String(el.id).replace(/[^a-z0-9_-]/gi,'_')+'_'+plotDownloadStamp()+'.py';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};
   el.append(button);
   if(el._fedInspectHandler&&el.removeListener)el.removeListener('plotly_click',el._fedInspectHandler);
-  el._fedInspectHandler=ev=>{const point=ev.points?.[0],name=point?.customdata?.fedRecording;if(typeof name==='string')inspectRecordingPoint(name)};
+  el._fedInspectHandler=ev=>{const point=ev.points?.[0],name=point?.customdata?.fedRecording;if(typeof name==='string')inspectRecordingPoint(name,el.dataset.helpMetric,el.dataset.helpContext)};
   if(data.some(t=>Array.isArray(t.customdata)&&t.customdata.some(v=>v&&typeof v.fedRecording==='string')))el.on?.('plotly_click',el._fedInspectHandler);
  }).catch(err=>console.error('Plot rendering failed',err));
  return result;
@@ -205,12 +205,65 @@ function previewNightShapes(start,end,unit=3600000){
 function previewMeanTrace(end,value,name){
  return {type:'scatter',mode:'lines',x:[0,end],y:name==='Mean pellet rate'?[0,value]:[value,value],name,line:{color:'#9299a5',dash:'dash',width:1.3},hovertemplate:name+'<extra></extra>',showlegend:false};
 }
-function inspectRecordingPoint(name){
+// Choose a diagnostic matching the clicked metric when a meaningful series exists.
+function recordingMetricPreview(f,metric,context){
+ const H=3600000,rows=f.rows,valid=rows.filter(r=>finite(r.t));if(!valid.length)return null;
+ const start=valid.reduce((m,r)=>Math.min(m,r.t),Infinity),end=valid.reduce((m,r)=>Math.max(m,r.t),start),unit=end-start>48*H?24*H:H;
+ const elapsed=t=>(t-start)/unit,clockLabel=unit===24*H?'Days':'Hours';
+ let x=[],y=[],label='',xlabel=clockLabel,fit=null,refLabel='',range,shapes=previewNightShapes(start,end,unit),mode='lines+markers';
+ if(isBeam(f)){
+  const fields={BEAM_activity_mean:'activity',BEAM_inactivity_mean:'inactivity',BEAM_temperature_C:'temperature',BEAM_humidity_pct:'humidity',BEAM_pressure_hPa:'pressure',BEAM_lux:'lux',BEAM_battery_V:'battery'};
+  const key=fields[metric]||(/^BEAM_inactivity/.test(metric)?'inactivity':/^BEAM_activity|^BEAM_cosinor/.test(metric)?'activity':'');
+  if(!key||key==='activity'&&context!=='circPhase')return null;
+  const scale=['activity','inactivity'].includes(key)?100:1;
+  let prev;for(const r of valid){if(finite(prev)&&(r.t<prev||r.t-prev>H)){x.push(null);y.push(null)}x.push(elapsed(r.t));y.push(finite(r[key])?r[key]*scale:null);prev=r.t}
+  label=key==='activity'?'Activity (%)':key==='inactivity'?'Inactivity (%)':axisLabel(metric);mode='lines';
+ }else if(context==='circPhase'||context==='circadian'){
+  if(!metric||!circMetricSupported(metric))return null;
+  const p=circProfile(f,[metric]);if(!p)return null;
+  x=Array.from({length:24},(_,i)=>i);y=x.map(h=>{const b=p.clock[h];return b.weights[metric]>0?b.sums[metric]/b.weights[metric]:null});
+  xlabel='Clock hour';label=axisLabel(metric);shapes=previewNightShapes(0,24*H,H);
+ }else if(/^Learning_/.test(metric)){
+  const cohort=taskLearningRecords(analyzed()),r=cohort.records.find(r=>r.f.name===f.name);
+  if(!r||!r.v.Learning_included||cohort.cutoff<2)return null;
+  const bandit=isBandit(f),bin=learningBinTrials;y=r.progress.values.slice(0,cohort.cutoff).map(v=>bandit?100*v:v);x=y.map((_,i)=>(i+1)*bin);
+  const slope=(bandit?r.v.Learning_index_pp_per_100_trials:r.v.Learning_index_pp_per_100_pokes)/100,center=mean(x),m=mean(y);
+  fit={x:[x[0],x.at(-1)],y:[m+slope*(x[0]-center),m+slope*(x.at(-1)-center)]};refLabel='Solid: individual linear fit';xlabel=bandit?'Trials':'Pokes';label='Accuracy (%)';range=[0,100];shapes=[];
+ }else if(/accuracy/i.test(metric)&&!/^PeakAccuracy|^PostReversal/.test(metric)){
+  const a=rows.filter(r=>finite(r.t)&&choice(r)&&['Left','Right'].includes(r.rich)&&!r.probConflict),bin=learningBinTrials;
+  for(let i=0;i<a.length;i+=bin){const b=a.slice(i,i+bin);x.push(i+b.length);y.push(100*mean(b.map(r=>+(r.e===r.rich))))}label='Accuracy (%)';xlabel=isBandit(f)?'Trials':'Pokes';range=[0,100];shapes=[];
+ }else if(metric==='Win-stay'||metric==='Lose-shift'){
+  const a=trials(rows),bin=learningBinTrials;
+  for(let i=0;i<a.length-1;i+=bin){const pairs=a.slice(i,Math.min(i+bin,a.length-1)).map((r,j)=>[r,a[i+j+1]]).filter(([r,q])=>eligibleChoicePair(r,q)&&!!r.reward===(metric==='Win-stay'));x.push(Math.min(i+bin,a.length-1));y.push(pairs.length?100*mean(pairs.map(([r,q])=>+(metric==='Win-stay'?r.e===q.e:r.e!==q.e))):null)}
+  label=metric+' (%)';xlabel='Trials';range=[0,100];shapes=[];
+ }else if(isPR1(f)&&/breakpoint|numberofblocks/i.test(metric)){
+  const runs=completedPRRuns(rows);x=runs.map((_,i)=>i+1);y=runs.map(r=>r.breakpoint);label='Breakpoint';xlabel='Completed run';shapes=[];
+ }else if(/^Meal_/.test(metric)){
+  const m=cachedMealData(f);if(!m.eligible)return null;
+  if(/IPI|intermeal_interval/i.test(metric)){x=m.intervals.map(r=>elapsed(r.t));y=m.intervals.map(r=>r.dt);label='Interpellet interval (s)'}
+  else {const runs=m.runs;x=runs.map(r=>elapsed(r[0]));y=runs.map(r=>/duration/i.test(metric)?(r.at(-1)-r[0])/1000:r.length);label=/duration/i.test(metric)?'Feeding bout duration (s)':'Pellets per feeding bout'}
+ }else if(/^(Total_pokes|Left_Poke|Right_Poke)$/.test(metric)){
+  let count=0;x=[0];y=[0];for(const r of valid){if(metric==='Left_Poke'?r.e==='Left':metric==='Right_Poke'?r.e==='Right':choice(r)||r.e==='Poke'){x.push(elapsed(r.t));y.push(++count)}}x.push(elapsed(end));y.push(count);label='Cumulative '+(metric==='Left_Poke'?'left pokes':metric==='Right_Poke'?'right pokes':'pokes');mode='lines';
+ }else return null;
+ if(!y.some(finite))return null;
+ const traces=[{type:'scatter',mode,x,y,line:{color:'#7796bb',width:2,dash:fit?'dash':'solid'},marker:{size:5},connectgaps:false,showlegend:false}];
+ if(fit)traces.push({type:'scatter',mode:'lines',...fit,line:{color:'#7796bb',width:3.5},showlegend:false});
+ else if(!/^Cumulative/.test(label)){const avg=mean(y.filter(finite)),xx=x.filter(finite);if(finite(avg)&&xx.length){traces.unshift({type:'scatter',mode:'lines',x:[Math.min(...xx),Math.max(...xx)],y:[avg,avg],line:{color:'#9299a5',width:1.3,dash:'dash'},showlegend:false});refLabel='Dashed: mean of displayed values'}}
+ return {traces,shapes,label,xlabel,range,refLabel};
+}
+function inspectorReference(panel,text){if(!text)return;const note=document.createElement('div');note.className='inspector-reference';note.textContent=text;panel.append(note)}
+function inspectRecordingPoint(name,metric='',context=''){
  const f=files.find(r=>r.name===name);if(!f)return;
  const dialog=$('recordingInspector'),panel=$('recordingInspectorPlot');
- $('recordingInspectorTitle').textContent=f.name.split(/[\\/]/).pop();
+ $('recordingInspectorTitle').textContent=f.meta.Mouse_ID||f.meta.id||f.name.split(/[\\/]/).pop();
  for(const p of panel.querySelectorAll('.js-plotly-plot'))Plotly.purge(p);panel.replaceChildren();
  if(!dialog.open)dialog.showModal();
+ const scoped=sliceFile(f),diagnostic=recordingMetricPreview(scoped,metric,context);
+ if(diagnostic){
+  const node=document.createElement('div');panel.append(node);
+  Plotly.newPlot(node,diagnostic.traces,{height:260,margin:{l:55,r:12,t:12,b:45},showlegend:false,xaxis:{title:diagnostic.xlabel,showgrid:false},yaxis:{title:diagnostic.label,showgrid:false,...(diagnostic.range?{range:diagnostic.range}:{})},shapes:diagnostic.shapes,font:{size:11}},{responsive:true,displayModeBar:false,displaylogo:false});
+  inspectorReference(panel,diagnostic.refLabel);return;
+ }
  const a=qcSlice(f).rows.filter(r=>finite(r.t)),beam=isBeam(f);
  if(!a.length){panel.textContent='No valid timestamps.';return}
  const start=a.reduce((m,r)=>Math.min(m,r.t),Infinity),span=a.reduce((m,r)=>Math.max(m,r.t),start)-start,unit=span>48*3600000?86400000:3600000;
@@ -232,4 +285,5 @@ function inspectRecordingPoint(name){
  if(span>0&&finite(reference))traces.unshift(previewMeanTrace(span/unit,reference,beam?'Mean activity':'Mean pellet rate'));
  const node=document.createElement('div');panel.append(node);
  Plotly.newPlot(node,traces,{height:260,margin:{l:55,r:12,t:12,b:45},showlegend:!!(jams.length||gapCount),legend:{orientation:'h',x:0,y:1.06,font:{size:10}},xaxis:{title:unit===86400000?'Days':'Hours',showgrid:false},yaxis:{title:beam?'Activity (%)':'Pellets',rangemode:'tozero',showgrid:false},shapes,font:{size:11}},{responsive:true,displayModeBar:false,displaylogo:false});
+ inspectorReference(panel,span>0&&finite(reference)?(beam?'Dashed: mean activity':'Dashed: average pellet rate'):'');
 }
