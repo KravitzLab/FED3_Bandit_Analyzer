@@ -101,7 +101,7 @@ function learningView(fs){
  const fits=dynamicsGroups(included).map(g=>{const slope=mean(g.a.map(r=>r.v.Learning_index_pp_per_100_trials))/10000,center=(cutoff+1)*bin/2,y=mean(g.a.map(r=>mean(r.progress.values.slice(0,cutoff))));const y0=y+slope*(bin-center),y1=y+slope*(cutoff*bin-center);bounds.push(y0,y1);return {type:'line',xref:'x',yref:'y',x0:bin,x1:cutoff*bin,y0,y1,line:{color:color(g.g),dash:'dot',width:2},opacity:.8}});
  const lo=Math.min(...bounds),hi=Math.max(...bounds),pad=Math.max(.005,(hi-lo)*.035),learningRange=[Math.max(0,lo-pad),Math.min(1,hi+pad)];
  dynamicsCurve('learnRolling',included,labels,(r,k,j)=>r.progress.values[j],'Valid choices (bin end)','Accuracy',{shadedCI:true,xaxis:{title:'Valid choices (bin end)',type:'linear',tickmode:'auto',nticks:6},yaxis:{title:'Accuracy',range:learningRange},shapes:[chance,...fits]});
- dynamicsScalar('learnIndex',included,'Learning_index_pp_per_100_trials','Learning Index',{shapes:[{...chance,y0:0,y1:0}]});
+ dynamicsScalar('learnIndex',included,'Learning_index_pp_per_100_trials','Learning Index<br><span style="font-size:10px">Percentage points / 100 trials</span>',{shapes:[{...chance,y0:0,y1:0}]});
  $('learnCoverage').textContent=(cutoff?'Common window: '+cutoff*bin+' trials · ':'No common window with sufficient data · ')+included.length+' of '+records.length+' recordings. '+dynamicsGroups(records).map(g=>g.name+': '+g.a.filter(r=>finite(r.v.Learning_index_pp_per_100_trials)).length+'/'+g.a.length).join(' · ');
 
 }
