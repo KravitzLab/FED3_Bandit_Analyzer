@@ -3,6 +3,7 @@ function reportAnalyzedRecordings(fs){if(typeof fedAnalytics!=='undefined'&&$('b
 function metricPreferenceKey(){const mode=protocolMode();return view==='Correlational analyses'?'Correlations:'+mode:view==='Daily Analysis'?'Daily:'+mode:view==='Meal analysis'?'Meal:'+mode:view==='Analysis'&&isBanditAnalysis()?'BanditAnalysis:'+mode:view==='Analysis'&&mode==='FR1'?'FR1Analysis':mode}
 function dashboard(){resetColorLookup();invalidateMetadataMetrics();stopQCPlots();$('body').querySelectorAll('.js-plotly-plot').forEach(el=>Plotly.purge(el));
  const analysis=view==='Analysis'||view==='Correlational analyses'||view==='PCA'||view==='Circadian'||view==='Daily Analysis'||view==='Meal analysis'||view==='Learning'||view==='Reinforcement Learning'||view==='Stats';if(analysis)$('summary').textContent='';else updateSummary();
+ const unitControl=$('plotStatisticalUnit');unitControl.hidden=!files.length||!['Analysis','Meal analysis','Learning','Stats'].includes(view);$('plotStatisticalUnitSelect').value=statsUnit;$('plotStatisticalUnitSelect').onchange=e=>{statsUnit=e.target.value;dashboard()};$('plotStatisticalUnitNote').textContent=statsUnit==='Mouse'?'Scalar group plots and Stats: mouse means; other plots and general metrics CSV: recordings.':'';
  for(const id of ['pngZip','pdf','metricsCSV'])$(id).style.display=analysis&&view!=='Stats'?'':'none';
  $('undoQC').hidden=view!=='Quality Control';updateUndoButtons();
  $('exportUpdatedKey').style.display=view==='Quality Control'&&files.length?'':'none';
