@@ -101,6 +101,8 @@ try{
   const {page,context,errors}=await fresh(390,844);
   try{
    await page.locator('#loadSampleData').click();await page.waitForFunction(()=>files.length===40);await tab(page,'Data Selection');
+   await page.waitForFunction(()=>document.getElementById('selectionDurationHistogram')?._fullLayout?.xaxis?.range?.[0]===0);
+   assert.ok(!(await page.locator('#blockTrimNote').textContent()).includes('Incomplete blocks are kept'));
    const help=page.locator('.selection-block-options .meal-warning-help');await help.click();
    assert.ok(await page.locator('#inlineHelpDialog').isVisible());assert.match(await page.locator('#inlineHelpBody').textContent(),/Leave both unchecked/);
    await page.locator('#inlineHelpDialog button').click();await help.focus();await help.press('Enter');assert.ok(await page.locator('#inlineHelpDialog').isVisible());
