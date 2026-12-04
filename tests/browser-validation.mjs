@@ -173,6 +173,18 @@ try{
   const {page,context}=await fresh();
   try{const c=await page.evaluate(()=>beamCoverage([0,1,2,10,11].map(h=>({t:h*3600000,activity:.2}))));assert.equal(c.elapsed,11);assert.equal(c.observed,4);assert.equal(c.missing,7);assert.equal(c.gaps,1)}finally{await context.close()}
  });
+ await check('BEAM weighting and coverage thresholds',async()=>{
+  const {page,context}=await fresh();try{
+   const x=await page.evaluate(()=>({mean:beamWeightedMean([0,1,2,10,11].map((h,i)=>({t:h*3600000,activity:[0,0,0,1,1][i]})),'activity'),phase8:beamPhaseMean(new Map(Array.from({length:8},(_,i)=>[i,10])),0,12),phase9:beamPhaseMean(new Map(Array.from({length:9},(_,i)=>[i,10])),0,12),short:beamCosFit(Array.from({length:17},(_,i)=>i)),long:!!beamCosFit(Array.from({length:18},(_,i)=>Math.cos(i*Math.PI/12)))}));
+   assert.ok(Math.abs(x.mean-.375)<1e-9);assert.equal(x.phase8,NaN);assert.equal(x.phase9,10);assert.equal(x.short,null);assert.equal(x.long,true);
+  }finally{await context.close()}
+ });
+ await check('Mobile page widths',async()=>{
+  for(const width of [360,390,430]){const {page,context}=await fresh(width,844);try{
+   const checkWidth=async()=>{const w=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth}));assert.ok(w.scroll<=w.client+2,JSON.stringify(w))};
+   await checkWidth();await page.locator('#loadSampleData').click();await page.waitForFunction(()=>files.length===40);await tab(page,'Data Selection');await checkWidth();await tab(page,'Analysis');await checkWidth();
+  }finally{await context.close()}}
+ });
  await check('Mobile recording inspector',async()=>{
   const {page,context,errors}=await fresh(390,844);
   try{

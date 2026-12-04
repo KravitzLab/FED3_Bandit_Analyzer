@@ -38,8 +38,8 @@ function beamParse(name,p){
  const f={name,rows,sessionType:'BEAM',secondsOK:false,meta,baseMeta:{...meta},status:'No key'};calc(f);return f;
 }
 function beamCalc(f){
- const a=f.rows.filter(r=>finite(r.t)),avg=k=>mean(a.map(r=>r[k]).filter(finite)),p=profile(f);
- f.m={Recording_hours:p.minutes/60,BEAM_activity_mean:avg('activity'),BEAM_inactivity_mean:avg('inactivity'),BEAM_temperature_C:avg('temperature'),BEAM_humidity_pct:avg('humidity'),BEAM_pressure_hPa:avg('pressure'),BEAM_lux:avg('lux'),BEAM_battery_V:avg('battery')};f.windows=[];
+ const a=f.rows.filter(r=>finite(r.t)),avg=k=>beamWeightedMean(a,k),p=profile(f),coverage=beamCoverage(a);
+ f.m={Recording_hours:p.minutes/60,BEAM_observed_hours:coverage.observed,BEAM_missing_hours:coverage.missing,BEAM_coverage_pct:coverage.elapsed>0?100*coverage.observed/coverage.elapsed:NaN,BEAM_activity_mean:avg('activity'),BEAM_inactivity_mean:avg('inactivity'),BEAM_temperature_C:avg('temperature'),BEAM_humidity_pct:avg('humidity'),BEAM_pressure_hPa:avg('pressure'),BEAM_lux:avg('lux'),BEAM_battery_V:avg('battery')};f.windows=[];
 }
 
 // Estimate coverage only between observed samples, never bridge missing intervals.
@@ -50,4 +50,17 @@ function beamCoverage(rows){
  if(!finite(step)||step<=0)return {elapsed,observed:0,missing:0,gaps:0,step:NaN};
  const observed=gaps.reduce((sum,dt)=>sum+Math.min(dt,step),0)/3600000;
  return {elapsed,observed,missing:Math.max(0,elapsed-observed),gaps:gaps.filter(dt=>dt>1.5*step).length,step};
+}
+
+// Centered sample support, capped at half the nominal sampling interval on each side.
+// No extrapolation outside the recorded span; missing values contribute no support.
+function beamSampleSupport(rows){
+ const sorted=rows.filter(r=>finite(r.t)).slice().sort((a,b)=>a.t-b.t);
+ const unique=sorted.filter((r,i)=>!i||r.t!==sorted[i-1].t),step=median(unique.slice(1).map((r,i)=>r.t-unique[i].t));
+ if(!finite(step)||step<=0)return [];
+ return unique.map((r,i)=>({r,lo:i?Math.max(r.t-step/2,(unique[i-1].t+r.t)/2):r.t,hi:i<unique.length-1?Math.min(r.t+step/2,(unique[i+1].t+r.t)/2):r.t}));
+}
+function beamWeightedMean(rows,key){
+ let sum=0,weight=0;for(const {r,lo,hi} of beamSampleSupport(rows)){if(finite(r[key])&&hi>lo){sum+=r[key]*(hi-lo);weight+=hi-lo}}
+ return weight?sum/weight:mean(rows.map(r=>r[key]).filter(finite));
 }
