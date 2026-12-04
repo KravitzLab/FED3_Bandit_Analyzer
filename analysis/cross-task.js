@@ -1,5 +1,7 @@
 // Cross-task beta: one observation per explicitly identified mouse.
-let crossTaskMode='Correlations',crossTaskPicked=null,crossTaskPair=null,crossTaskData=null;
+let crossTaskMode='Correlations',crossTaskPicked=null,crossTaskPair=null,crossTaskData=null,crossTaskSelected=null;
+function crossSelectedTasks(){const options=crossTaskProtocols();return crossTaskSelected===null?options:options.filter(p=>crossTaskSelected.has(p))}
+function toggleCrossTask(task){if(!crossTaskProtocols().includes(task))return;if(crossTaskSelected===null)crossTaskSelected=new Set(crossTaskProtocols());if(crossTaskSelected.has(task))crossTaskSelected.delete(task);else crossTaskSelected.add(task);render()}
 function crossTaskProtocols(){return [...protocolCounts().keys()].filter(p=>['BEAM','FR1','PR1','FREE_FEED'].includes(p)||(/^Bandit/i.test(p)&&(!p.startsWith('Bandit mixed')||approvedMixed.has(p)))).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))}
 function crossMouseID(f){const m=String(f.meta.Mouse_ID||'').trim(),id=String(f.meta.id||'').trim();return m&&m!==f.generatedMouseID?m:id||''}
 function crossMerge(tasks){
@@ -16,7 +18,7 @@ function crossMerge(tasks){
 function crossTaskCollect(){
  const original={protocol:selectedProtocol,settings:captureProtocolSettings(),qc:{...qc},gx,gh,autoGroup,autoSex,view,banditSwitchMin,alignmentDatasetRows,alignmentDatasetProtocol};
  const tasks=[];
- try{for(const task of crossTaskProtocols()){
+ try{for(const task of crossSelectedTasks()){
   selectedProtocol=task;
   const p=task===original.protocol?original.settings:Object.hasOwn(protocolSettings,task)?protocolSettings[task]:null;
   Object.assign(slice,sliceDefaults,p?.slice||{});Object.assign(qc,qcDefaults,{trials:p?.trials??0,hours:p?.hours??0,excludeRTC:original.qc.excludeRTC});
@@ -39,15 +41,15 @@ function crossTaskView(){
  const body=$('body');body.innerHTML='<h2>Cross-task analysis <small style="color:var(--mute)">Beta</small></h2><p class="stats-compact-note">Exact Mouse_ID matching; inferred IDs and repeated IDs within a task are omitted. Each task uses its own saved filters and QC settings. Group labels use the Key Group column.</p>'+table(d.coverage)+'<div class="actions" style="margin:12px 0"><button id="crossExport">Download merged metrics CSV</button><label><input type="radio" name="crossMode" value="Correlations" '+(crossTaskMode==='Correlations'?'checked':'')+'> Correlations</label><label><input type="radio" name="crossMode" value="PCA" '+(crossTaskMode==='PCA'?'checked':'')+'> PCA</label></div><div id="crossResult"></div>';
  $('crossExport').disabled=!d.rows.length;$('crossExport').onclick=()=>crossTaskExport(d);
  body.querySelectorAll('[name="crossMode"]').forEach(b=>b.onchange=()=>{crossTaskMode=b.value;crossTaskDraw(d)});
- const panel=$('analysisFilters');panel.innerHTML='<h3>Cross-task metrics</h3><div class="actions"><button type="button" id="crossSelectAll" class="metric-bulk-action" style="font-size:11px;padding:3px 8px;background:#687585;color:#fff;border:1px solid #687585">Select all</button><button type="button" id="crossClear" class="metric-bulk-action" style="font-size:11px;padding:3px 8px;background:#687585;color:#fff;border:1px solid #687585">Clear all</button></div>'+crossTaskProtocols().map(t=>'<details open><summary>'+esc(t)+'</summary><div class="metric-scroll">'+d.metrics.filter(m=>m.startsWith(t+' · ')).map(m=>'<label><input type="checkbox" data-cross="'+d.metrics.indexOf(m)+'" '+(crossTaskPicked.has(m)?'checked':'')+'> '+esc(axisLabel(m.slice(t.length+3)))+'</label>').join('')+'</div></details>').join('');
+ const panel=$('analysisFilters');panel.innerHTML='<h3>Cross-task metrics</h3><div class="actions"><button type="button" id="crossSelectAll" class="metric-bulk-action" style="font-size:11px;padding:3px 8px;background:#687585;color:#fff;border:1px solid #687585">Select all</button><button type="button" id="crossClear" class="metric-bulk-action" style="font-size:11px;padding:3px 8px;background:#687585;color:#fff;border:1px solid #687585">Clear all</button></div>'+crossSelectedTasks().map(t=>'<details open><summary>'+esc(t)+'</summary><div class="metric-scroll">'+d.metrics.filter(m=>m.startsWith(t+' · ')).map(m=>'<label><input type="checkbox" data-cross="'+d.metrics.indexOf(m)+'" '+(crossTaskPicked.has(m)?'checked':'')+'> '+esc(axisLabel(m.slice(t.length+3)))+'</label>').join('')+'</div></details>').join('');
  panel.querySelectorAll('[data-cross]').forEach(b=>b.onchange=()=>{const m=d.metrics[+b.dataset.cross];if(b.checked)crossTaskPicked.add(m);else crossTaskPicked.delete(m);crossTaskDraw(d)});
- $('crossSelectAll').onclick=()=>{crossTaskPicked=new Set(d.metrics);panel.querySelectorAll('[data-cross]').forEach(b=>b.checked=true);crossTaskDraw(d)};
- $('crossClear').onclick=()=>{crossTaskPicked.clear();panel.querySelectorAll('[data-cross]').forEach(b=>b.checked=false);crossTaskDraw(d)};
+ $('crossSelectAll').onclick=()=>{for(const m of d.metrics)crossTaskPicked.add(m);panel.querySelectorAll('[data-cross]').forEach(b=>b.checked=true);crossTaskDraw(d)};
+ $('crossClear').onclick=()=>{for(const m of d.metrics)crossTaskPicked.delete(m);panel.querySelectorAll('[data-cross]').forEach(b=>b.checked=false);crossTaskDraw(d)};
  crossTaskDraw(d);
 }
 function crossTaskDraw(d){
  const el=$('crossResult');el.querySelectorAll('.js-plotly-plot').forEach(p=>Plotly.purge(p));el.replaceChildren();
- const ms=d.metrics.filter(m=>crossTaskPicked.has(m));if(ms.length<2){el.textContent='Select at least two metrics.';return}
+ if(crossSelectedTasks().length<2){el.textContent='Select at least two tasks to compare.';return}const ms=d.metrics.filter(m=>crossTaskPicked.has(m));if(ms.length<2){el.textContent='Select at least two metrics.';return}
  if(crossTaskMode==='PCA'){
   let keys=ms.filter(m=>{const a=d.rows.map(r=>r.v[m]).filter(finite);return a.length>=2&&a.some(v=>v!==a[0])}),rows=[];
   while(keys.length>=2){rows=d.rows.filter(r=>keys.every(m=>finite(r.v[m])));if(rows.length<3)break;const next=keys.filter(m=>rows.some(r=>r.v[m]!==rows[0].v[m]));if(next.length===keys.length)break;keys=next}
