@@ -167,10 +167,28 @@ function plotWithCode(id,data,layout,config={},exportData=null){
   if(!demoMode)return {...layout,annotations};
   return {...layout,annotations:[...annotations,{name:'fedviz-synthetic-label',text:'Synthetic data',xref:'paper',yref:'paper',x:1,y:1,xanchor:'right',yanchor:'top',xshift:-4,yshift:-3,showarrow:false,font:{size:10,color:'#888888'},opacity:.85}]};
  }
+ // Place hover information outside the plotting area, never over observations.
+ function bindQuietHover(node){
+  if(!node?.on)return;
+  if(node._fedQuietHover&&node.removeListener){node.removeListener('plotly_hover',node._fedQuietHover);node.removeListener('plotly_unhover',node._fedQuietUnhover)}
+  let note=node.parentElement?.querySelector(':scope > .fed-hover-note');
+  if(!note){note=document.createElement('div');note.className='fed-hover-note';note.setAttribute('aria-live','off');node.insertAdjacentElement('afterend',note)}
+  node._fedQuietHover=ev=>{
+   const p=ev.points?.[0];if(!p)return;
+   const name=p.customdata?.fedRecording;
+   const f=typeof name==='string'?files.find(r=>r.name===name):null;
+   const id=f?String(f.meta.Mouse_ID||f.meta.id||f.name.split(/[\\/]/).pop().replace(/\.csv$/i,'')):'';
+   const val=typeof p.y==='number'&&finite(p.y)?Number(p.y.toPrecision(4)).toString():'';
+   note.textContent=id?(id+(val?' · '+val:'')):'';
+  };
+  node._fedQuietUnhover=()=>{note.textContent=''};
+  note.textContent='';
+  node.on('plotly_hover',node._fedQuietHover);node.on('plotly_unhover',node._fedQuietUnhover);
+ }
  for(const method of ['newPlot','react']){
   const original=Plotly[method];
   Plotly[method]=function(el,data,layout,config){
-   const locked=syntheticPlotLayout(layout);locked.dragmode=false;for(const k of Object.keys(locked))if(/^[xy]axis\d*$/.test(k))locked[k]={...locked[k],fixedrange:true};for(const k of ['xaxis','yaxis'])locked[k]={...locked[k],fixedrange:true};const result=original.call(this,el,data,locked,{...config,scrollZoom:false,doubleClick:false});Promise.resolve(result).then(gd=>{const node=gd&&gd.nodeType===1?gd:typeof el==='string'?document.getElementById(el):el;if(node?.isConnected)bindPlotMetricHelp(node,node.dataset.helpMetric,node.dataset.helpXMetric,node.dataset.helpContext)}).catch(()=>{});return result;
+   const locked=syntheticPlotLayout(layout);locked.dragmode=false;for(const k of Object.keys(locked))if(/^[xy]axis\d*$/.test(k))locked[k]={...locked[k],fixedrange:true};for(const k of ['xaxis','yaxis'])locked[k]={...locked[k],fixedrange:true};const quietData=data.map(t=>({...t,hoverinfo:t.hoverinfo==='skip'?'skip':'none',hovertemplate:null}));const result=original.call(this,el,quietData,locked,{...config,scrollZoom:false,doubleClick:false});Promise.resolve(result).then(gd=>{const node=gd&&gd.nodeType===1?gd:typeof el==='string'?document.getElementById(el):el;if(node?.isConnected){bindPlotMetricHelp(node,node.dataset.helpMetric,node.dataset.helpXMetric,node.dataset.helpContext);bindQuietHover(node)}}).catch(()=>{});return result;
   };
  }
 
