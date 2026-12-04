@@ -1,5 +1,5 @@
 // FEDViz — core/plotting.js
-const group=(f,col)=>col?col.split(' ⊕ ').map(c=>String(f.meta[c]||'Unassigned')).join(' | '):'All',palette=['#38ad86','#819ffc','#c693e1','#8b6bab','#b78332','#587b85'],uniqueGroups=(fs,c)=>orderedGroups(defaultGroupOrder(fs,c),c),section=(title,html)=>'<section><h2>'+esc(title)+'</h2>'+html+'</section>',btn=(label,id)=>'<button id="'+id+'">'+esc(label)+'</button>',plotDiv=id=>'<div class="plot" id="'+id+'"></div>',active=()=>selectedFiles().filter(f=>!excludedFile(f)),summary=f=>f.analysisValues||({filename:f.name,...f.meta,...f.m,...mealMetrics(f),...(isBandit(f)?{ChoiceHistory_AUC:choiceHistory(f.rows)?.auc??NaN}:{}),Weight:num(f.meta.Weight5_Friday),...(f.rl||{}),...Object.fromEntries(metadataMetrics().map(k=>[k,metadataNumber(f.meta[k])]))});
+const group=(f,col)=>col?col.split(' ⊕ ').map(c=>String(f.meta[c]||'Unassigned')).join(' | '):'All',palette=['#38ad86','#819ffc','#c693e1','#8b6bab','#b78332','#587b85'],uniqueGroups=(fs,c)=>orderedGroups(defaultGroupOrder(fs,c),c),section=(title,html)=>'<section><h2>'+esc(title)+'</h2>'+html+'</section>',btn=(label,id)=>'<button id="'+id+'">'+esc(label)+'</button>',plotDiv=id=>'<div class="plot" id="'+id+'"></div>',active=()=> (beamOnly()?beamSelectedCohort().recordings:selectedFiles()).filter(f=>!excludedFile(f)),summary=f=>f.analysisValues||({filename:f.name,...f.meta,...f.m,...mealMetrics(f),...(isBandit(f)?{ChoiceHistory_AUC:choiceHistory(f.rows)?.auc??NaN}:{}),Weight:num(f.meta.Weight5_Friday),...(f.rl||{}),...Object.fromEntries(metadataMetrics().map(k=>[k,metadataNumber(f.meta[k])]))});
 const groupOrders=new Map();
 function defaultGroupOrder(fs,c){return uniq(fs.map(f=>group(f,c))).sort((a,b)=>Number(/^(wt|ctrl|control|naive|naïve|niave)$/i.test(b))-Number(/^(wt|ctrl|control|naive|naïve|niave)$/i.test(a))||a.localeCompare(b))}
 function orderedGroups(groups,column){const saved=groupOrders.get(column)||[];return [...saved.filter(g=>groups.includes(g)),...groups.filter(g=>!saved.includes(g))]}
@@ -176,7 +176,7 @@ function plotWithCode(id,data,layout,config={},exportData=null){
   const fmt=v=>typeof v==='number'&&finite(v)?Number(v.toPrecision(4)).toString():String(v??'');
   node._fedQuietHover=ev=>{
    const p=ev.points?.[0];if(!p)return;
-   const name=p.customdata?.fedRecording,f=typeof name==='string'?files.find(r=>r.name===name):null;
+   const name=p.customdata?.fedRecording,f=typeof name==='string'?(files.find(r=>r.name===name)||(beamOnly()?beamSelectedCohort().recordings.find(r=>r.name===name):null)):null;
    const id=f?String(f.meta.Mouse_ID||f.meta.id||f.name.split(/[\\/]/).pop().replace(/\.csv$/i,'')):String(p.customdata?.mouseID||'');
    if(id){note.textContent=id+(finite(p.y)?' · '+fmt(p.y):'');return}
    if(node.id==='selectionDurationHistogram'&&Array.isArray(p.customdata)){note.textContent=fmt(p.customdata[0])+'–'+fmt(p.customdata[1])+' · '+fmt(p.y)+' files';return}
@@ -209,7 +209,7 @@ function previewMeanTrace(end,value,name){
 }
 function inspectorReference(panel,text){if(!text)return;const note=document.createElement('div');note.className='inspector-reference';note.textContent=text;panel.append(note)}
 function inspectRecordingPoint(name){
- const f=files.find(r=>r.name===name);if(!f)return;
+ const f=files.find(r=>r.name===name)||(beamOnly()?beamSelectedCohort().recordings.find(r=>r.name===name):null);if(!f)return;
  const dialog=$('recordingInspector'),panel=$('recordingInspectorPlot');
  $('recordingInspectorTitle').textContent=f.meta.Mouse_ID||f.meta.id||f.name.split(/[\\/]/).pop();
  for(const p of panel.querySelectorAll('.js-plotly-plot'))Plotly.purge(p);panel.replaceChildren();
@@ -236,5 +236,6 @@ function inspectRecordingPoint(name){
  if(hasReference)traces.unshift({...previewMeanTrace(span/unit,reference,beam?'Mean activity':'Mean pellet rate'),name:beam?'Mean activity':'Average pellet rate',showlegend:true});
  const node=document.createElement('div');panel.append(node);
  Plotly.newPlot(node,traces,{height:190,margin:{l:48,r:10,t:22,b:35},showlegend:!!(hasReference||jams.length||gapCount),legend:{orientation:'h',x:1,xanchor:'right',y:1.02,yanchor:'bottom',bgcolor:'rgba(0,0,0,0)',font:{size:9,color:'#9299a5'}},xaxis:{title:unit===86400000?'Days':'Hours',showgrid:false},yaxis:{title:beam?'Activity (%)':'Pellets',rangemode:'tozero',showgrid:false},shapes,font:{size:11}},{responsive:true,displayModeBar:false,displaylogo:false});
+ if(f.beamSources)inspectorReference(panel,f.beamSources.length+' source files: '+f.beamSources.join(' · '));
  const warnings=investigationWarnings(f);if(warnings.length){const note=document.createElement('div');note.className='inspector-qc-warnings';note.textContent=warnings.map(w=>w[0]+': '+w[1]).join(' · ');panel.append(note)}
 }

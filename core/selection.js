@@ -18,6 +18,7 @@ function resetAlignmentForNewDataset(fs){
  if(changed){alignmentDatasetRows=rows;alignmentDatasetProtocol=selectedProtocol;if(!slice.syncManual&&shortAlignmentSummary(fs).many){slice.syncMode='None';slice.syncDay=null}}
 }
 function applyDefaultSynchronization(fs=selectedFiles()){
+ if(beamOnly(fs))fs=beamMouseCohort(fs.filter(beamSourceEligible)).recordings;
  resetAlignmentForNewDataset(fs);
  if(!slice.syncManual&&fs.length){slice.syncMode=defaultSynchronization(fs);slice.syncDay=null;}
 }
@@ -136,6 +137,52 @@ function meetsWindow(f,checkLength=false){
  const retained=qcSlice(f),trials=modeTrials(f)?profile(retained).trials:p.trials;let minutes=(end-start)/60000;if(blockTrimEnabled(f)){const raw=rawSliceRows(f),r=retained.rows;if(!r.length)minutes=0;else{let lo=modeTime()&&slice.timeEdge==='Last'?Math.max(start,end-slice.timeN*3600000):start,hi=modeTime()&&slice.timeEdge==='First'?Math.min(end,start+slice.timeN*3600000):end;if(r[0]!==raw[0])lo=r[0].t;if(r.at(-1)!==raw.at(-1))hi=r.at(-1).t;minutes=(hi-lo)/60000}}
  return (!modeTrials(f)||trials>=slice.trialN)&&(!modeTime()||(finite(minutes)&&minutes>=60*slice.timeN));
 }
+
+// BEAM source files stay intact for Key, QC and session persistence.
+// Only explicitly identified mice are combined; no filename-based guesses.
+const beamMergeCache=new WeakMap();
+function beamExplicitID(f){const id=String(f.meta.Mouse_ID||'').trim();return id&&id!==f.generatedMouseID?id:String(f.meta.id||'').trim()}
+function beamSourceEligible(f){return !(overrides.get(f.name)??keyExcludes(f))&&!(key.length&&f.status==='Ambiguous')&&(!qc.excludeRTC||!rtcIssues(f).length)}
+function beamMouseCohort(sources,primary=gx,secondary=gh){
+ const by=new Map(),warnings=[],recordings=[];let missing=0;
+ for(const f of sources){const id=beamExplicitID(f);if(!id){missing++;continue}if(!by.has(id))by.set(id,[]);by.get(id).push(f)}
+ if(missing)warnings.push(missing+' source file(s) omitted: explicit Mouse_ID required');
+ const fields=uniq(['Group','Sex','Genotype','Strain',...String(primary||'').split(' ⊕ '),...String(secondary||'').split(' ⊕ ')]).filter(Boolean);
+ for(const [id,parts] of by){
+  const signature=JSON.stringify([id,fields,parts.map(f=>[f.name,f.meta,f.status,f.generatedMouseID])]),old=beamMergeCache.get(parts[0]);
+  if(old&&old.signature===signature&&parts.length===old.rows.length&&parts.every((f,i)=>f.rows===old.rows[i])){if(old.recording)recordings.push(old.recording);if(old.warning)warnings.push(old.warning);continue}
+  const result={signature,rows:parts.map(f=>f.rows),recording:null,warning:''};
+  const values=k=>uniq(parts.map(f=>String(f.meta[k]??'').trim()).filter(Boolean));
+  const conflicts=fields.filter(k=>values(k).length>1);
+  if(conflicts.length)result.warning=id+': conflicting metadata ('+conflicts.join(', ')+'); mouse omitted';
+  else{
+   const series=parts.map(f=>({f,rows:f.rows.filter(r=>finite(r.t)).slice().sort((a,b)=>a.t-b.t)})).filter(o=>o.rows.length);
+   const seen=new Map(),rows=[],payload=r=>JSON.stringify(['activity','inactivity','battery','temperature','humidity','pressure','lux','reboot'].map(k=>finite(r[k])?r[k]:null));let conflict=false,duplicates=0;
+   // Overlapping source ranges must agree at every observed timestamp in the overlap.
+   for(let i=0;i<series.length&&!conflict;i++)for(let j=0;j<i&&!conflict;j++){
+    const a=series[i].rows,b=series[j].rows,lo=Math.max(a[0].t,b[0].t),hi=Math.min(a.at(-1).t,b.at(-1).t);if(lo>hi)continue;
+    const aa=new Map(a.filter(r=>r.t>=lo&&r.t<=hi).map(r=>[r.t,payload(r)])),bb=new Map(b.filter(r=>r.t>=lo&&r.t<=hi).map(r=>[r.t,payload(r)]));
+    if(aa.size!==bb.size||[...aa].some(([t,x])=>bb.get(t)!==x))conflict=true;
+   }
+   for(const {f,rows:rs} of series)for(const r of rs){const x=payload(r);if(seen.has(r.t)){if(seen.get(r.t)!==x)conflict=true;else duplicates++;continue}seen.set(r.t,x);rows.push({...r,concat:f.name})}
+   if(conflict)result.warning=id+': conflicting or nonmatching overlapping timestamps; mouse omitted';
+   else if(!rows.length)result.warning=id+': no valid timestamps; mouse omitted';
+   else{
+    rows.sort((a,b)=>a.t-b.t);
+    const meta=Object.fromEntries(uniq(parts.flatMap(f=>Object.keys(f.meta))).filter(k=>values(k).length===1).map(k=>[k,values(k)[0]]));
+    Object.assign(meta,{Mouse_ID:id,Session_type:'BEAM',Exclude:''});
+    const name='BEAM mouse: '+id;
+    const f={name,rows,meta,baseMeta:{...meta},sessionType:'BEAM',secondsOK:false,status:'Combined',beamSources:parts.map(p=>p.name),beamDuplicateSamples:duplicates};calc(f);result.recording=f;
+    if(duplicates)result.warning=id+': '+duplicates+' identical overlapping samples counted once';
+   }
+  }
+  beamMergeCache.set(parts[0],result);if(result.recording)recordings.push(result.recording);if(result.warning)warnings.push(result.warning);
+ }
+ return {recordings,warnings,sourceCount:sources.length};
+}
+function beamSelectedCohort(){return beamMouseCohort(selectedFiles().filter(beamSourceEligible))}
+function beamAnalysisNote(){const a=beamSelectedCohort();return a.sourceCount+' eligible source files → '+a.recordings.length+' mice. Files are combined by explicit Mouse_ID before filtering.'+(a.warnings.length?' '+a.warnings.join(' · '):'')}
+
 function analyzed(){return active().filter(f=>meetsWindow(f)).map(f=>sliceFile(f)).filter(f=>profile(f).trials>0||((isBeam(f)||isFreeFeed(f)||isFR1(f)||isPR1(f)||view==='Meal analysis'||view==='Circadian'||view==='Daily Analysis'||view==='Behavioral Variability'||view==='Stats')&&f.rows.length>0))}
 function emptyAnalysisReasons(fs){
  const counts=new Map(),add=k=>counts.set(k,(counts.get(k)||0)+1);
@@ -221,10 +268,10 @@ function selectionRawPreview(fs,eligible){
 }
 
 function slicer(){
- const candidates=selectedFiles().filter(f=>!qc.excludeRTC||!rtcIssues(f).length),fs=candidates.filter(f=>!(overrides.get(f.name)??keyExcludes(f))),all=candidates.map(profile);
+ const beam=beamOnly(),candidates=beam?beamSelectedCohort().recordings:selectedFiles().filter(f=>!qc.excludeRTC||!rtcIssues(f).length),fs=beam?candidates:candidates.filter(f=>!(overrides.get(f.name)??keyExcludes(f))),all=candidates.map(profile);
  const nt=maximum(all.map(p=>p.trials),1),hours=maximum(all.map(p=>p.minutes/60),0.01);
  const trialMax=Math.max(300,slice.trialN??300,25*Math.ceil(nt/25)),hourMax=Math.max(36,slice.timeN??36,12*Math.ceil(hours/12));
- const firsts=all.map(p=>p.first).filter(finite),shortAlignment=shortAlignmentSummary(selectedFiles());
+ const firsts=all.map(p=>p.first).filter(finite),shortAlignment=shortAlignmentSummary(beam?candidates:selectedFiles());
  const alignmentWarning=shortAlignment.short+' of '+shortAlignment.total+' recordings are shorter than 24 h. Leave alignment off to avoid data loss.';
  const hoursOnly=freeFeedOnly()||beamOnly();
  let windowUnit=hoursOnly?'time':slice.trialEdge&&!slice.timeEdge?'trial':'time';
@@ -290,15 +337,15 @@ function slicer(){
    const minutes=finite(selected.observedStart)&&finite(selected.alignedEnd)?(selected.alignedEnd-selected.observedStart)/60000:p.minutes;
    return {f,...p,minutes,hasData:p.trials>0||((isBeam(f)||isFreeFeed(f)||isFR1(f)||isPR1(f))&&selected.rows.length>0)};
   }).filter(p=>p.hasData);
-  $('sliceCounts').textContent=retained.length+' of '+fs.length+' recordings included';$('sliceRetention').value=fs.length?retained.length/fs.length:0;
+  $('sliceCounts').textContent=retained.length+' of '+fs.length+(beam?' mice included':' recordings included');$('sliceRetention').value=fs.length?retained.length/fs.length:0;
   const durations=retained.map(p=>p.minutes).filter(finite);
   const averageMinutes=mean(durations);
   const duration=durations.length?(averageMinutes<60?averageMinutes.toFixed(1)+' min':(averageMinutes/60).toFixed(1)+' h'):'';
   $('sliceAverage').textContent=retained.length
-   ? 'Average per recording: '+((freeFeedOnly()||beamOnly())?duration:Math.round(mean(retained.map(p=>p.trials)))+' trials'+(duration?' · '+duration:''))
+   ? (beam?'Average per mouse: ':'Average per recording: ')+((freeFeedOnly()||beamOnly())?duration:Math.round(mean(retained.map(p=>p.trials)))+' trials'+(duration?' · '+duration:''))
    : '';
   if($('blockTrimNote')){const eligibleBlocks=fs.filter(f=>isBandit(f)||isPR1(f)),changed=eligibleBlocks.filter(f=>sliceRows(f).length<rawSliceRows(f).length).length,missing=eligibleBlocks.filter(f=>!f.rows.some(r=>finite(r.bpc))).length;$('blockTrimNote').textContent=changed+' recordings trimmed at block boundaries.'+(missing?' '+missing+' recordings lack block counters and are left unchanged.':'')+(eligibleBlocks.some(isPR1)?' PR1 demand fits require completed runs.':'')}
-  const notes=[],qcExcluded=windowEligible.length-eligible.length;if(qcExcluded)notes.push(qcExcluded+' '+(qcExcluded===1?'recording excluded':'recordings excluded')+' by Quality Control');if(qc.excludeRTC&&candidates.length<selectedFiles().length)notes.push((selectedFiles().length-candidates.length)+' files excluded for possible RTC issues');const limits=[...(modeTime()?[slice.timeN+' hours']:[]),...(modeTrials()?[slice.trialN+' trials']:[])];
+  const notes=[],qcExcluded=windowEligible.length-eligible.length;if(qcExcluded)notes.push(qcExcluded+' '+(qcExcluded===1?'recording excluded':'recordings excluded')+' by Quality Control');if(!beam&&qc.excludeRTC&&candidates.length<selectedFiles().length)notes.push((selectedFiles().length-candidates.length)+' files excluded for possible RTC issues');const limits=[...(modeTime()?[slice.timeN+' hours']:[]),...(modeTrials()?[slice.trialN+' trials']:[])];
   let shortCount=0,noStart=0;
   for(const f of fs){
    if(meetsWindow(f,true))continue;
@@ -319,7 +366,7 @@ function slicer(){
    const pad=Math.max((max-min)*.25,max===min?Math.max(1,max*.05):0),axisLo=Math.max(0,Math.min(lo,min-pad,finite(cut)?cut:lo)),axisHi=Math.max(hi,max+pad,finite(cut)?cut:hi);
    for(const v of lengths)counts[Math.max(0,Math.min(nBins-1,Math.floor((v-lo)/w)))]++;
    const days=max>70,unit=days?24:1,tickStep=days?Math.max(1,Math.ceil((axisHi-axisLo)/24/6)):max>48?24:12;
-   Plotly.react(hist,[{type:'bar',orientation:'v',x:centers.map(v=>v/unit),y:counts,width:w*.94/unit,marker:{color:'#7796bb'},customdata:centers.map((_,i)=>[(lo+i*w)/unit,(lo+(i+1)*w)/unit]),hovertemplate:'%{customdata[0]:.2f}–%{customdata[1]:.2f} '+(days?'days':'h')+' · %{y} files<extra></extra>'}],{height:210,margin:{l:42,r:10,t:8,b:42},showlegend:false,xaxis:{title:'Recording duration ('+(days?'days':'hours')+')',type:'linear',tickmode:'linear',tick0:0,dtick:tickStep,range:[axisLo/unit,axisHi/unit],showgrid:false},yaxis:{title:'Files',type:'linear',rangemode:'tozero',tickformat:'d',nticks:5,showgrid:false},shapes:finite(cut)?[{type:'line',xref:'x',yref:'paper',x0:cut/unit,x1:cut/unit,y0:0,y1:1,line:{color:'#b76b6b',dash:'dash',width:1.5}}]:[],font:{size:11}},{responsive:true,displayModeBar:false,displaylogo:false})
+   Plotly.react(hist,[{type:'bar',orientation:'v',x:centers.map(v=>v/unit),y:counts,width:w*.94/unit,marker:{color:'#7796bb'},customdata:centers.map((_,i)=>[(lo+i*w)/unit,(lo+(i+1)*w)/unit]),hovertemplate:'%{customdata[0]:.2f}–%{customdata[1]:.2f} '+(days?'days':'h')+' · %{y} files<extra></extra>'}],{height:210,margin:{l:42,r:10,t:8,b:42},showlegend:false,xaxis:{title:'Recording duration ('+(days?'days':'hours')+')',type:'linear',tickmode:'linear',tick0:0,dtick:tickStep,range:[axisLo/unit,axisHi/unit],showgrid:false},yaxis:{title:beam?'Mice':'Files',type:'linear',rangemode:'tozero',tickformat:'d',nticks:5,showgrid:false},shapes:finite(cut)?[{type:'line',xref:'x',yref:'paper',x0:cut/unit,x1:cut/unit,y0:0,y1:1,line:{color:'#b76b6b',dash:'dash',width:1.5}}]:[],font:{size:11}},{responsive:true,displayModeBar:false,displaylogo:false})
   }else hist.textContent='No valid recording lengths.';
 
   const totalMinutes=fs.reduce((s,f)=>s+(finite(profile(f).minutes)?profile(f).minutes:0),0),keptMinutes=durations.reduce((s,v)=>s+Math.max(0,v),0),totalTrials=fs.reduce((s,f)=>s+profile(f).trials,0),keptTrials=retained.reduce((s,p)=>s+p.trials,0);

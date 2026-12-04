@@ -7,7 +7,8 @@ function dashboard(){resetColorLookup();invalidateMetadataMetrics();stopQCPlots(
  $('undoQC').hidden=view!=='Quality Control';updateUndoButtons();
  $('exportUpdatedKey').style.display=view==='Quality Control'&&files.length?'':'none';
  $('circCSV').style.display=view==='Circadian'?'':'none';$('circCSV').disabled=true;
- if(!files.length){$('body').innerHTML='<p>Upload recordings or load the synthetic sample to begin.</p>';for(const id of ['pngZip','pdf','metricsCSV'])$(id).disabled=true;return}
+ if(!files.length){$('beamConcatNote').hidden=true;$('body').innerHTML='<p>Upload recordings or load the synthetic sample to begin.</p>';for(const id of ['pngZip','pdf','metricsCSV'])$(id).disabled=true;return}
+ const beamNote=$('beamConcatNote');beamNote.hidden=!beamOnly();beamNote.textContent=beamOnly()?beamAnalysisNote():'';
  if(view==='Cross-task'){crossTaskView();return}if(view==='Quality Control'){inspect();return}
  if(view==='Data Selection'){slicer();return}
  const fs=analyzed();
