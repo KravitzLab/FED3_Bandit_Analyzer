@@ -34,7 +34,7 @@ function uploadProgress(status,detail='',done=null,total=1){
 function shortcutKeyRows(rows){
  if(!Array.isArray(rows)||!rows.length)return [];
  const headers=new Set(Object.keys(rows[0]).map(norm));
- if(headers.has('event'))return [];
+ if(headers.has('event')||(headers.has('activitypercent')&&(headers.has('datetime')||headers.has('timestamp'))))return [];
  if(!['filename','file','mouseid','id'].some(k=>headers.has(k)))return [];
  return rows.map(keyRow).map(({match_status,...r})=>r).filter(r=>r.filename||r.Mouse_ID||r.id);
 }
@@ -72,7 +72,7 @@ async function load(list,continuingDrop=false){
     if(continuingDrop){
      const header=Papa.parse(txt,{header:true,preview:1,skipEmptyLines:'greedy'}).meta.fields||[];
      const fields=header.map(norm);
-     if(!fields.includes('event')&&fields.some(k=>['filename','file','mouseid','id'].includes(k))){
+     if(!fields.includes('event')&&!(fields.includes('activitypercent')&&(fields.includes('datetime')||fields.includes('timestamp')))&&fields.some(k=>['filename','file','mouseid','id'].includes(k))){
       const parsed=Papa.parse(txt,{header:true,skipEmptyLines:'greedy'});
       const rows=shortcutKeyRows(parsed.data);
       if(rows.length&&!parsed.errors.length){keyCandidates.push({name:job.name,rows});done++;continue}
@@ -84,7 +84,7 @@ async function load(list,continuingDrop=false){
    done++;
   }
   await uploadYield();checkImportCancelled();
-  if(!append&&!pending.length){uploadProgress('No new recordings loaded','Existing recordings retained.',1,1);return}
+  if(!append&&!pending.length){uploadProgress('No new recordings loaded',uploadWarnings.length?uploadWarnings[0]+' · Existing recordings retained.':'Existing recordings retained.',1,1);return}
   const combined=append?[...files,...pending]:pending,matchingKeys=keyCandidates.filter(k=>shortcutKeyMatches(k.rows,combined));
   let autoKey=null;
   if(matchingKeys.length===1){
