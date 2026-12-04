@@ -189,7 +189,7 @@ function slicer(){
  $('summary').innerHTML='<h2 class="selection-title">Select data</h2>';
  $('body').innerHTML=`
   <div class="selection-layout selection-flow selection-modern">
-   <div class="selection-preview selection-result" role="status"><div><small>Selection preview</small><strong id="sliceCounts"></strong><span id="sliceAverage"></span></div><progress id="sliceRetention" max="1" value="0" aria-label="Fraction of recordings retained"></progress><button type="button" id="selectionNext">Quality Control →</button></div>
+   <div class="selection-preview selection-result" role="status"><div><small>Selection preview</small><strong id="sliceCounts"></strong><span id="sliceAverage"></span></div><progress id="sliceRetention" max="1" value="0" aria-label="Fraction of recordings retained"></progress><div class="selection-buttons"><button type="button" id="selectionReset">Reset</button> <button type="button" id="selectionNext">Quality Control →</button></div></div>
    <fieldset class="selection-card">
     <legend>Clock alignment</legend>
     <div class="alignment-row">
@@ -264,6 +264,7 @@ function slicer(){
   if(noStart)notes.push(noStart+' '+(noStart===1?'file does':'files do')+' not cover the selected alignment time');
   $('shortCount').textContent=notes.length?notes.join(' · '):'';
  }
+ $('selectionReset').onclick=()=>{Object.assign(slice,sliceDefaults,{syncManual:true,syncMode:'ClockTime',syncMinute:1080,syncDay:null,mode:'All data',trialEdge:null,timeEdge:null,omitInitialBlock:false,omitFinalBlock:false,requireFull:false});savePreferences();slicer()};
  $('selectionNext').onclick=()=>{view='Quality Control';savePreferences();render()};
  function updateMode(){slice.mode=slice.trialEdge?(slice.timeEdge?'Both':'Trials'):(slice.timeEdge?'Time':'All data')}
  $('sliceSync').onchange=e=>{if(e.target.checked&&shortAlignment.many&&!confirm(alignmentWarning+'\n\nAlign anyway?')){e.target.checked=false;return}slice.syncManual=true;slice.syncMode=e.target.checked?'ClockTime':'None';if(syncActive()&&slice.trialEdge&&slice.timeEdge)slice.trialEdge=slice.timeEdge;updateMode();refresh()};
