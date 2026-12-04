@@ -19,28 +19,11 @@ function computePCA(matrix){
  return {components,scores};
 }
 function pcaView(fs){
- const requested=uniq(picked.filter(m=>allNames().includes(m))),recordings=fs.map(f=>({id:f.name,mouseID:f.meta.Mouse_ID||f.meta.id||'',g:group(f,gx),h:group(f,gh),v:summary(f)}));
- const omitted=requested.filter(m=>{const v=recordings.map(o=>o.v[m]).filter(finite);return v.length<2||v.every(x=>x===v[0])});
- let ms=requested.filter(m=>!omitted.includes(m)),valid=[];
- // Remove constants introduced by complete-case filtering, then recompute eligibility.
- while(ms.length>=2){
-  valid=recordings.filter(o=>ms.every(m=>finite(o.v[m])));
-  if(valid.length<3)break;
-  const constant=ms.filter(m=>valid.every(o=>o.v[m]===valid[0].v[m]));
-  if(!constant.length)break;
-  omitted.push(...constant);ms=ms.filter(m=>!constant.includes(m));
- }
- const notes=[];
- if(omitted.length)notes.push('Omitted unavailable or constant metrics: '+omitted.map(axisLabel).join(', '));
- const missing=ms.length>=2?recordings.map(o=>({id:o.id,metrics:ms.filter(m=>!finite(o.v[m]))})).filter(o=>o.metrics.length):[];
- $('summary').textContent='PCA · '+valid.length+' of '+recordings.length+' recordings · '+ms.length+' metrics';
- $('metricsCSV').style.display='none';
- const missingCounts=ms.map(m=>({m,n:missing.filter(o=>o.metrics.includes(m)).length})).filter(o=>o.n).sort((a,b)=>b.n-a.n);
- const missingHtml=missing.length?'<details class="pca-warning" style="margin:8px 0"><summary style="cursor:pointer">'+missing.length+' recordings omitted for missing selected metrics</summary><div style="margin:8px 0 8px 16px"><strong>Missing metrics</strong><ul>'+missingCounts.map(o=>'<li>'+esc(axisLabel(o.m))+' — '+o.n+' recording'+(o.n===1?'':'s')+'</li>').join('')+'</ul><details><summary>View affected recordings</summary><table><thead><tr><th>Recording</th><th>Missing metrics</th></tr></thead><tbody>'+missing.map(o=>'<tr><td>'+esc(o.id)+'</td><td>'+esc(o.metrics.map(axisLabel).join(', '))+'</td></tr>').join('')+'</tbody></table></details></div></details>':'';
- const noteHtml=(notes.length?'<p class="pca-warning">'+esc(notes.join(' · '))+'</p>':'')+missingHtml;
- if(ms.length<2||valid.length<3){$('body').innerHTML='<p>PCA requires at least 3 recordings with complete data and 2 nonconstant selected metrics.</p>'+noteHtml;return}
- let result;
- try{result=computePCA(valid.map(o=>ms.map(m=>o.v[m])))}catch(e){$('body').innerHTML='<p>'+esc(e.message)+'</p>'+noteHtml;return}
+ const requested=uniq(picked.filter(m=>[...allNames(),...Object.keys(correlationExtraLabels)].includes(m))),recordings=correlationMetricRows(fs).map(({f,v})=>({id:f.name,mouseID:f.meta.Mouse_ID||f.meta.id||'',g:group(f,gx),h:group(f,gh),v}));
+ const {keys:ms,rows:valid,result,dropped}=crossPCASelection(recordings,requested);
+ const noteHtml=dropped.length?'<details class="pca-warning"><summary>'+dropped.length+' selected metrics omitted to enable complete-case PCA</summary><p>'+esc(dropped.map(axisLabel).join(', '))+'</p></details>':'';
+ $('summary').textContent='PCA · '+valid.length+' of '+recordings.length+' recordings · '+ms.length+' metrics';$('metricsCSV').style.display='none';
+ if(!result){$('body').innerHTML='<p>PCA requires at least three complete recordings and two independent, nonconstant metrics.</p>'+noteHtml;return}
  $('body').innerHTML='<p class="pca-method">Z-scored metrics; complete-case PCA.  Loadings ranked by combined PC1/PC2 squared coefficient.</p>'+noteHtml+'<div class="pca-grid"><div>'+plotDiv('pcaScores')+'</div><div>'+plotDiv('pcaLoadings')+'</div></div><div class="actions"><button id="pcaScoresCSV">Download PCA scores CSV</button><button id="pcaLoadingsCSV">Download PCA loadings CSV</button></div>';
  const {components,scores}=result,labels=components.map((c,i)=>'PC'+(i+1)+' ('+c.variance.toFixed(1)+'%)'),groups=uniq(valid.map(o=>o.g)),hues=uniq(valid.map(o=>o.h)),traces=[];
  for(const g of groups)for(const h of hues){
