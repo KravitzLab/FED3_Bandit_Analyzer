@@ -165,6 +165,10 @@ try{
    assert.deepEqual(result.ids,[['10'],['10'],['4']]);assert.equal(result.ambiguous,2);assert.equal(result.fed,0);
   }finally{await context.close()}
  });
+ await check('BEAM defaults to clock alignment',async()=>{
+  const {page,context}=await fresh();
+  try{assert.equal(await page.evaluate(()=>defaultSynchronization([{sessionType:'BEAM',rows:[],meta:{}}])),'ClockTime')}finally{await context.close()}
+ });
  await check('Mobile recording inspector',async()=>{
   const {page,context,errors}=await fresh(390,844);
   try{

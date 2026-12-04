@@ -8,6 +8,7 @@ function shortAlignmentSummary(fs){
  return {short,total:durations.length,many:short>0&&short/durations.length>=0.25};
 }
 function defaultSynchronization(fs){
+ if(fs.length&&beamOnly(fs))return 'ClockTime';
  const {short}=shortAlignmentSummary(fs);
  return short?'None':'ClockTime';
 }
@@ -258,7 +259,12 @@ function selectionRawPreview(fs,eligible){
  const lo=Math.min(0,xmin)-.2,hi=Math.max(0,xmax)+.2,shapes=[];
  const shade=(a,b)=>{a=Math.max(lo,a);b=Math.min(hi,b);if(b>a)shapes.push({type:'rect',xref:'x',yref:'paper',x0:a,x1:b,y0:0,y1:1,fillcolor:'rgba(156,163,175,0.19)',line:{width:0},layer:'below'})};
  if(endAligned){if(syncActive())shade(0,xmax);if(modeTime())shade(xmin,-slice.timeN)}else{if(syncActive())shade(xmin,0);if(modeTime())shade(slice.timeN,xmax)}
- const layout={shapes,height:320,margin:{l:64,r:18,t:14,b:48},showlegend:false,hovermode:'closest',xaxis:{title:endAligned?'Hours relative to recording end':'Hours relative to recording start',range:[Math.min(0,xmin)-.2,Math.max(0,xmax)+.2],showgrid:false,zeroline:true},yaxis:{title:beam?'Activity (%) · 3 h smoothed':'Cumulative pellet count',rangemode:'tozero',showgrid:false},font:{size:11}};
+ const clockAxis=beam&&syncActive(),clockTicks=[],clockText=[];
+ if(clockAxis){
+  const span=hi-lo,step=span<=48?12:span<=168?24:24*Math.ceil(span/144);
+  for(let v=Math.ceil(lo/step)*step;v<=hi;v+=step){const minute=((slice.syncMinute+v*60)%1440+1440)%1440,day=Math.floor(v/24)+1;clockTicks.push(v);clockText.push(clockLabel(minute)+'<br>'+(endAligned?(v===0?'End':Math.abs(Math.floor(v/24))+' d before end'):(day>=1?'Day '+day:'Before start')))}
+ }
+ const layout={shapes,height:320,margin:{l:64,r:18,t:14,b:clockAxis?66:48},showlegend:false,hovermode:'closest',xaxis:{title:clockAxis?'Clock time (aligned)':endAligned?'Hours relative to recording end':'Hours relative to recording start',...(clockAxis?{tickmode:'array',tickvals:clockTicks,ticktext:clockText}:{}),range:[Math.min(0,xmin)-.2,Math.max(0,xmax)+.2],showgrid:false,zeroline:true},yaxis:{title:beam?'Activity (%) · 3 h smoothed':'Cumulative pellet count',rangemode:'tozero',showgrid:false},font:{size:11}};
  const config={responsive:true,displayModeBar:false,displaylogo:false};
  const direction=(syncActive()?'clock-':'raw-')+(endAligned?'end':'start'),animate=el._fullLayout&&el.dataset.direction!==direction&&el.data?.length===traces.length&&traces.length<=80;
  el.dataset.direction=direction;
@@ -381,7 +387,7 @@ function slicer(){
   const totalMinutes=fs.reduce((s,f)=>s+(finite(profile(f).minutes)?profile(f).minutes:0),0),keptMinutes=durations.reduce((s,v)=>s+Math.max(0,v),0),totalTrials=fs.reduce((s,f)=>s+profile(f).trials,0),keptTrials=retained.reduce((s,p)=>s+p.trials,0);
   $('selectionRawRetention').textContent=(totalMinutes>0?Math.min(100,100*keptMinutes/totalMinutes).toFixed(1)+'% of recording time retained':'')+(totalTrials>0?' · '+(100*keptTrials/totalTrials).toFixed(1)+'% of trials retained':'');
  }
- $('selectionReset').onclick=()=>{Object.assign(slice,sliceDefaults,{syncManual:true,syncMode:'None',syncMinute:1080,syncDay:null,mode:'All data',trialEdge:null,timeEdge:null,omitInitialBlock:false,omitFinalBlock:false,requireFull:false});savePreferences();slicer()};
+ $('selectionReset').onclick=()=>{Object.assign(slice,sliceDefaults,{syncManual:!beam,syncMode:beam?'ClockTime':'None',syncMinute:1080,syncDay:null,mode:'All data',trialEdge:null,timeEdge:null,omitInitialBlock:false,omitFinalBlock:false,requireFull:false});savePreferences();slicer()};
 
  function applyWindow(){slice.timeEdge=windowEdge&&windowUnit==='time'?windowEdge:null;slice.trialEdge=windowEdge&&windowUnit==='trial'?windowEdge:null;slice.mode=!windowEdge?'All data':windowUnit==='time'?'Time':'Trials';if(windowUnit==='time'&&slice.timeN==null)slice.timeN=36;if(windowUnit==='trial'&&slice.trialN==null)slice.trialN=300;savePreferences();refresh()}
  document.querySelectorAll('[name=windowEdge]').forEach(el=>el.onchange=()=>{windowEdge=el.value;applyWindow()});
