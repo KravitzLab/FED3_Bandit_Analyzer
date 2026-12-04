@@ -47,16 +47,51 @@ function crossTaskView(){
  $('crossClear').onclick=()=>{for(const m of d.metrics)crossTaskPicked.delete(m);panel.querySelectorAll('[data-cross]').forEach(b=>b.checked=false);crossTaskDraw(d)};
  crossTaskDraw(d);
 }
+// Greedy complete-case recovery, with a two-metric fallback if greedy removal fails.
+function crossPCASelection(allRows,requested){
+ const eligible=(rows,m)=>{const a=rows.map(r=>r.v[m]).filter(finite);return a.length>=3&&a.some(v=>v!==a[0])};
+ const base=requested.filter(m=>eligible(allRows,m)),complete=keys=>allRows.filter(r=>keys.every(m=>finite(r.v[m])));
+ let keys=[...base],rows=[],result=null;
+ const tryFit=(rs,ks)=>{if(rs.length<3||ks.length<2)return null;try{return computePCA(rs.map(r=>ks.map(m=>r.v[m])))}catch(e){return null}};
+ while(keys.length>=2){
+  rows=complete(keys);
+  if(rows.length>=3){
+   const varying=keys.filter(m=>eligible(rows,m));if(varying.length<keys.length){keys=varying;continue}
+   result=tryFit(rows,keys);if(result)break;
+   // A rank-one matrix cannot become rank two by merely deleting complete columns.
+   break;
+  }
+  if(keys.length===2)break;
+  const candidates=keys.map(m=>({m,n:complete(keys.filter(k=>k!==m)).length,coverage:allRows.filter(r=>finite(r.v[m])).length}));
+  candidates.sort((a,b)=>b.n-a.n||a.coverage-b.coverage||a.m.localeCompare(b.m));
+  keys=keys.filter(m=>m!==candidates[0].m);
+ }
+ if(!result){
+  let best=null;
+  for(let i=0;i<base.length;i++)for(let j=0;j<i;j++){
+   const ks=[base[j],base[i]],rs=complete(ks);if(rs.length<3||best&&rs.length<=best.rows.length)continue;
+   const fit=tryFit(rs,ks);if(fit)best={keys:ks,rows:rs,result:fit};
+  }
+  if(best){({keys,rows,result}=best);
+   // Add back any compatible columns without sacrificing the recovered cohort.
+   for(const m of base)if(!keys.includes(m)&&rows.every(r=>finite(r.v[m]))&&eligible(rows,m)){
+    const ks=[...keys,m],fit=tryFit(rows,ks);if(fit){keys=ks;result=fit}
+   }
+  }
+ }
+ return {keys,rows,result,dropped:requested.filter(m=>!keys.includes(m))};
+}
+
 function crossTaskDraw(d){
  const el=$('crossResult');el.querySelectorAll('.js-plotly-plot').forEach(p=>Plotly.purge(p));el.replaceChildren();
  if(crossSelectedTasks().length<2){el.textContent='Select at least two tasks to compare.';return}const ms=d.metrics.filter(m=>crossTaskPicked.has(m));if(ms.length<2){el.textContent='Select at least two metrics.';return}
  if(crossTaskMode==='Discovery'){crossDiscovery(d,ms,el);return}
  if(crossTaskMode==='PCA'){
-  let keys=ms.filter(m=>{const a=d.rows.map(r=>r.v[m]).filter(finite);return a.length>=2&&a.some(v=>v!==a[0])}),rows=[];
-  while(keys.length>=2){rows=d.rows.filter(r=>keys.every(m=>finite(r.v[m])));if(rows.length<3)break;const next=keys.filter(m=>rows.some(r=>r.v[m]!==rows[0].v[m]));if(next.length===keys.length)break;keys=next}
-  if(keys.length<2||rows.length<3){el.textContent='PCA requires at least three complete mice and two nonconstant metrics.';return}
-  let p;try{p=computePCA(rows.map(r=>keys.map(m=>r.v[m])))}catch(e){el.textContent=e.message;return}
-  el.innerHTML='<p class="stats-compact-note">Z-scored complete-case PCA · '+rows.length+' of '+d.rows.length+' mice · '+keys.length+' metrics · '+(ms.length-keys.length)+' constant/unavailable metrics omitted.</p><div class="pca-grid">'+plotDiv('crossScores')+plotDiv('crossLoadings')+'</div><div class="actions"><button id="crossPCAScores">Download scores CSV</button><button id="crossPCALoadings">Download loadings CSV</button></div>';
+  const {keys,rows,result:p,dropped}=crossPCASelection(d.rows,ms);
+  if(!p){el.textContent='PCA unavailable: no two selected nonconstant, independent metrics share at least three complete mice.';return}
+  const warning=dropped.length?'<p class="circadian-duration-warning" role="status" title="'+esc(dropped.map(crossLabel).join(' · '))+'">Warning: '+dropped.length+' of '+ms.length+' selected metrics dropped to enable PCA. <button type="button" id="crossPCADropped" style="font-size:11px">View dropped metrics</button></p>':'';
+  el.innerHTML=warning+'<p class="stats-compact-note">Z-scored complete-case PCA · '+rows.length+' of '+d.rows.length+' mice · '+keys.length+' metrics.</p><div class="pca-grid">'+plotDiv('crossScores')+plotDiv('crossLoadings')+'</div><div class="actions"><button id="crossPCAScores">Download scores CSV</button><button id="crossPCALoadings">Download loadings CSV</button></div>';
+  if(dropped.length)$('crossPCADropped').onclick=()=>alert('Metrics omitted from PCA:\\n\\n'+dropped.map(crossLabel).join('\\n'));
   const scores=rows.map((r,i)=>({Mouse_ID:r.id,Group:r.group,PC1:p.scores[i][0],PC2:p.scores[i][1]})),loads=keys.map((m,i)=>({Metric:m,PC1:p.components[0].weights[i],PC2:p.components[1].weights[i]})).sort((a,b)=>b.PC1**2+b.PC2**2-a.PC1**2-a.PC2**2);
   plot('crossScores',uniq(scores.map(r=>r.Group)).map(g=>{const a=scores.filter(r=>r.Group===g);return {type:'scatter',mode:'markers',name:esc(g),x:a.map(r=>r.PC1),y:a.map(r=>r.PC2),text:a.map(r=>esc(r.Mouse_ID)),marker:{color:color(g),size:8},hovertemplate:'%{text}<br>PC1 %{x:.3g} · PC2 %{y:.3g}<extra></extra>'}}),'PC1 ('+p.components[0].variance.toFixed(1)+'%)','PC2 ('+p.components[1].variance.toFixed(1)+'%)',{height:400});
   const top=loads.slice(0,8).reverse();plot('crossLoadings',['PC1','PC2'].map(k=>({type:'bar',orientation:'h',name:k,x:top.map(r=>r[k]),y:top.map(r=>esc(crossLabel(r.Metric)))})),'Loading coefficient','',{height:400,barmode:'group',margin:{l:165,r:10,t:35,b:50},yaxis:{automargin:true}});
