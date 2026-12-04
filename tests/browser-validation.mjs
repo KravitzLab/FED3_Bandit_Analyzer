@@ -102,6 +102,9 @@ try{
   try{
    await page.locator('#loadSampleData').click();await page.waitForFunction(()=>files.length===40);
    await tab(page,'Analysis');
+   await page.waitForFunction(()=>document.getElementById('choiceHistory')?.data?.some(t=>t.fill==='tonexty'));
+   const ribbons=await page.evaluate(()=>{const data=document.getElementById('choiceHistory').data;return data.filter(t=>t.showlegend===true).every(t=>{const group=data.filter(a=>a.legendgroup===t.legendgroup),lo=group[0],hi=group[1];return group.length===3&&hi.fill==='tonexty'&&!t.error_y&&t.y.every((m,i)=>lo.y[i]===null||lo.y[i]<=m&&m<=hi.y[i])})});
+   assert.ok(ribbons,'Rewarded choice plot must display confidence ribbons instead of whiskers');
    await page.waitForFunction(()=>{const p=document.getElementById('preRevAccuracy');return p?._fedQuietHover&&p?._fedInspectHandler&&p.data?.some(t=>t.customdata?.some(v=>v?.fedRecording))});
    const result=await page.evaluate(()=>{
     const p=document.getElementById('preRevAccuracy'),trace=p.data.find(t=>t.customdata?.some(v=>v?.fedRecording)),i=trace.customdata.findIndex(v=>v?.fedRecording),point={data:trace,customdata:trace.customdata[i],y:trace.y[i],x:trace.x[i]},f=files.find(f=>f.name===point.customdata.fedRecording);

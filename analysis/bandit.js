@@ -54,7 +54,14 @@ function reversalMetrics(rows){
  }
  function choiceHistoryPlots(fs){
   const fits=fs.map(f=>({f,m:choiceHistory(f.rows)})).filter(o=>o.m),x=[-1,-2,-3,-4,-5],traces=[];
-  for(const g of uniqueGroups(fs,gx)){const v=fits.filter(o=>group(o.f,gx)===g);if(!v.length)continue;for(const [k,label] of ['Rewarded'].entries()){const samples=x.map((_,i)=>v.map(o=>o.m.b[1+k*HISTORY_LAGS+i])),y=samples.map(mean),se=samples.map(a=>a.length>1?Math.sqrt(a.reduce((s,q)=>s+(q-mean(a))**2,0)/(a.length-1)/a.length):null);traces.push({x,y,mode:'lines+markers',name:g+' (n='+v.length+')',legendgroup:g,showlegend:k===0,hovertemplate:esc(g)+' · '+label+'<br>Lag %{x}<br>Coefficient %{y:.3f}<extra></extra>',hoverlabel:{font:{size:10,color:document.documentElement.dataset.theme==='dark'?'#dbe4ef':'#334155'},bgcolor:document.documentElement.dataset.theme==='dark'?'rgba(27,37,53,0.75)':'rgba(255,255,255,0.75)',bordercolor:'rgba(0,0,0,0)'},line:{color:color(g),dash:k?'dash':'solid'},error_y:{type:'data',array:se,visible:true}})}}
+  for(const g of uniqueGroups(fs,gx)){
+   const v=fits.filter(o=>group(o.f,gx)===g);if(!v.length)continue;
+   const samples=x.map((_,i)=>v.map(o=>o.m.b[1+i]).filter(Number.isFinite)),y=samples.map(a=>a.length?mean(a):null);
+   const ci=samples.map((a,i)=>a.length>1?jStat.studentt.inv(.975,a.length-1)*Math.sqrt(a.reduce((sum,q)=>sum+(q-y[i])**2,0)/(a.length-1)/a.length):null);
+   const c=color(g),rgb=c.match(/^#([0-9a-f]{6})$/i),fill=rgb?'rgba('+[0,2,4].map(i=>parseInt(rgb[1].slice(i,i+2),16)).join(',')+',0.18)':'rgba(128,128,128,0.18)';
+   for(const sign of [-1,1])traces.push({type:'scatter',mode:'lines',x,y:y.map((m,i)=>ci[i]===null?null:m+sign*ci[i]),line:{width:0},showlegend:false,hoverinfo:'skip',connectgaps:false,legendgroup:g,...(sign===1?{fill:'tonexty',fillcolor:fill}:{})});
+   traces.push({type:'scatter',x,y,mode:'lines+markers',name:g+' (n='+v.length+')',legendgroup:g,showlegend:true,line:{color:c,width:2.5},marker:{size:6},connectgaps:false});
+  }
   $('choiceHistory').dataset.helpMetric='ChoiceHistory_coefficient';
   plot('choiceHistory',traces,'Previous choice (lag)','Rewarded choice coefficient',{height:370,margin:{l:65,r:15,t:65,b:55},legend:{orientation:'h',x:.5,xanchor:'center',y:1.05,yanchor:'bottom',groupclick:'togglegroup'},xaxis:{title:'Previous choice (lag)',tickvals:x,range:[-5.3,-.7],showgrid:false},yaxis:{title:'Rewarded choice coefficient',zeroline:true,showgrid:false}});
   plotMetric('choiceHistoryAUC','ChoiceHistory_AUC',fs,{height:370,yaxis:{title:'Held-out ROC AUC',range:[0,1],showgrid:false},shapes:[chanceLine]});
