@@ -33,6 +33,7 @@ function dynamicsGroups(records){
  }return groups;
 }
 function dynamicsScalar(id,records,key,label,extra={}){
+ $(id).dataset.helpMetric=key;
  const gs=dynamicsGroups(records),data=[],ticks=[],names=[];
  for(const [i,o] of gs.entries()){const a=o.a.filter(r=>finite(r.v[key]));if(!a.length)continue;ticks.push(i);names.push(esc(o.name)+'<br>n='+a.length);
   data.push({type:'bar',x:[i],y:[mean(a.map(r=>r.v[key]))],marker:{color:color(o.g)},opacity:.4,showlegend:false});
