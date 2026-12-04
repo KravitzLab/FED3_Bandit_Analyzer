@@ -72,7 +72,7 @@ function rollingPreReversalAccuracy(rows,window=dynamicsPeakWindow){
  for(let i=0;i<values.length;i++){sum+=values[i];if(i>=window)sum-=values[i-window];rolling.push(i+1>=window?sum/window:null)}
  return {values,rolling};
 }
-let learningBinTrials=150;
+let learningBinTrials=100;
 function learningProgress(values,bin=learningBinTrials){
  const bins=Array.from({length:Math.floor(values.length/bin)},(_,i)=>mean(values.slice(i*bin,(i+1)*bin)));
  const n=bins.length,mid=(n-1)/2,den=n*(n*n-1)/12;
@@ -93,7 +93,7 @@ function learningView(fs){
  fs=fs.filter(isBandit);
  const records=fs.map(f=>({f,...learningRecord(f)}));
  $('summary').textContent=fs.length+' bandit recordings';
- $('body').innerHTML='<h2>Learning across trials</h2><div class="meal-controls">'+rangeControl('learnBinTrials','Trials per bin',25,300,learningBinTrials,25)+'</div>'+dynamicsGrid(['learnRolling','learnIndex'])+'<div id="learnCoverage" class="stats-compact-note"></div><details><summary>Methods</summary><p>Learning curve: consecutive complete bins of the selected number of choices; incomplete final bins are omitted. Learning Index = linear slope across the common window (percentage points per 100 choices), requiring at least two bins. The common window is the longest complete-bin window retaining at least half and at least two recordings in every group. Only recordings completing that window contribute to either graph; dotted lines show the mean individual linear fits. Sample size is constant across bins. Positive values indicate improvement. This measures improvement across the task, including reversals, not initial acquisition alone. Accuracy is choice of the higher-probability port, not reward receipt. Unknown or conflicting target labels are skipped. Means ± 95% t confidence intervals across recordings, no extrapolation.</p></details>';
+ $('body').innerHTML='<h2>Learning</h2><div class="meal-controls">'+rangeControl('learnBinTrials','Bin size (trials):',25,300,learningBinTrials,25)+'</div>'+dynamicsGrid(['learnRolling','learnIndex'])+'<div id="learnCoverage" class="stats-compact-note"></div><details><summary>Methods</summary><p>Learning curve: consecutive complete bins of the selected number of choices; incomplete final bins are omitted. Learning Index = linear slope across the common window (percentage points per 100 choices), requiring at least two bins. The common window is the longest complete-bin window retaining at least half and at least two recordings in every group. Only recordings completing that window contribute to either graph; dotted lines show the mean individual linear fits. Sample size is constant across bins. Positive values indicate improvement. This measures improvement across the task, including reversals, not initial acquisition alone. Accuracy is choice of the higher-probability port, not reward receipt. Unknown or conflicting target labels are skipped. Means ± 95% t confidence intervals across recordings, no extrapolation.</p></details>';
  for(const [id,set] of [['learnBinTrials',v=>learningBinTrials=v]]){$(id).oninput=e=>$(id+'Value').textContent=e.target.value;$(id).onchange=e=>{set(+e.target.value);savePreferences();dashboard()}}
  const chance={type:'line',xref:'paper',x0:0,x1:1,y0:.5,y1:.5,line:{color:'#999',dash:'dash'}};
  const {cutoff,included}=learningCohort(records),bin=learningBinTrials,labels=Array.from({length:cutoff},(_,i)=>(i+1)*bin);
