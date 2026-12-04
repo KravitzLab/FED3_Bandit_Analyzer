@@ -84,7 +84,12 @@ function learningView(fs){
  const groups=dynamicsGroups(records);
  if(!groups.length||!groups.every(g=>g.a.filter(r=>r.v.Learning_valid_trials>=200).length>=Math.max(2,Math.ceil(g.a.length*.5)))){$('body').innerHTML='<h2>Learning</h2><p class="circadian-duration-warning">Learning analysis unavailable: at least 200 valid trials are required in at least half of the recordings (minimum two) in each group.</p>';return}
  $('body').innerHTML='<h2>Learning</h2><div class="dashboard-grid"><div class="mini-card"><div style="width:100%;box-sizing:border-box;padding:0 12px 8px">'+rangeControl('learnBinTrials','Bin size (trials):',25,300,learningBinTrials,25)+'</div>'+plotDiv('learnRolling')+'</div><div class="mini-card" style="display:flex;flex-direction:column;justify-content:flex-end">'+plotDiv('learnIndex')+'</div></div><div id="learnCoverage" class="stats-compact-note"></div><details><summary>Methods</summary><p>Learning curve: consecutive complete bins of the selected number of choices; incomplete final bins are omitted. Learning Index = linear slope across the common window (percentage points per 100 choices), requiring at least two bins and a common window of at least 200 valid choices. The common window is the longest complete-bin window retaining at least half and at least two recordings in every group. Only recordings completing that window contribute to either graph; dotted lines show the mean individual linear fits. Sample size is constant across bins. Positive values indicate improvement. This measures improvement across the task, including reversals, not initial acquisition alone. Accuracy is choice of the higher-probability port, not reward receipt. Unknown or conflicting target labels are skipped. Means ± 95% t confidence intervals across recordings, no extrapolation.</p></details>';
- for(const [id,set] of [['learnBinTrials',v=>learningBinTrials=v]]){$(id).oninput=e=>$(id+'Value').textContent=e.target.value;$(id).onchange=e=>{set(+e.target.value);savePreferences();dashboard()}}
+ const slider=$('learnBinTrials');let pending=0;
+ const redraw=()=>{pending=0;if(slider.isConnected&&view==='Learning')drawLearning()};
+ slider.oninput=()=>{learningBinTrials=+slider.value;$('learnBinTrialsValue').textContent=slider.value;if(!pending)pending=requestAnimationFrame(redraw)};
+ slider.onchange=()=>{learningBinTrials=+slider.value;$('learnBinTrialsValue').textContent=slider.value;if(pending)cancelAnimationFrame(pending);redraw();savePreferences()};
+ function drawLearning(){
+ const {records,cutoff,included}=learningCohortRecords(fs);
  const chance={type:'line',xref:'paper',x0:0,x1:1,y0:.5,y1:.5,line:{color:'#999',dash:'dash'}};
  const bin=learningBinTrials,labels=Array.from({length:cutoff},(_,i)=>(i+1)*bin);
  const bounds=[.5];for(const g of dynamicsGroups(included))for(let j=0;j<labels.length;j++){const a=g.a.map(r=>r.progress.values[j]).filter(finite);if(!a.length)continue;const m=mean(a),ci=a.length>1?jStat.studentt.inv(.975,a.length-1)*dynamicsSD(a)/Math.sqrt(a.length):0;bounds.push(m-ci,m+ci)}
@@ -93,7 +98,8 @@ function learningView(fs){
  dynamicsCurve('learnRolling',included,labels,(r,k,j)=>r.progress.values[j],'Trials','Accuracy',{shadedCI:true,xaxis:{title:'Trials',type:'linear',tickmode:'auto',nticks:6},yaxis:{title:'Accuracy',range:learningRange},shapes:[chance,...fits]});
  dynamicsScalar('learnIndex',included,'Learning_index_pp_per_100_trials','Learning Index<br><span style="font-size:10px">Percentage points / 100 trials</span>',{shapes:[{...chance,y0:0,y1:0}]});
  $('learnCoverage').textContent=(cutoff?'Common window: '+cutoff*bin+' trials · ':'No eligible common window at this bin size; try a smaller bin size. · ')+included.length+' of '+records.length+' recordings. '+dynamicsGroups(records).map(g=>g.name+': '+g.a.filter(r=>finite(r.v.Learning_index_pp_per_100_trials)).length+'/'+g.a.length).join(' · ');
-
+ }
+ drawLearning();
 }
 function saveLearningMetrics(fs){const {records}=learningCohortRecords(fs);save('FEDViz_learning',records.map(r=>({...summary(r.f),...r.v})))}
 // Within-recording OLS: subsequent interval (min) versus meal size (pellets).
