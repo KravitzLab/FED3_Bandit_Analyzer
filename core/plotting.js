@@ -171,15 +171,17 @@ function plotWithCode(id,data,layout,config={},exportData=null){
  function bindQuietHover(node){
   if(!node?.on)return;
   if(node._fedQuietHover&&node.removeListener){node.removeListener('plotly_hover',node._fedQuietHover);node.removeListener('plotly_unhover',node._fedQuietUnhover)}
-  let note=node.parentElement?.querySelector(':scope > .fed-hover-note');
-  if(!note){note=document.createElement('div');note.className='fed-hover-note';note.setAttribute('aria-live','off');node.insertAdjacentElement('afterend',note)}
+  let note=node._fedHoverNote;
+  if(!note?.isConnected){note=document.createElement('div');note.className='fed-hover-note';note.setAttribute('aria-live','off');node.insertAdjacentElement('afterend',note);node._fedHoverNote=note}
+  const fmt=v=>typeof v==='number'&&finite(v)?Number(v.toPrecision(4)).toString():String(v??'');
   node._fedQuietHover=ev=>{
    const p=ev.points?.[0];if(!p)return;
-   const name=p.customdata?.fedRecording;
-   const f=typeof name==='string'?files.find(r=>r.name===name):null;
-   const id=f?String(f.meta.Mouse_ID||f.meta.id||f.name.split(/[\\/]/).pop().replace(/\.csv$/i,'')):'';
-   const val=typeof p.y==='number'&&finite(p.y)?Number(p.y.toPrecision(4)).toString():'';
-   note.textContent=id?(id+(val?' · '+val:'')):'';
+   const name=p.customdata?.fedRecording,f=typeof name==='string'?files.find(r=>r.name===name):null;
+   const id=f?String(f.meta.Mouse_ID||f.meta.id||f.name.split(/[\\/]/).pop().replace(/\.csv$/i,'')):String(p.customdata?.mouseID||'');
+   if(id){note.textContent=id+(finite(p.y)?' · '+fmt(p.y):'');return}
+   if(node.id==='selectionDurationHistogram'&&Array.isArray(p.customdata)){note.textContent=fmt(p.customdata[0])+'–'+fmt(p.customdata[1])+' · '+fmt(p.y)+' files';return}
+   const trace=p.data||{},label=trace.name&&!/^trace \d+$/.test(trace.name)?trace.name:'';
+   note.textContent=[label,fmt(p.x),fmt(p.y)].filter(Boolean).join(' · ');
   };
   node._fedQuietUnhover=()=>{note.textContent=''};
   note.textContent='';
