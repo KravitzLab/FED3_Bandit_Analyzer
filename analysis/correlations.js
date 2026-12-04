@@ -58,7 +58,7 @@ function correlationMatrix(fs,preserveSelection=false){
  sets.forEach((s,k)=>{
   const el=$('corrHeat'+k),wrap=document.createElement('div');wrap.className='corr-heat-scroll';
   const table=document.createElement('table');table.className='corr-heat-table';table.setAttribute('aria-label',s.name+' Pearson correlation matrix');
-  const foot=table.createTFoot().insertRow();foot.append(document.createElement('th'));labels.forEach(label=>{const th=document.createElement('th');th.scope='col';th.textContent=label;foot.append(th)});
+  const foot=table.createTFoot().insertRow();foot.append(document.createElement('th'));labels.forEach(label=>{const th=document.createElement('th');th.scope='col';th.title=label;const span=document.createElement('span');span.textContent=label;th.append(span);foot.append(th)});
   const legend=document.createElement('div');legend.className='corr-heat-legend';legend.innerHTML='<span>−1</span><span class="corr-heat-gradient"></span><span>+1</span><span> Pearson r</span>';
   const tbody=table.createTBody();
   labels.forEach((label,i)=>{const tr=tbody.insertRow(),th=document.createElement('th');th.scope='row';th.textContent=label;tr.append(th);labels.forEach((_,j)=>{
