@@ -261,10 +261,10 @@ function selectionRawPreview(fs,eligible){
  if(endAligned){if(syncActive())shade(0,xmax);if(modeTime())shade(xmin,-slice.timeN)}else{if(syncActive())shade(xmin,0);if(modeTime())shade(slice.timeN,xmax)}
  const clockAxis=beam&&syncActive(),clockTicks=[],clockText=[];
  if(clockAxis){
-  const span=hi-lo,step=span<=48?12:span<=168?24:24*Math.ceil(span/144);
-  for(let v=Math.ceil(lo/step)*step;v<=hi;v+=step){const minute=((slice.syncMinute+v*60)%1440+1440)%1440,day=Math.floor(v/24)+1;clockTicks.push(v);clockText.push(clockLabel(minute)+'<br>'+(endAligned?(v===0?'End':Math.abs(Math.floor(v/24))+' d before end'):(day>=1?'Day '+day:'Before start')))}
+  const span=hi-lo,step=span<=168?24:24*Math.ceil(span/144);
+  for(let v=Math.ceil(lo/step)*step;v<=hi;v+=step){const day=Math.floor(v/24)+1;clockTicks.push(v);clockText.push(endAligned?(v===0?'End':v<0?Math.abs(v/24)+' d before end':'After end'):(day>=1?'Day '+day:'Before start'))}
  }
- const layout={shapes,height:320,margin:{l:64,r:18,t:14,b:clockAxis?66:48},showlegend:false,hovermode:'closest',xaxis:{title:clockAxis?'Clock time (aligned)':endAligned?'Hours relative to recording end':'Hours relative to recording start',...(clockAxis?{tickmode:'array',tickvals:clockTicks,ticktext:clockText}:{}),range:[Math.min(0,xmin)-.2,Math.max(0,xmax)+.2],showgrid:false,zeroline:true},yaxis:{title:beam?'Activity (%) · 3 h smoothed':'Cumulative pellet count',rangemode:'tozero',showgrid:false},font:{size:11}};
+ const layout={shapes,height:320,margin:{l:64,r:18,t:14,b:48},showlegend:false,hovermode:'closest',xaxis:{title:clockAxis?'Recording day (aligned)':endAligned?'Hours relative to recording end':'Hours relative to recording start',...(clockAxis?{tickmode:'array',tickvals:clockTicks,ticktext:clockText}:{}),range:[Math.min(0,xmin)-.2,Math.max(0,xmax)+.2],showgrid:false,zeroline:true},yaxis:{title:beam?'Activity (%) · 3 h smoothed':'Cumulative pellet count',rangemode:'tozero',showgrid:false},font:{size:11}};
  const config={responsive:true,displayModeBar:false,displaylogo:false};
  const direction=(syncActive()?'clock-':'raw-')+(endAligned?'end':'start'),animate=el._fullLayout&&el.dataset.direction!==direction&&el.data?.length===traces.length&&traces.length<=80;
  el.dataset.direction=direction;
