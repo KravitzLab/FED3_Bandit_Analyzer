@@ -76,7 +76,7 @@ function computeInvestigationWarnings(f){
   for(const k of ['lc','rc','pc'])if(finite(r[k])){if(finite(last[k])&&r[k]<last[k]){counts[k]++;locations.reset.push(rowNumbers.get(r))}last[k]=r[k]}
   if(finite(r.mt)&&r.mt>50){jams++;maxMotor=Math.max(maxMotor,r.mt);locations.jam.push(rowNumbers.get(r))}
  }
- if(rtc.length)out.push(['Possible RTC issue',rtc.join('; ')]);
+ if(isBeam(f)){const intervals=f.rows.slice(1).map((r,i)=>r.t-f.rows[i].t).filter(x=>finite(x)&&x>0),typical=median(intervals);const irregular=intervals.filter(x=>Math.abs(x-typical)>.25*typical).length;if(intervals.length>=4&&irregular>0)out.push(['Irregular BEAM sampling',irregular+' of '+intervals.length+' intervals differ by >25% from median; sample means may not equal time-weighted means']);}if(rtc.length)out.push(['Possible RTC issue',rtc.join('; ')]);
  const inconsistent=f.rows.filter(r=>choice(r)&&r.probConflict).length;if(inconsistent)out.push(['Probability disagreement',inconsistent+' choice events disagree with recorded high-probability side',locations.prob]);
  if(gaps)out.push(['Recording gaps',gaps+' >8 h; longest '+(maxGap/3600000).toFixed(1)+' h',locations.gap]);
  
