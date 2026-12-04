@@ -255,10 +255,10 @@ function slicer(){
    const trials=modeTrials(f)?profile(qcSlice(f)).trials:p.trials;
    const tooShort=(modeTime()&&valid&&minutes<60*slice.timeN)||(modeTrials(f)&&trials<slice.trialN);
    if(tooShort)shortCount++;
-   else noStart++;
+   else if(aligned)noStart++;
   }
   if(limits.length&&shortCount)notes.push(shortCount+' '+(shortCount===1?'recording falls':'recordings fall')+' short of the requested window ('+limits.join(', ')+')');
-  if(noStart)notes.push(noStart+' '+(noStart===1?'file does':'files do')+' not cover the selected alignment time');
+  if(aligned&&noStart)notes.push(noStart+' '+(noStart===1?'file does':'files do')+' not cover the selected alignment time');
   $('shortCount').textContent=notes.length?notes.join(' · '):'';
  }
  $('selectionReset').onclick=()=>{Object.assign(slice,sliceDefaults,{syncManual:true,syncMode:'ClockTime',syncMinute:1080,syncDay:null,mode:'All data',trialEdge:null,timeEdge:null,omitInitialBlock:false,omitFinalBlock:false,requireFull:false});savePreferences();slicer()};
