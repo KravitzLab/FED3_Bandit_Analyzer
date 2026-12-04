@@ -210,16 +210,13 @@ function slicer(){
      ${windowControl('time','Time (hours)','Hours to analyze',hourMax,12)}
      ${windowControl('trial','Trials','Trials to analyze',trialMax,25)}
     </div>
-   </fieldset>
-   <fieldset class="selection-card">
-    <legend>Incomplete recordings</legend>
-    <label class="selection-option"><input type="checkbox" id="includeShort" ${!slice.requireFull?'checked':''}> Keep shorter recordings</label>
+    <label class="selection-option" style="margin-top:12px"><input type="checkbox" id="includeShort" ${!slice.requireFull?'checked':''}> Keep incomplete recordings</label>
     <p id="shortCount" class="selection-notes" role="status"></p>
-    ${selectedFiles().some(f=>isBandit(f)||isPR1(f))?`<div class="block-options">
+   </fieldset>
+   ${selectedFiles().some(f=>isBandit(f)||isPR1(f))?`<fieldset class="selection-card"><legend>Handle partial blocks</legend><div class="block-options" style="border-top:0;margin-top:0;padding-top:0">
      <div class="block-option-row"><strong>First partial block</strong><div class="edge-options"><label><input type="radio" name="omitInitialBlock" value="yes" ${slice.omitInitialBlock?'checked':''}> Omit</label><label><input type="radio" name="omitInitialBlock" value="no" ${!slice.omitInitialBlock?'checked':''}> Keep</label></div></div>
      <div class="block-option-row"><strong>Last partial block</strong><div class="edge-options"><label><input type="radio" name="omitFinalBlock" value="yes" ${slice.omitFinalBlock?'checked':''}> Omit</label><label><input type="radio" name="omitFinalBlock" value="no" ${!slice.omitFinalBlock?'checked':''}> Keep</label></div></div>
-    </div><p class="selection-notes" id="blockTrimNote"></p>`:''}
-   </fieldset>
+    </div><p class="selection-notes" id="blockTrimNote"></p></fieldset>`:''}
   </div>`;
  function refresh(){
   const aligned=syncActive();
