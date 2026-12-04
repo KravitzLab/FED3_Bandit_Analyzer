@@ -242,17 +242,14 @@ function slicer(){
     <legend>Analysis window</legend>
     <div class="selection-window"><div class="edge-options" style="max-width:360px">${options}</div>
      <div id="windowUnits" class="edge-options" style="max-width:240px" ${hoursOnly?'hidden':''}><label><input type="radio" name="windowUnit" value="time" ${windowUnit==='time'?'checked':''}> Hours</label><label><input type="radio" name="windowUnit" value="trial" ${windowUnit==='trial'?'checked':''}> Trials</label></div>
-     <div style="max-width:620px">${rangeControl('timeN','Hours to analyze',12,hourMax,slice.timeN??36,12)}${rangeControl('trialN','Trials to analyze',25,trialMax,slice.trialN??300,25)}</div>
+     <div class="selection-cutoff-sliders">${rangeControl('timeN','Hours to analyze',12,hourMax,slice.timeN??36,12)}${rangeControl('trialN','Trials to analyze',25,trialMax,slice.trialN??300,25)}</div>
      <p id="legacyWindowNote" class="selection-notes" hidden>Saved combined hours and trials filter is active. Select a window or unit to replace it with a single limit.</p>
     </div>
     <label class="selection-option" style="margin-top:12px"><input type="checkbox" id="includeShort" ${!slice.requireFull?'checked':''}> Keep incomplete recordings</label>
     <p id="shortCount" class="selection-notes" role="status"></p>
    </fieldset>
-   ${selectedFiles().some(f=>isBandit(f)||isPR1(f))?`<fieldset class="selection-card"><legend>Handle partial blocks</legend><div class="block-options" style="border-top:0;margin-top:0;padding-top:0">
-     <div class="block-option-row"><strong>First partial block</strong><div class="edge-options"><label><input type="radio" name="omitInitialBlock" value="yes" ${slice.omitInitialBlock?'checked':''}> Omit</label><label><input type="radio" name="omitInitialBlock" value="no" ${!slice.omitInitialBlock?'checked':''}> Keep</label></div></div>
-     <div class="block-option-row"><strong>Last partial block</strong><div class="edge-options"><label><input type="radio" name="omitFinalBlock" value="yes" ${slice.omitFinalBlock?'checked':''}> Omit</label><label><input type="radio" name="omitFinalBlock" value="no" ${!slice.omitFinalBlock?'checked':''}> Keep</label></div></div>
-    </div><p class="selection-notes" id="blockTrimNote"></p></fieldset>`:''}
    <section class="selection-card selection-raw-preview"><div class="selection-plot-legend"><strong>Recording preview</strong><span><i style="background:var(--accent)"></i>Retained data <i style="background:#9ca3af"></i>Removed data</span></div><div id="selectionRawPlot"></div><small id="selectionRawRetention"></small></section>
+   ${selectedFiles().some(f=>isBandit(f)||isPR1(f))?`<fieldset class="selection-card selection-block-options"><legend>Partial blocks</legend><div class="selection-block-checks"><label class="selection-option"><input type="checkbox" id="omitInitialBlock" ${slice.omitInitialBlock?'checked':''}> Omit first partial block</label><label class="selection-option"><input type="checkbox" id="omitFinalBlock" ${slice.omitFinalBlock?'checked':''}> Omit last partial block</label></div><p class="selection-notes" id="blockTrimNote"></p></fieldset>`:''}
   </div>`;
  function refresh(){
   const aligned=syncActive();
@@ -262,7 +259,7 @@ function slicer(){
   $('syncMinuteValue').textContent=clockLabel(slice.syncMinute);$('syncDirection').textContent=syncEnd()?'Align end at':'Align start at';
   for(const k of ['trial','time']){
     const off=k==='trial'?!modeTrials():!modeTime();
-    $(k+'N').disabled=off;$(k+'N').closest('.range-control').hidden=off;
+    const slider=$(k+'N');slider.disabled=off;slider.closest('.range-control').hidden=off;slider.dir=slice[k+'Edge']==='Last'?'rtl':'ltr';
 
   }
   $('windowUnits').hidden=hoursOnly||!windowEdge;
@@ -312,7 +309,7 @@ function slicer(){
  $('syncMinute').oninput=e=>{slice.syncManual=true;slice.syncMinute=+e.target.value;$('syncMinuteValue').textContent=clockLabel(slice.syncMinute)};
  $('syncMinute').onchange=refresh;
  $('includeShort').onchange=e=>{slice.requireFull=!e.target.checked;refresh()};
- for(const k of ['omitInitialBlock','omitFinalBlock'])document.querySelectorAll('[name='+k+']').forEach(el=>el.onchange=()=>{slice[k]=el.value==='yes';savePreferences();refresh()});
+ for(const k of ['omitInitialBlock','omitFinalBlock'])if($(k))$(k).onchange=()=>{slice[k]=$(k).checked;savePreferences();refresh()};
  let previewTimer;for(const k of ['trial','time']){
    $(k+'N').onchange=()=>{clearTimeout(previewTimer);refresh()};
    $(k+'N').oninput=e=>{slice[k+'N']=+e.target.value;$(k+'NValue').textContent=e.target.value;clearTimeout(previewTimer);previewTimer=setTimeout(()=>{if($('sliceCounts')&&view==='Data Selection'&&page===1)refresh()},180)};
