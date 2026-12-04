@@ -181,7 +181,12 @@ function selectionRawPreview(fs,eligible){
   if(!finite(anchor))continue;
   const retained=new Set(allowed.has(f)?sliceRows(f):[]),valid=f.rows.filter(r=>finite(r.t)),hasCounter=valid.some(r=>finite(r.pc)),x=[],y=[],rx=[],ry=[];
   let count=0,prev=null,prevValue=NaN,prevKept=false;
-  if(beam){let bucket=null;const flush=()=>{if(!bucket)return;const t=bucket.t/bucket.n,v=bucket.sum/bucket.n;x.push(t);y.push(v);rx.push(t);ry.push(bucket.kept?v:null);bucket=null};for(const r of valid){if(!finite(r.activity)||r.activity<0||r.activity>1)continue;const t=(r.t-anchor)/hour,k=Math.floor(t),kept=retained.has(r),split=prev&&(r.concat!==prev.concat||r.t<prev.t||r.t-prev.t>hour);xmin=Math.min(xmin,t);xmax=Math.max(xmax,t);if(split||bucket&&(bucket.k!==k||bucket.kept!==kept))flush();if(split){x.push(null);y.push(null);rx.push(null);ry.push(null)}if(!bucket)bucket={k,kept,t:0,sum:0,n:0};bucket.t+=t;bucket.sum+=100*r.activity;bucket.n++;prev=r}flush();}
+  if(beam){
+   // Centered three-hour smoothing of hourly means, separately for retained and discarded segments.
+   let bucket=null,segment=[];const flush=()=>{if(bucket){segment.push({t:bucket.t/bucket.n,v:bucket.sum/bucket.n,kept:bucket.kept,k:bucket.k});bucket=null}};
+   const finish=()=>{flush();for(let i=0;i<segment.length;i++){const q=segment[i],neighbors=segment.slice(Math.max(0,i-1),i+2).filter(z=>Math.abs(z.k-q.k)<=1);const v=mean(neighbors.map(z=>z.v));x.push(q.t);y.push(q.kept?null:v);rx.push(q.t);ry.push(q.kept?v:null)}segment=[];x.push(null);y.push(null);rx.push(null);ry.push(null)};
+   for(const r of valid){if(!finite(r.activity)||r.activity<0||r.activity>1)continue;const t=(r.t-anchor)/hour,k=Math.floor(t),kept=retained.has(r),split=prev&&(r.concat!==prev.concat||r.t<prev.t||r.t-prev.t>hour||kept!==prevKept);xmin=Math.min(xmin,t);xmax=Math.max(xmax,t);if(split)finish();else if(bucket&&bucket.k!==k)flush();if(!bucket)bucket={k,kept,t:0,sum:0,n:0};bucket.t+=t;bucket.sum+=100*r.activity;bucket.n++;prev=r;prevKept=kept}finish();
+  }
   else 
   for(const r of valid){
    if(!hasCounter&&r.e==='Pellet')count++;
@@ -199,14 +204,14 @@ function selectionRawPreview(fs,eligible){
   }
   const line={width:1.2,...(beam?{}:{shape:'hv'})},name=esc(f.name);
   traces.push({type:'scatter',mode:'lines',name,x,y,line:{...line,color:'#9ca3af'},opacity:.32,hoverinfo:'skip',connectgaps:false});
-  traces.push({type:'scatter',mode:'lines',name,x:rx,y:ry,line:{...line,color:palette[fileIndex%palette.length]},opacity:.85,connectgaps:false,hovertemplate:'%{fullData.name}<br>Hours: %{x:.2f}<br>'+ (beam?'Mean activity: %{y:.2f}%':'Pellets: %{y}')+'<extra></extra>'});
+  traces.push({type:'scatter',mode:'lines',name,x:rx,y:ry,line:{...line,color:palette[fileIndex%palette.length]},opacity:.85,connectgaps:false,hovertemplate:'%{fullData.name}<br>Hours: %{x:.2f}<br>'+ (beam?'Smoothed activity: %{y:.2f}%':'Pellets: %{y}')+'<extra></extra>'});
  }
  if(!traces.length){if(el._fullLayout)Plotly.purge(el);el.textContent='No readable recording timestamps.';return}
  // Shade only common time-window exclusions; trial and block cutoffs vary by recording.
  const lo=Math.min(0,xmin)-.2,hi=Math.max(0,xmax)+.2,shapes=[];
  const shade=(a,b)=>{a=Math.max(lo,a);b=Math.min(hi,b);if(b>a)shapes.push({type:'rect',xref:'x',yref:'paper',x0:a,x1:b,y0:0,y1:1,fillcolor:'rgba(156,163,175,0.19)',line:{width:0},layer:'below'})};
  if(endAligned){if(syncActive())shade(0,xmax);if(modeTime())shade(xmin,-slice.timeN)}else{if(syncActive())shade(xmin,0);if(modeTime())shade(slice.timeN,xmax)}
- const layout={shapes,height:320,margin:{l:64,r:18,t:14,b:48},showlegend:false,hovermode:'closest',xaxis:{title:endAligned?'Hours relative to recording end':'Hours relative to recording start',range:[Math.min(0,xmin)-.2,Math.max(0,xmax)+.2],showgrid:false,zeroline:true},yaxis:{title:beam?'Hourly mean activity (%)':'Cumulative pellet count',rangemode:'tozero',showgrid:false},font:{size:11}};
+ const layout={shapes,height:320,margin:{l:64,r:18,t:14,b:48},showlegend:false,hovermode:'closest',xaxis:{title:endAligned?'Hours relative to recording end':'Hours relative to recording start',range:[Math.min(0,xmin)-.2,Math.max(0,xmax)+.2],showgrid:false,zeroline:true},yaxis:{title:beam?'Activity (%) · 3 h smoothed':'Cumulative pellet count',rangemode:'tozero',showgrid:false},font:{size:11}};
  const config={responsive:true,displayModeBar:false,displaylogo:false};
  const direction=(syncActive()?'clock-':'raw-')+(endAligned?'end':'start'),animate=el._fullLayout&&el.dataset.direction!==direction&&el.data?.length===traces.length&&traces.length<=80;
  el.dataset.direction=direction;
@@ -248,16 +253,16 @@ function slicer(){
    ${selectedFiles().some(f=>isBandit(f)||isPR1(f))?`<fieldset class="selection-card selection-block-options"><legend>Incomplete blocks <span class="meal-warning-help" style="font-size:11px;cursor:help;color:var(--mute)" tabindex="0" title="Bandit: use complete reward blocks to compare behavior across equivalent block boundaries and reversals. PR: use complete runs to avoid partial ratios biasing demand or breakpoint estimates. Usually unnecessary for other tasks. Trimming may remove usable trials." aria-label="Bandit: use complete reward blocks to compare behavior across equivalent block boundaries and reversals. PR: use complete runs to avoid partial ratios biasing demand or breakpoint estimates. Usually unnecessary for other tasks. Trimming may remove usable trials.">?</span></legend><div class="selection-block-checks"><label class="selection-option"><input type="checkbox" id="omitInitialBlock" ${slice.omitInitialBlock?'checked':''}> Start with first complete block</label><label class="selection-option"><input type="checkbox" id="omitFinalBlock" ${slice.omitFinalBlock?'checked':''}> Discard last incomplete block</label></div><p class="selection-notes" id="blockTrimNote"></p></fieldset>`:''}
 </aside>
 <div class="selection-filter-main">
-<div class="selection-preview selection-result selection-main-summary" role="status"><div><strong id="sliceCounts"></strong><span id="sliceAverage"></span></div><progress id="sliceRetention" max="1" value="0" aria-label="Fraction of recordings retained"></progress><div class="selection-buttons"><button type="button" id="selectionReset">Reset all filters</button></div></div>
+<div class="selection-preview selection-result selection-main-summary" role="status"><div><div class="selection-summary-heading"><strong id="sliceCounts"></strong><button type="button" id="selectionReset">Reset all filters</button></div><span id="sliceAverage"></span></div><progress id="sliceRetention" max="1" value="0" aria-label="Fraction of recordings retained"></progress></div>
 <fieldset class="selection-card selection-limit-stage">
     <legend>Analyze data:</legend>
-    <div class="selection-window"><div class="edge-options" style="max-width:360px">${options}</div>
+    <div class="selection-window-grid"><div class="selection-window-controls"><div class="selection-window"><div class="edge-options" style="max-width:360px">${options}</div>
      <div id="windowUnits" class="edge-options" style="max-width:240px" ${hoursOnly?'hidden':''}><label><input type="radio" name="windowUnit" value="time" ${windowUnit==='time'?'checked':''}> Hours</label><label><input type="radio" name="windowUnit" value="trial" ${windowUnit==='trial'?'checked':''}> Trials</label></div>
      <div class="selection-cutoff-sliders">${rangeControl('timeN','Hours to analyze',12,hourMax,slice.timeN??36,12)}${rangeControl('trialN','Trials to analyze',25,trialMax,slice.trialN??300,25)}</div>
      <p id="legacyWindowNote" class="selection-notes" hidden>Saved combined hours and trials filter is active. Select a window or unit to replace it with a single limit.</p>
     </div>
     <label class="selection-option" style="margin-top:12px"><input type="checkbox" id="includeShort" ${!slice.requireFull?'checked':''}> Include incomplete recordings</label>
-    <p id="shortCount" class="selection-notes" role="status"></p>
+    <p id="shortCount" class="selection-notes" role="status"></p></div><div class="selection-duration-preview"><div id="selectionDurationHistogram"></div></div></div>
    </fieldset>
    <section class="selection-card selection-raw-preview"><div class="selection-plot-legend"><strong>Recording preview</strong><span><i style="background:#9ca3af"></i>Removed data</span></div><div id="selectionRawPlot"></div><small id="selectionRawRetention"></small></section>
    </div>
@@ -308,6 +313,9 @@ function slicer(){
   if(aligned&&noStart)notes.push(noStart+' '+(noStart===1?'file does':'files do')+' not cover the selected alignment time');
   $('shortCount').textContent=notes.length?notes.join(' · '):'';
   selectionRawPreview(fs,retained.map(p=>p.f));
+  const hist=$('selectionDurationHistogram'),lengths=all.map(p=>p.minutes/60).filter(v=>finite(v)&&v>=0),cut=modeTime()?slice.timeN:null;
+  if(lengths.length){Plotly.react(hist,[{type:'histogram',x:lengths,nbinsx:12,marker:{color:'#7796bb'},hovertemplate:'%{x} h · %{y} files<extra></extra>'}],{height:155,title:{text:'Recording lengths (before filtering)',font:{size:12}},margin:{l:40,r:10,t:32,b:35},showlegend:false,bargap:.08,xaxis:{title:'Hours',showgrid:false},yaxis:{title:'Files',rangemode:'tozero',dtick:1,showgrid:false},shapes:finite(cut)?[{type:'line',xref:'x',yref:'paper',x0:cut,x1:cut,y0:0,y1:1,line:{color:'#b76b6b',dash:'dash',width:1.5}}]:[],font:{size:10}},{responsive:true,displayModeBar:false,displaylogo:false})}else hist.textContent='No valid recording lengths.';
+
   const totalMinutes=fs.reduce((s,f)=>s+(finite(profile(f).minutes)?profile(f).minutes:0),0),keptMinutes=durations.reduce((s,v)=>s+Math.max(0,v),0),totalTrials=fs.reduce((s,f)=>s+profile(f).trials,0),keptTrials=retained.reduce((s,p)=>s+p.trials,0);
   $('selectionRawRetention').textContent=(totalMinutes>0?Math.min(100,100*keptMinutes/totalMinutes).toFixed(1)+'% of recording time retained':'')+(totalTrials>0?' · '+(100*keptTrials/totalTrials).toFixed(1)+'% of trials retained':'');
  }
