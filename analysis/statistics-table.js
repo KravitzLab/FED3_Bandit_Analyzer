@@ -10,7 +10,6 @@ function statsDatasets(fs){
  add('Metadata',base.map(o=>({f:o.f,v:Object.fromEntries(Object.entries(o.v).filter(([k])=>meta.has(k)))})));
  add('Meals',base.map(o=>({f:o.f,v:Object.fromEntries(Object.entries(o.v).filter(([k])=>mealKeys.includes(k)))})));
  if(fs.some(isBandit))add('Analysis',fs.filter(isBandit).map(f=>{const fit=choiceHistory(f.rows);return {f,v:fit?Object.fromEntries(Array.from({length:5},(_,i)=>[['Rewarded_lag_'+(i+1),fit.b[i+1]],['Unrewarded_lag_'+(i+1),fit.b[i+6]]]).flat()):{}}}));
- add('Variability',fs.map(f=>({f,v:variabilityRecord(f)})));
  add('Meal microstructure',fs.filter(secondsOK).map(f=>({f,v:microstructureRecord(f).v})));
  {const records=fs.filter(isBandit).map(f=>({f,...learningRecord(f)}));learningCohort(records);add('Learning',records.map(r=>({f:r.f,v:Object.fromEntries(Object.entries(r.v).filter(([k])=>!['Learning_peak_window_reversals','Learning_common_trials','Learning_bin_trials'].includes(k)))})))}
  const daily=fs.map(f=>{const a=dailyRecords(f).map(dailyValues),keys=['Recording_hours',...dailyPlotMetrics];return {f,v:Object.fromEntries(keys.map(k=>[k,mean(a.map(v=>v[k]).filter(finite))]))}});
@@ -31,7 +30,7 @@ function statsCorrelationRows(fs){
  return out;
 }
 function statsSections(rows){
- const categories=[['Analysis',['Analysis']],['Circadian',['Circadian Light','Circadian Dark']],['Daily',['Daily (mean across days)']],['Meals',['Meals','Meal microstructure']],['Variability',['Variability']],['Learning',['Learning']],['Correlations',['Correlations']],['PCA',['PCA']],['Metadata',['Metadata']]];
+ const categories=[['Analysis',['Analysis']],['Circadian',['Circadian Light','Circadian Dark']],['Daily',['Daily (mean across days)']],['Meals',['Meals','Meal microstructure']],['Learning',['Learning']],['Correlations',['Correlations']],['PCA',['PCA']],['Metadata',['Metadata']]];
  const notes={Circadian:'Separate group comparisons for light and dark phases.',Daily:'One mean per recording across eligible days.',Correlations:'All available metric pairs; '+(correlationMode==='separate'?'separate groups.':'pooled recordings.'),PCA:'Group comparisons of PC1 and PC2 scores using the PCA metric selection.'};
  return categories.filter(([name])=>name!=='Learning'||protocolMode()==='Bandit').map(([name,sources])=>{const v=rows.filter(r=>sources.includes(r.Analysis));return '<details class="stats-category" '+(name==='Analysis'?'open':'')+'><summary><strong>'+esc(name)+'</strong> · '+v.length+' tests</summary>'+(notes[name]?'<p>'+esc(notes[name])+'</p>':'')+(v.length?table(v.map(({Statistical_unit,P_adjustment,Analysis,...r},i)=>{const display={...r,Metric:i>0&&v[i-1].Metric===r.Metric&&v[i-1].Analysis===Analysis?'':r.Metric};return sources.length>1?{Analysis,...display}:display}),true):'<p>No eligible comparisons.</p>')+'</details>'}).join('');
 }
