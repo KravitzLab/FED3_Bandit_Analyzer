@@ -167,6 +167,6 @@ function plotWithCode(id,data,layout,config={},exportData=null){
  for(const method of ['newPlot','react']){
   const original=Plotly[method];
   Plotly[method]=function(el,data,layout,config){
-   return original.call(this,el,data,syntheticPlotLayout(layout),config);
+   const locked=syntheticPlotLayout(layout);locked.dragmode=false;for(const k of Object.keys(locked))if(/^[xy]axis\d*$/.test(k))locked[k]={...locked[k],fixedrange:true};for(const k of ['xaxis','yaxis'])locked[k]={...locked[k],fixedrange:true};return original.call(this,el,data,locked,{...config,scrollZoom:false,doubleClick:false});
   };
  }
