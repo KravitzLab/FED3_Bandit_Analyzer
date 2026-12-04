@@ -176,11 +176,13 @@ function selectionRawPreview(fs,eligible){
  const beam=beamOnly(fs),endAligned=syncEnd()||(!syncActive()&&((modeTime()&&slice.timeEdge==='Last')||(!modeTime()&&modeTrials()&&slice.trialEdge==='Last')));
  const traces=[],allowed=new Set(eligible),hour=3600000;
  let xmin=Infinity,xmax=-Infinity;
- for(const f of fs){
+ for(const [fileIndex,f] of fs.entries()){
   const p=profile(f),bounds=alignedBounds(f),anchor=syncActive()?(endAligned?bounds.end:bounds.start):(endAligned?p.last:p.first);
   if(!finite(anchor))continue;
   const retained=new Set(allowed.has(f)?sliceRows(f):[]),valid=f.rows.filter(r=>finite(r.t)),hasCounter=valid.some(r=>finite(r.pc)),x=[],y=[],rx=[],ry=[];
   let count=0,prev=null,prevValue=NaN,prevKept=false;
+  if(beam){let bucket=null;const flush=()=>{if(!bucket)return;const t=bucket.t/bucket.n,v=bucket.sum/bucket.n;x.push(t);y.push(v);rx.push(t);ry.push(bucket.kept?v:null);bucket=null};for(const r of valid){if(!finite(r.activity)||r.activity<0||r.activity>1)continue;const t=(r.t-anchor)/hour,k=Math.floor(t),kept=retained.has(r),split=prev&&(r.concat!==prev.concat||r.t<prev.t||r.t-prev.t>hour);xmin=Math.min(xmin,t);xmax=Math.max(xmax,t);if(split||bucket&&(bucket.k!==k||bucket.kept!==kept))flush();if(split){x.push(null);y.push(null);rx.push(null);ry.push(null)}if(!bucket)bucket={k,kept,t:0,sum:0,n:0};bucket.t+=t;bucket.sum+=100*r.activity;bucket.n++;prev=r}flush();}
+  else 
   for(const r of valid){
    if(!hasCounter&&r.e==='Pellet')count++;
    const value=beam?(finite(r.activity)&&r.activity>=0&&r.activity<=1?100*r.activity:NaN):(hasCounter?r.pc:count);
@@ -197,14 +199,14 @@ function selectionRawPreview(fs,eligible){
   }
   const line={width:1.2,...(beam?{}:{shape:'hv'})},name=esc(f.name);
   traces.push({type:'scatter',mode:'lines',name,x,y,line:{...line,color:'#9ca3af'},opacity:.32,hoverinfo:'skip',connectgaps:false});
-  traces.push({type:'scatter',mode:'lines',name,x:rx,y:ry,line:{...line,color:color(group(f,gx))},opacity:.85,connectgaps:false,hovertemplate:'%{fullData.name}<br>Hours: %{x:.2f}<br>'+ (beam?'Activity: %{y:.2f}%':'Pellets: %{y}')+'<extra></extra>'});
+  traces.push({type:'scatter',mode:'lines',name,x:rx,y:ry,line:{...line,color:palette[fileIndex%palette.length]},opacity:.85,connectgaps:false,hovertemplate:'%{fullData.name}<br>Hours: %{x:.2f}<br>'+ (beam?'Mean activity: %{y:.2f}%':'Pellets: %{y}')+'<extra></extra>'});
  }
  if(!traces.length){if(el._fullLayout)Plotly.purge(el);el.textContent='No readable recording timestamps.';return}
  // Shade only common time-window exclusions; trial and block cutoffs vary by recording.
  const lo=Math.min(0,xmin)-.2,hi=Math.max(0,xmax)+.2,shapes=[];
  const shade=(a,b)=>{a=Math.max(lo,a);b=Math.min(hi,b);if(b>a)shapes.push({type:'rect',xref:'x',yref:'paper',x0:a,x1:b,y0:0,y1:1,fillcolor:'rgba(156,163,175,0.19)',line:{width:0},layer:'below'})};
  if(endAligned){if(syncActive())shade(0,xmax);if(modeTime())shade(xmin,-slice.timeN)}else{if(syncActive())shade(xmin,0);if(modeTime())shade(slice.timeN,xmax)}
- const layout={shapes,height:320,margin:{l:64,r:18,t:14,b:48},showlegend:false,hovermode:'closest',xaxis:{title:endAligned?'Hours relative to recording end':'Hours relative to recording start',range:[Math.min(0,xmin)-.2,Math.max(0,xmax)+.2],showgrid:false,zeroline:true},yaxis:{title:beam?'Activity (%)':'Cumulative pellet count',rangemode:'tozero',showgrid:false},font:{size:11}};
+ const layout={shapes,height:320,margin:{l:64,r:18,t:14,b:48},showlegend:false,hovermode:'closest',xaxis:{title:endAligned?'Hours relative to recording end':'Hours relative to recording start',range:[Math.min(0,xmin)-.2,Math.max(0,xmax)+.2],showgrid:false,zeroline:true},yaxis:{title:beam?'Hourly mean activity (%)':'Cumulative pellet count',rangemode:'tozero',showgrid:false},font:{size:11}};
  const config={responsive:true,displayModeBar:false,displaylogo:false};
  const direction=(syncActive()?'clock-':'raw-')+(endAligned?'end':'start'),animate=el._fullLayout&&el.dataset.direction!==direction&&el.data?.length===traces.length&&traces.length<=80;
  el.dataset.direction=direction;
@@ -257,7 +259,7 @@ function slicer(){
     <label class="selection-option" style="margin-top:12px"><input type="checkbox" id="includeShort" ${!slice.requireFull?'checked':''}> Include incomplete recordings</label>
     <p id="shortCount" class="selection-notes" role="status"></p>
    </fieldset>
-   <section class="selection-card selection-raw-preview"><div class="selection-plot-legend"><strong>Recording preview</strong><span><i style="background:var(--accent)"></i>Retained data <i style="background:#9ca3af"></i>Removed data</span></div><div id="selectionRawPlot"></div><small id="selectionRawRetention"></small></section>
+   <section class="selection-card selection-raw-preview"><div class="selection-plot-legend"><strong>Recording preview</strong><span><i style="background:#9ca3af"></i>Removed data</span></div><div id="selectionRawPlot"></div><small id="selectionRawRetention"></small></section>
    </div>
   </div>`;
  function refresh(){
