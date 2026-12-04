@@ -32,10 +32,12 @@ function pcaView(fs){
  }
  const notes=[];
  if(omitted.length)notes.push('Omitted unavailable or constant metrics: '+omitted.map(axisLabel).join(', '));
- if(recordings.length>valid.length&&ms.length>=2)notes.push((recordings.length-valid.length)+' recordings omitted for missing selected metrics');
+ const missing=ms.length>=2?recordings.map(o=>({id:o.id,metrics:ms.filter(m=>!finite(o.v[m]))})).filter(o=>o.metrics.length):[];
  $('summary').textContent='PCA · '+valid.length+' of '+recordings.length+' recordings · '+ms.length+' metrics';
  $('metricsCSV').style.display='none';
- const noteHtml=notes.length?'<p class="pca-warning">'+esc(notes.join(' · '))+'</p>':'';
+ const missingCounts=ms.map(m=>({m,n:missing.filter(o=>o.metrics.includes(m)).length})).filter(o=>o.n).sort((a,b)=>b.n-a.n);
+ const missingHtml=missing.length?'<details class="pca-warning" style="margin:8px 0"><summary style="cursor:pointer">'+missing.length+' recordings omitted for missing selected metrics</summary><div style="margin:8px 0 8px 16px"><strong>Missing metrics</strong><ul>'+missingCounts.map(o=>'<li>'+esc(axisLabel(o.m))+' — '+o.n+' recording'+(o.n===1?'':'s')+'</li>').join('')+'</ul><details><summary>View affected recordings</summary><table><thead><tr><th>Recording</th><th>Missing metrics</th></tr></thead><tbody>'+missing.map(o=>'<tr><td>'+esc(o.id)+'</td><td>'+esc(o.metrics.map(axisLabel).join(', '))+'</td></tr>').join('')+'</tbody></table></details></div></details>':'';
+ const noteHtml=(notes.length?'<p class="pca-warning">'+esc(notes.join(' · '))+'</p>':'')+missingHtml;
  if(ms.length<2||valid.length<3){$('body').innerHTML='<p>PCA requires at least 3 recordings with complete data and 2 nonconstant selected metrics.</p>'+noteHtml;return}
  let result;
  try{result=computePCA(valid.map(o=>ms.map(m=>o.v[m])))}catch(e){$('body').innerHTML='<p>'+esc(e.message)+'</p>'+noteHtml;return}
