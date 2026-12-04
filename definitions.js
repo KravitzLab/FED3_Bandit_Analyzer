@@ -2,10 +2,13 @@
 const correlationExtraLabels={"Meal_mean_size_microstructure":"Mean meal size (microstructure)","Meal_satiety_index_min_per_bin":"Satiety Index (absolute)","Meal_satiety_normalized_index_pct_per_bin":"Satiety Index (relative)","Meal_size_CV":"Meal size CV","Meal_within_rate_per_min":"Within-meal feeding rate","Meal_intermeal_interval_min":"Intermeal interval (min)","Meal_satiety_ratio_min_per_pellet":"Satiety ratio","Learning_index_pp_per_100_trials":"Learning Index","Learning_progress_early_accuracy":"Early accuracy","Learning_progress_late_accuracy":"Late accuracy"};
 function correlationMetricRows(fs){const learn=fs.filter(isBandit).map(f=>({f,...learningRecord(f)}));learningCohort(learn);const learning=new Map(learn.map(r=>[r.f,r.v]));return fs.map(f=>({f,v:{...summary(f),...(secondsOK(f)?microstructureRecord(f).v:{}),...learning.get(f)}}))}
 const metricDefinitions=[
- ['Meal microstructure and learning',[["Meal_mean_size_microstructure","Mean meal size (microstructure)","Mean pellet count across qualifying meals."],["Meal_satiety_index_min_per_bin","Satiety Index (absolute)","Slope of median subsequent intervals across three absolute meal-size bins; minutes per category."],["Meal_satiety_normalized_index_pct_per_bin","Satiety Index (relative)","Slope of normalized median subsequent intervals across relative meal-size categories; percentage points per category."],["Meal_size_CV","Meal size CV","Sample SD divided by mean meal size."],["Meal_within_rate_per_min","Within-meal feeding rate","Mean pellets per minute within qualifying meals."],["Meal_intermeal_interval_min","Intermeal interval (min)","Mean interval to next qualifying meal."],["Meal_satiety_ratio_min_per_pellet","Satiety ratio","Mean subsequent interval divided by preceding meal size."],["Learning_index_pp_per_100_trials","Learning Index","Accuracy slope in percentage points per 100 choices over the common trial window."],["Learning_progress_early_accuracy","Early accuracy","Accuracy in the first complete bin of the common window."],["Learning_progress_late_accuracy","Late accuracy","Accuracy in the final complete bin of the common window."]]],
+ ['Meal microstructure and learning',[["Meal_mean_size_microstructure","Mean meal size (microstructure)","Mean pellet count across qualifying meals."],["Meal_satiety_index_min_per_bin","Satiety Index (absolute)","OLS slope of median subsequent intervals across four equally spaced categories: minimum meal size, minimum + 1, minimum + 2, and minimum + 3 or more pellets. Units: minutes per category; at least three eligible pairs in every bin."],["Meal_satiety_normalized_index_pct_per_bin","Satiety Index (relative)","OLS slope across three equally spaced meal-size categories (<85%, 85–115%, >115% of recording mean meal size). Intervals are percentages of the recording median eligible interval; at least three pairs per bin. Units: percentage points per category."],["Meal_size_CV","Meal size CV","Sample SD divided by mean meal size."],["Meal_within_rate_per_min","Within-meal feeding rate","Mean across meals of 60 × (pellet count − 1) / meal duration in seconds; only positive-duration meals contribute."],["Meal_intermeal_interval_min","Intermeal interval (min)","Mean interval to next qualifying meal."],["Meal_satiety_ratio_min_per_pellet","Satiety ratio","Mean across eligible meal pairs of subsequent interval (minutes) divided by preceding meal size (pellets)."],["Learning_index_pp_per_100_trials","Learning Index","OLS slope of accuracy across complete choice bins, in percentage points per 100 choices. The longest common window must retain at least half and at least two recordings in each group; at least two bins are required. Unknown or conflicting target labels are omitted."],["Learning_progress_early_accuracy","Early accuracy","Accuracy in the first complete bin of the common window."],["Learning_progress_late_accuracy","Late accuracy","Accuracy in the final complete bin of the common window."]]],
  ['PR1 fit diagnostics', [['Demand_R2_raw','1 − SSE/SST','How well does the raw demand curve explain the observed consumption variation?'],['Demand_R2_FR','1 − SSE/SST','How well does the normalized demand curve fit?'],['Demand_bound_raw','1 if parameter near optimization bound, else 0','A value of 1 flags a raw fit near its allowed parameter limits.'],['Demand_bound_FR','1 if parameter near optimization bound, else 0','A value of 1 flags a normalized fit near its allowed parameter limits.']]],
  ['Additional behavior metrics',[
- ['All_pokes','N(events containing Left or Right)','How many poke events of all types occurred, including timeout and dispensing?'],
+ ['Counter_high_reward_probability','Σ eligible high-side BPC increments / eligible high-side choices','Counter-based reward probability audit; only adjacent rows in the same segment with stable known rich side and a block pellet counter increment of 0 or 1 contribute.'],
+ ['Counter_low_reward_probability','Σ eligible low-side BPC increments / eligible low-side choices','Same counter-based audit for low-side choices.'],
+ ['Counter_reward_eligible_trials','N(eligible high-side choices) + N(eligible low-side choices)','Number of choices included in the counter-based audit.'],
+ ['All_pokes','N(events containing Left or Right, or exactly Poke)','How many poke events of all types occurred, including timeout and dispensing?'],
  ['Pokes_per_minute','Total_pokes / observed minutes','How many ordinary choices were made per minute?'],
  ['All_pokes_per_minute','All_pokes / observed minutes','How often did the subject poke, including specialized poke events?'],
  ['Pellets_per_minute','Total_pellets / observed minutes','How many recorded pellet deliveries occurred per minute?'],
@@ -22,8 +25,8 @@ const metricDefinitions=[
    ["Meals_per_hour","Meal count / observed hours","Daily meal rate per recording; uses the selected meal definition."],
    [
     "Total_pokes",
-    "N(Left) + N(Right)",
-    "How many times did the mouse poke either port? We count ordinary Left and Right events, but not pokes during timeout or other specially labeled events."
+    "N(Left) + N(Right) + N(Poke)",
+    "How many times did the mouse poke either port? We count ordinary Left and Right events and generic Poke events, but not pokes during timeout or other specially labeled events."
    ],
    [
     "Total_pellets",
@@ -199,7 +202,7 @@ const metricDefinitions=[
    [
     "Meal_pellets_outside",
     "N(meal-analysis pellet events) − Meal_pellets_within",
-    "How many pellets were eaten or retrieved in small runs that did not qualify as meals? We refer to these as grazing pellets, based on your selected meal settings."
+    "How many recorded pellet events occurred in small runs that did not qualify as meals? We refer to these as grazing pellets, based on your selected meal settings."
    ],
    [
     "Meal_pct_within",
@@ -262,8 +265,9 @@ function showMetricDefinitions(){
  const available=new Set(availableMetricNames());
  const extra=[...available].filter(m=>!known.has(m));
  const sections=metricDefinitions.map(([heading,rows])=>[heading,rows.filter(r=>available.has(r[0]))]).filter(([,rows])=>rows.length);
- if(extra.length)sections.push(['Other imported numeric metrics',extra.map(m=>[m,'numeric value from metadata or recording metric','This value comes from your own data or metadata. FEDViz displays it as provided; check your source for its meaning and units.'])]);
+ if(extra.length)sections.push(['Other imported numeric metrics',extra.map(m=>[m,'numeric value; definition not listed','This may be an imported metadata column or a computed recording metric without a dedicated definition. Check its source for meaning and units.'])]);
  const notes={
+ 'Meal microstructure and learning':'Microstructure splits recordings at invalid segment boundaries, including gaps greater than 8 hours. Subsequent intervals are measured from the end of an interior qualifying meal to the onset of the next qualifying meal; first and last meals are not index meals. Satiety indices are exploratory associations, not direct physiological measurements. Learning uses the current bin size and group-dependent common window, so results can change when the grouping or selection changes.',
  'Choice behavior':'The rich side is the port with the higher reward probability (or the active port in FR1/PR1). FEDViz identifies it from the recording. In the equations, I(condition) is 1 when the condition is true and 0 otherwise. If there are no eligible choices for a ratio, no value is reported.',
  'PR1 demand & breakpoints':'As the price of a pellet increases, we fit a curve describing how consumption changes. Here P is the positive Block_Pellet_Count and Q is the number of Pellet events at that price. For normalized fits, consumption at the lowest observed price is set to 100%. Fits minimize squared error and require at least five completed blocks and three distinct prices. PR1-specific metrics exclude incomplete runs at recording or selection boundaries.',
  'Meals & interpellet intervals':'You decide what counts as a meal using the meal interval and minimum pellet settings. Pellets separated by less than the interval are grouped together; a gap at or above the interval starts a new run. We use PelletTaken when present in a segment, otherwise Pellet. Events with equal timestamps are skipped unless the pellet counter establishes a distinct pellet, and a new recording segment starts a new run. Files without demonstrable seconds resolution cannot be used for meal analysis. Consequently, the meal pellet total may differ from Total_pellets.',
@@ -278,7 +282,7 @@ function axisLabel(m){return correlationExtraLabels[m]||({ChoiceHistory_AUC:'Hel
 const shortMetricHelp={
  Reversal_probability:'Fraction of choices directed to the currently higher-reward-probability port at each trial relative to a reversal. The red line marks the switch; 0.5 is chance performance. Shading shows the group confidence interval.',
  ChoiceHistory_coefficient:'How strongly a previous choice influences the next choice, after accounting for the other four previous choices and their rewards. Positive values favor repeating that port; negative values favor switching. Solid lines show rewarded choices, dashed lines unrewarded choices. Error bars show SEM.',
- Total_pokes:'Number of ordinary left and right pokes during the selected recording. Timeout and other specially labeled pokes are excluded.',
+ Total_pokes:'Number of ordinary left, right and generic Poke events during the selected recording. Timeout and other specially labeled pokes are excluded.',
  Total_pellets:'Number of recorded pellet deliveries. This is not necessarily the number eaten.',
  PokesPerPellet:'Total pokes divided by total pellets. For example, 10 pokes for 5 pellets = 2 pokes per pellet.',
  Daily_Pellets:'Pellets per observed hour multiplied by 24: estimated daily pellet deliveries.',
