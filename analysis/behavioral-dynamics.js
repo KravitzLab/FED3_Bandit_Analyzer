@@ -1,5 +1,5 @@
 // FEDViz — learning dynamics and meal microstructure.
-// Scalar summaries share the selected statistical unit; group traces average recordings.
+// All scalar summaries use one recording per point. Group traces average recordings.
 const dynamicsGap=8*3600000;
 function dynamicsSD(a){if(a.length<2)return NaN;const m=mean(a);return Math.sqrt(a.reduce((s,v)=>s+(v-m)**2,0)/(a.length-1))}
 function dynamicsCV(a){const m=mean(a);return a.length>=5&&m>0?dynamicsSD(a)/m:NaN}
@@ -34,12 +34,12 @@ function dynamicsGroups(records){
 }
 function dynamicsScalar(id,records,key,label,extra={}){
  $(id).dataset.helpMetric=key;
- const points=metricObservationPoints(records,key),gs=dynamicsGroups(records),data=[],ticks=[],names=[];
- for(const [i,o] of gs.entries()){const a=points.filter(p=>p.f[0]===o.g&&p.f[1]===o.h);if(!a.length)continue;ticks.push(i);names.push(esc(o.name)+'<br>n='+a.length+' '+(statsUnit==='Mouse'?'mice':'recordings'));
-  data.push({type:'bar',x:[i],y:[mean(a.map(p=>p.y))],marker:{color:color(o.g)},opacity:.4,showlegend:false});
-  data.push({type:'scatter',mode:'markers',x:a.map((_,j)=>i+((j*.61803399)%1-.5)*.25),y:a.map(p=>p.y),text:a.map(p=>esc(p.mouse||p.recordings[0])),customdata:a.map(observationCustomdata),marker:{color:color(o.g),size:8,opacity:.75},showlegend:false,hovertemplate:'%{text}<br>%{y:.3g}<extra></extra>'});
+ const gs=dynamicsGroups(records),data=[],ticks=[],names=[];
+ for(const [i,o] of gs.entries()){const a=o.a.filter(r=>finite(r.v[key]));if(!a.length)continue;ticks.push(i);names.push(esc(o.name)+'<br>n='+a.length);
+  data.push({type:'bar',x:[i],y:[mean(a.map(r=>r.v[key]))],marker:{color:color(o.g)},opacity:.4,showlegend:false});
+  data.push({type:'scatter',mode:'markers',x:a.map((_,j)=>i+((j*.61803399)%1-.5)*.25),y:a.map(r=>r.v[key]),text:a.map(r=>esc(r.f.name)),customdata:a.map(r=>({fedRecording:r.f.name})),marker:{color:color(o.g),size:8,opacity:.75},showlegend:false,hovertemplate:'%{text}<br>%{y:.3g}<extra></extra>'});
  }
- const test=recordingGroupTest(points);plot(id,data,'',label,{height:300,margin:{l:65,r:15,t:test?48:20,b:65},xaxis:{tickmode:'array',tickvals:ticks,ticktext:names,showgrid:false,automargin:true},...extra,annotations:barTestAnnotations(test,false)});
+ const test=recordingGroupTest(records.map(r=>({y:r.v[key],f:[group(r.f,gx),group(r.f,gh)]})));plot(id,data,'',label,{height:300,margin:{l:65,r:15,t:test?48:20,b:65},xaxis:{tickmode:'array',tickvals:ticks,ticktext:names,showgrid:false,automargin:true},...extra,annotations:barTestAnnotations(test,false)});
 }
 function dynamicsCurve(id,records,x,get,labelX,labelY,extra={}){
  const {shadedCI=false,observedDash,...layout}=extra,traces=[];

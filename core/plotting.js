@@ -110,13 +110,13 @@ function observationPlotCode(id,info,layout){
  const list=values=>'['+values.map(py).join(', ')+']';
  const plain=v=>String(v?.text??v??'').replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]*>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'");
  const ungrouped=info.rows.every(r=>!r.group||r.group==='Unassigned'||r.group==='All');
- const columns=['filename',...(info.unit==='Mouse'?['mouse_id','recording_count']:[]),...(!ungrouped?['group']:[]),...(info.paired?['phase']:[]),...(info.daily?['day','hours']:[]),'value'];
+ const columns=['filename',...(!ungrouped?['group']:[]),...(info.paired?['phase']:[]),...(info.daily?['day','hours']:[]),'value'];
  if(info.secondary&&info.rows.some(r=>r[info.secondary]&&r[info.secondary]!=='Unassigned'&&r[info.secondary]!=='All'))columns.push(info.secondary);
  const metric=plain(info.label||layout.yaxis?.title)||'value';
  const metricColumn=columns.filter(k=>k!=='value').includes(metric)?metric+' (value)':metric;
  const headers=columns.map(k=>k==='value'?metricColumn:k);
  const lines=['# FEDViz: '+id,'import pandas as pd','import matplotlib.pyplot as plt','import seaborn as sns','','df = [','    # '+headers.join(', ').replace(/[\r\n]+/g,' ')];
- for(const row of info.rows)lines.push('    ('+columns.map(k=>k==='value'&&Number.isFinite(row[k])&&!info.daily&&info.unit!=='Mouse'?row[k].toFixed(2):py(row[k])).join(', ')+'),');
+ for(const row of info.rows)lines.push('    ('+columns.map(k=>k==='value'&&Number.isFinite(row[k])&&!info.daily?row[k].toFixed(2):py(row[k])).join(', ')+'),');
  lines.push(']','df = pd.DataFrame(df, columns='+list(headers)+')','','sns.set_theme(style="ticks")','fig, ax = plt.subplots(figsize=(6, 4))');
  if(info.daily){
   if(ungrouped){lines.push('sns.barplot(data=df, x="day", y='+py(metricColumn)+', color='+py(info.colors[0]||'#38ad86')+', errorbar="se", capsize=0.08, alpha=0.75, ax=ax)');if(info.showRaw)lines.push('sns.stripplot(data=df, x="day", y='+py(metricColumn)+', color="gray", alpha=0.5, ax=ax)')}
@@ -178,7 +178,7 @@ function plotWithCode(id,data,layout,config={},exportData=null){
    const p=ev.points?.[0];if(!p)return;
    const name=p.customdata?.fedRecording,f=typeof name==='string'?files.find(r=>r.name===name):null;
    const id=f?String(f.meta.Mouse_ID||f.meta.id||f.name.split(/[\\/]/).pop().replace(/\.csv$/i,'')):String(p.customdata?.mouseID||'');
-   if(id){note.textContent=id+(finite(p.y)?' · '+fmt(p.y):'')+(p.customdata?.recordingCount>1?' · '+p.customdata.recordingCount+' recordings':'');return}
+   if(id){note.textContent=id+(finite(p.y)?' · '+fmt(p.y):'');return}
    if(node.id==='selectionDurationHistogram'&&Array.isArray(p.customdata)){note.textContent=fmt(p.customdata[0])+'–'+fmt(p.customdata[1])+' · '+fmt(p.y)+' files';return}
    const trace=p.data||{},label=trace.name&&!/^trace \d+$/.test(trace.name)?trace.name:'';
    note.textContent=[label,fmt(p.x),fmt(p.y)].filter(Boolean).join(' · ');
