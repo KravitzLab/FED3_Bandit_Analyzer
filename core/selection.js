@@ -314,7 +314,11 @@ function slicer(){
   $('shortCount').textContent=notes.length?notes.join(' · '):'';
   selectionRawPreview(fs,retained.map(p=>p.f));
   const hist=$('selectionDurationHistogram'),lengths=all.map(p=>p.minutes/60).filter(v=>finite(v)&&v>=0),cut=modeTime()?slice.timeN:null;
-  if(lengths.length){Plotly.react(hist,[{type:'histogram',x:lengths,nbinsx:12,marker:{color:'#7796bb'},hovertemplate:'%{x} h · %{y} files<extra></extra>'}],{height:155,title:{text:'Recording lengths (before filtering)',font:{size:12}},margin:{l:40,r:10,t:32,b:35},showlegend:false,bargap:.08,xaxis:{title:'Hours',showgrid:false},yaxis:{title:'Files',rangemode:'tozero',dtick:1,showgrid:false},shapes:finite(cut)?[{type:'line',xref:'x',yref:'paper',x0:cut,x1:cut,y0:0,y1:1,line:{color:'#b76b6b',dash:'dash',width:1.5}}]:[],font:{size:10}},{responsive:true,displayModeBar:false,displaylogo:false})}else hist.textContent='No valid recording lengths.';
+  if(lengths.length){
+   const min=Math.min(...lengths),max=Math.max(...lengths),lo=min===max?Math.max(0,min-.5):min,hi=min===max?max+.5:max,w=(hi-lo)/20,counts=Array(20).fill(0),centers=counts.map((_,i)=>lo+(i+.5)*w);
+   for(const v of lengths)counts[Math.max(0,Math.min(19,Math.floor((v-lo)/w)))]++;
+   Plotly.react(hist,[{type:'bar',orientation:'v',x:centers,y:counts,width:w*.94,marker:{color:'#7796bb'},customdata:centers.map((_,i)=>[lo+i*w,lo+(i+1)*w]),hovertemplate:'%{customdata[0]:.2f}–%{customdata[1]:.2f} h · %{y} files<extra></extra>'}],{height:210,margin:{l:42,r:10,t:8,b:42},showlegend:false,xaxis:{title:'Recording duration (hours)',type:'linear',showgrid:false},yaxis:{title:'Files',type:'linear',rangemode:'tozero',tickformat:'d',nticks:5,showgrid:false},shapes:finite(cut)?[{type:'line',xref:'x',yref:'paper',x0:cut,x1:cut,y0:0,y1:1,line:{color:'#b76b6b',dash:'dash',width:1.5}}]:[],font:{size:11}},{responsive:true,displayModeBar:false,displaylogo:false})
+  }else hist.textContent='No valid recording lengths.';
 
   const totalMinutes=fs.reduce((s,f)=>s+(finite(profile(f).minutes)?profile(f).minutes:0),0),keptMinutes=durations.reduce((s,v)=>s+Math.max(0,v),0),totalTrials=fs.reduce((s,f)=>s+profile(f).trials,0),keptTrials=retained.reduce((s,p)=>s+p.trials,0);
   $('selectionRawRetention').textContent=(totalMinutes>0?Math.min(100,100*keptMinutes/totalMinutes).toFixed(1)+'% of recording time retained':'')+(totalTrials>0?' · '+(100*keptTrials/totalTrials).toFixed(1)+'% of trials retained':'');
