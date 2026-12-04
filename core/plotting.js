@@ -174,4 +174,28 @@ function plotWithCode(id,data,layout,config={},exportData=null){
   };
  }
 
-function inspectRecordingPoint(name){const f=files.find(r=>r.name===name);if(!f)return;const dialog=$('recordingInspector'),panel=$('recordingInspectorPlot');$('recordingInspectorTitle').textContent=f.name;const scoped=qcSlice(f);$('recordingInspectorMeta').textContent=Object.entries(f.meta).map(([k,v])=>k+': '+v).join(' · ');$('recordingInspectorDuration').textContent='Retained duration: '+(profile(scoped).minutes/60).toFixed(2)+' h';$('recordingInspectorWarnings').textContent=investigationWarnings(f).map(w=>w.slice(0,2).join(' · ')).join(' | ');for(const p of panel.querySelectorAll('.js-plotly-plot'))Plotly.purge(p);panel.replaceChildren();if(!dialog.open)dialog.showModal();investigationPlot(f,'Recording overview',panel)}
+function inspectRecordingPoint(name){
+ const f=files.find(r=>r.name===name);if(!f)return;
+ const dialog=$('recordingInspector'),panel=$('recordingInspectorPlot');
+ $('recordingInspectorTitle').textContent=f.name.split(/[\\/]/).pop();
+ for(const p of panel.querySelectorAll('.js-plotly-plot'))Plotly.purge(p);panel.replaceChildren();
+ if(!dialog.open)dialog.showModal();
+ const a=qcSlice(f).rows.filter(r=>finite(r.t)),beam=isBeam(f);
+ if(!a.length){panel.textContent='No valid timestamps.';return}
+ const start=Math.min(...a.map(r=>r.t)),span=Math.max(...a.map(r=>r.t))-start,unit=span>48*3600000?86400000:3600000;
+ const x=[],y=[],jams=[],jamY=[],shapes=[];let count=0,prev=null;
+ for(const r of a){
+  const t=(r.t-start)/unit;
+  if(prev!==null&&r.t-prev>28800000){shapes.push({type:'rect',xref:'x',yref:'paper',x0:(prev-start)/unit,x1:t,y0:0,y1:1,fillcolor:'rgba(220,150,55,.23)',line:{width:0},layer:'below'});x.push(t);y.push(null)}
+  if(r.e==='Pellet')count++;
+  const v=beam?(finite(r.activity)?r.activity*100:null):count;
+  x.push(t);y.push(v);
+  if(!beam&&finite(r.mt)&&r.mt>50){jams.push(t);jamY.push(v)}
+  prev=r.t;
+ }
+ const traces=[{type:'scatter',mode:'lines',x,y,line:{color:'#7796bb',width:2,shape:beam?'linear':'hv'},name:beam?'Activity':'Pellets',showlegend:false,connectgaps:false}];
+ if(jams.length)traces.push({type:'scatter',mode:'markers',x:jams,y:jamY,name:'Potential jam',marker:{color:'#d66b6b',size:8,symbol:'diamond'},hovertemplate:'Potential pellet jam<extra></extra>'});
+ if(shapes.length)traces.push({type:'scatter',mode:'markers',x:[null],y:[null],name:'Gap >8 h',marker:{color:'#dca037',symbol:'square',size:9}});
+ const node=document.createElement('div');panel.append(node);
+ Plotly.newPlot(node,traces,{height:260,margin:{l:55,r:12,t:12,b:45},showlegend:!!(jams.length||shapes.length),legend:{orientation:'h',x:0,y:1.06,font:{size:10}},xaxis:{title:unit===86400000?'Days':'Hours',showgrid:false},yaxis:{title:beam?'Activity (%)':'Pellets',rangemode:'tozero',showgrid:false},shapes,font:{size:11}},{responsive:true,displayModeBar:false,displaylogo:false});
+}
