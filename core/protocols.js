@@ -32,7 +32,9 @@ function reconcileProtocols(){
  select.dataset.protocols=JSON.stringify(options);
  select.setAttribute('aria-valuetext',selectedProtocol||'Choose session type');
  $('protocolSlider').hidden=counts.size<2;
- $('protocolSlider').style.width=Math.max(130,Math.max(1,options.length-1)*96+34)+'px';
+ $('protocolSlider').style.width='100%';
+ $('protocolSlider').style.setProperty('--protocol-count',Math.max(2,options.length));
+ $('protocolTicks').style.gridTemplateColumns='repeat('+Math.max(2,options.length)+',minmax(0,1fr))';
  $('protocolTicks').innerHTML=options.map((p,i)=>'<button type="button" class="protocol-tick'+(p===selectedProtocol?' selected':'')+'" data-protocol-index="'+i+'" aria-pressed="'+(p===selectedProtocol)+'">'+(esc(p)+' <small>('+counts.get(p)+')</small>')+'</button>').join('');
  $('protocolTicks').querySelectorAll('button').forEach(b=>b.onclick=()=>{select.value=b.dataset.protocolIndex;select.dispatchEvent(new Event('change'))});
  const message=$('protocolMessage');message.classList.toggle('protocol-warning',selectedProtocol.startsWith('Bandit mixed')||selectedProtocol==='Unknown');
