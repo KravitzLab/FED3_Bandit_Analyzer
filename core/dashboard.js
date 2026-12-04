@@ -4,6 +4,7 @@ function metricPreferenceKey(){const mode=protocolMode();return view==='Correlat
 function dashboard(){resetColorLookup();invalidateMetadataMetrics();stopQCPlots();$('body').querySelectorAll('.js-plotly-plot').forEach(el=>Plotly.purge(el));
  const analysis=view==='Analysis'||view==='Correlational analyses'||view==='PCA'||view==='Circadian'||view==='Daily Analysis'||view==='Meal analysis'||view==='Learning'||view==='Reinforcement Learning'||view==='Stats';if(analysis)$('summary').textContent='';else updateSummary();
  for(const id of ['pngZip','pdf','metricsCSV'])$(id).style.display=analysis&&view!=='Stats'?'':'none';
+ $('undoQC').hidden=view!=='Quality Control';updateUndoButtons();
  $('exportUpdatedKey').style.display=view==='Quality Control'&&files.length?'':'none';
  $('circCSV').style.display=view==='Circadian'?'':'none';$('circCSV').disabled=true;
  if(!files.length){$('body').innerHTML='<p>Upload recordings or load the synthetic sample to begin.</p>';for(const id of ['pngZip','pdf','metricsCSV'])$(id).disabled=true;return}
