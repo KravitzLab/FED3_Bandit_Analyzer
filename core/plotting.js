@@ -230,9 +230,9 @@ function inspectRecordingPoint(name){
  if(shapes.length)traces.push({type:'scatter',mode:'markers',x:[null],y:[null],name:'Gap >8 h',marker:{color:'#dca037',symbol:'square',size:9}});
  const gapCount=shapes.length;shapes.unshift(...previewNightShapes(start,start+span,unit));
  const reference=beam?mean(a.map(r=>r.activity).filter(finite))*100:count;
- if(span>0&&finite(reference))traces.unshift(previewMeanTrace(span/unit,reference,beam?'Mean activity':'Mean pellet rate'));
+ const hasReference=span>0&&finite(reference);
+ if(hasReference)traces.unshift({...previewMeanTrace(span/unit,reference,beam?'Mean activity':'Mean pellet rate'),name:beam?'Mean activity':'Average pellet rate',showlegend:true});
  const node=document.createElement('div');panel.append(node);
- Plotly.newPlot(node,traces,{height:190,margin:{l:48,r:10,t:22,b:35},showlegend:!!(jams.length||gapCount),legend:{orientation:'h',x:0,y:1.06,font:{size:10}},xaxis:{title:unit===86400000?'Days':'Hours',showgrid:false},yaxis:{title:beam?'Activity (%)':'Pellets',rangemode:'tozero',showgrid:false},shapes,font:{size:11}},{responsive:true,displayModeBar:false,displaylogo:false});
- inspectorReference(panel,span>0&&finite(reference)?(beam?'Dashed: mean activity':'Dashed: average pellet rate'):'');
+ Plotly.newPlot(node,traces,{height:190,margin:{l:48,r:10,t:22,b:35},showlegend:!!(hasReference||jams.length||gapCount),legend:{orientation:'h',x:1,xanchor:'right',y:1.02,yanchor:'bottom',bgcolor:'rgba(0,0,0,0)',font:{size:9,color:'#9299a5'}},xaxis:{title:unit===86400000?'Days':'Hours',showgrid:false},yaxis:{title:beam?'Activity (%)':'Pellets',rangemode:'tozero',showgrid:false},shapes,font:{size:11}},{responsive:true,displayModeBar:false,displaylogo:false});
  const warnings=investigationWarnings(f);if(warnings.length){const note=document.createElement('div');note.className='inspector-qc-warnings';note.textContent=warnings.map(w=>w[0]+': '+w[1]).join(' · ');panel.append(note)}
 }
