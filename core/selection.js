@@ -355,18 +355,18 @@ function slicer(){
    : '';
   if($('blockTrimNote')){const eligibleBlocks=fs.filter(f=>isBandit(f)||isPR1(f)),changed=eligibleBlocks.filter(f=>sliceRows(f).length<rawSliceRows(f).length).length,missing=eligibleBlocks.filter(f=>!f.rows.some(r=>finite(r.bpc))).length;$('blockTrimNote').textContent=(!slice.omitInitialBlock&&!slice.omitFinalBlock?'':changed+' recordings trimmed at the selected window edges.')+(missing?' '+missing+' recordings lack block counters and are left unchanged.':'')+(eligibleBlocks.some(isPR1)?' PR1 demand fits require completed runs.':'')}
   const notes=[],qcExcluded=windowEligible.length-eligible.length;if(qcExcluded)notes.push(qcExcluded+' '+(qcExcluded===1?'recording excluded':'recordings excluded')+' by Quality Control');if(!beam&&qc.excludeRTC&&candidates.length<selectedFiles().length)notes.push((selectedFiles().length-candidates.length)+' files excluded for possible RTC issues');const limits=[...(modeTime()?[slice.timeN+' hours']:[]),...(modeTrials()?[slice.trialN+' trials']:[])];
-  let shortCount=0,noStart=0;
+  let shortCount=0,noStart=0,otherWindow=0;
   for(const f of fs){
+   const p=profile(f),{start,end}=alignedBounds(f),anchor=syncEnd(f)?end:start;
+   // Check the actual alignment point independently of window length and block trimming.
+   if(aligned&&(!finite(anchor)||!finite(p.first)||!finite(p.last)||anchor<p.first||anchor>p.last)){noStart++;continue}
    if(meetsWindow(f,true))continue;
-   const p=profile(f),{start,end}=alignedBounds(f),valid=finite(start)&&finite(end);
-   const minutes=valid?Math.max(0,(Math.min(end,p.last)-Math.max(start,p.first))/60000):NaN;
-   const trials=modeTrials(f)?profile(qcSlice(f)).trials:p.trials;
-   const tooShort=(modeTime()&&valid&&minutes<60*slice.timeN)||(modeTrials(f)&&trials<slice.trialN);
-   if(tooShort)shortCount++;
-   else if(aligned)noStart++;
+   if(limits.length)shortCount++;
+   else otherWindow++;
   }
-  if(limits.length&&shortCount)notes.push(shortCount+' '+(shortCount===1?'recording falls':'recordings fall')+' short of the requested window ('+limits.join(', ')+')');
-  if(aligned&&noStart)notes.push(noStart+' '+(noStart===1?'file does':'files do')+' not cover the selected alignment time');
+  if(shortCount)notes.push(shortCount+' '+(shortCount===1?'recording has':'recordings have')+' less usable data than requested ('+limits.join(', ')+')');
+  if(noStart)notes.push(noStart+' '+(noStart===1?'recording does':'recordings do')+' not span the selected alignment time');
+  if(otherWindow)notes.push(otherWindow+' '+(otherWindow===1?'recording does':'recordings do')+' not meet the full-window requirements');
   $('shortCount').textContent=notes.length?notes.join(' · '):'';
   selectionRawPreview(fs,retained.map(p=>p.f));
   const hist=$('selectionDurationHistogram'),lengths=all.map(p=>p.minutes/60).filter(v=>finite(v)&&v>=0),cut=modeTime()?slice.timeN:null;
