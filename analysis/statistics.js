@@ -26,7 +26,7 @@ function barTest(samples) {
     p = jStat.ibeta(d2/(d2+d1*f),d2/2,d1/2);
   }
   if (!Number.isFinite(p)) return unavailable('undefined');
-  const pLabel = p < 0.0001 ? 'p < 0.0001' : 'p = ' + Number(p.toPrecision(3));
+  const pLabel = p < 0.001 ? 'p < 0.001' : 'p = ' + p.toFixed(3);
   return {label: name + ' · ' + pLabel, name, p, pLabel};
 }
 const chanceLine={type:'line',xref:'paper',x0:0,x1:1,yref:'y',y0:0.5,y1:0.5,line:{color:'#bfc3c8',width:1,dash:'dash'}};
