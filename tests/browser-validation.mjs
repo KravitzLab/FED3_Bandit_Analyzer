@@ -97,6 +97,16 @@ try{
   }catch(e){await page.screenshot({path:'test-results/tasks-failure.png',fullPage:true});throw e}
   finally{await context.close()}
  });
+ await check('Partial block help opens on tap and keyboard',async()=>{
+  const {page,context,errors}=await fresh(390,844);
+  try{
+   await page.locator('#loadSampleData').click();await page.waitForFunction(()=>files.length===40);await tab(page,'Data Selection');
+   const help=page.locator('.selection-block-options .meal-warning-help');await help.click();
+   assert.ok(await page.locator('#inlineHelpDialog').isVisible());assert.match(await page.locator('#inlineHelpBody').textContent(),/Leave both unchecked/);
+   await page.locator('#inlineHelpDialog button').click();await help.focus();await help.press('Enter');assert.ok(await page.locator('#inlineHelpDialog').isVisible());
+   assert.deepEqual(errors,[]);
+  }finally{await context.close()}
+ });
  await check('Hover readout and click-to-open recording inspector',async()=>{
   const {page,context,errors}=await fresh();
   try{
