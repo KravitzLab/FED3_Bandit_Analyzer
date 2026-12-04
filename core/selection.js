@@ -267,6 +267,15 @@ function selectionRawPreview(fs,eligible){
  }else Plotly.react(el,traces,layout,config);
 }
 
+// Choose readable ticks without widening the histogram's existing padded range.
+function durationHistogramTicks(lo,hi,preferred){
+ const span=hi-lo;if(!finite(span)||span<=0)return [lo,hi];
+ let step=preferred;
+ const count=()=>Math.floor(hi/step+1e-9)-Math.ceil(lo/step-1e-9)+1;
+ if(count()<2){const target=span/3,power=10**Math.floor(Math.log10(target));step=[1,2,2.5,5,10].map(x=>x*power).filter(x=>x<=target).at(-1)||power;}
+ const ticks=[];for(let i=Math.ceil(lo/step-1e-9);i<=Math.floor(hi/step+1e-9)&&ticks.length<100;i++)ticks.push(+((i*step).toPrecision(12)));
+ return ticks.length>=2?ticks:[lo,hi];
+}
 function slicer(){
  const beam=beamOnly(),candidates=beam?beamSelectedCohort().recordings:selectedFiles().filter(f=>!qc.excludeRTC||!rtcIssues(f).length),fs=beam?candidates:candidates.filter(f=>!(overrides.get(f.name)??keyExcludes(f))),all=candidates.map(profile);
  const nt=maximum(all.map(p=>p.trials),1),hours=maximum(all.map(p=>p.minutes/60),0.01);
@@ -366,7 +375,7 @@ function slicer(){
    const pad=Math.max((max-min)*.25,max===min?Math.max(1,max*.05):0),axisLo=Math.max(0,Math.min(lo,min-pad,finite(cut)?cut:lo)),axisHi=Math.max(hi,max+pad,finite(cut)?cut:hi);
    for(const v of lengths)counts[Math.max(0,Math.min(nBins-1,Math.floor((v-lo)/w)))]++;
    const days=max>70,unit=days?24:1,tickStep=days?Math.max(1,Math.ceil((axisHi-axisLo)/24/6)):max>48?24:12;
-   Plotly.react(hist,[{type:'bar',orientation:'v',x:centers.map(v=>v/unit),y:counts,width:w*.94/unit,marker:{color:'#7796bb'},customdata:centers.map((_,i)=>[(lo+i*w)/unit,(lo+(i+1)*w)/unit]),hovertemplate:'%{customdata[0]:.2f}–%{customdata[1]:.2f} '+(days?'days':'h')+' · %{y} files<extra></extra>'}],{height:210,margin:{l:42,r:10,t:8,b:42},showlegend:false,xaxis:{title:'Recording duration ('+(days?'days':'hours')+')',type:'linear',tickmode:'linear',tick0:0,dtick:tickStep,range:[axisLo/unit,axisHi/unit],showgrid:false},yaxis:{title:beam?'Mice':'Files',type:'linear',rangemode:'tozero',tickformat:'d',nticks:5,showgrid:false},shapes:finite(cut)?[{type:'line',xref:'x',yref:'paper',x0:cut/unit,x1:cut/unit,y0:0,y1:1,line:{color:'#b76b6b',dash:'dash',width:1.5}}]:[],font:{size:11}},{responsive:true,displayModeBar:false,displaylogo:false})
+   Plotly.react(hist,[{type:'bar',orientation:'v',x:centers.map(v=>v/unit),y:counts,width:w*.94/unit,marker:{color:'#7796bb'},customdata:centers.map((_,i)=>[(lo+i*w)/unit,(lo+(i+1)*w)/unit]),hovertemplate:'%{customdata[0]:.2f}–%{customdata[1]:.2f} '+(days?'days':'h')+' · %{y} files<extra></extra>'}],{height:210,margin:{l:42,r:10,t:8,b:42},showlegend:false,xaxis:{title:'Recording duration ('+(days?'days':'hours')+')',type:'linear',tickmode:'array',tickvals:durationHistogramTicks(axisLo/unit,axisHi/unit,tickStep),range:[axisLo/unit,axisHi/unit],showgrid:false},yaxis:{title:beam?'Mice':'Files',type:'linear',rangemode:'tozero',tickformat:'d',nticks:5,showgrid:false},shapes:finite(cut)?[{type:'line',xref:'x',yref:'paper',x0:cut/unit,x1:cut/unit,y0:0,y1:1,line:{color:'#b76b6b',dash:'dash',width:1.5}}]:[],font:{size:11}},{responsive:true,displayModeBar:false,displaylogo:false})
   }else hist.textContent='No valid recording lengths.';
 
   const totalMinutes=fs.reduce((s,f)=>s+(finite(profile(f).minutes)?profile(f).minutes:0),0),keptMinutes=durations.reduce((s,v)=>s+Math.max(0,v),0),totalTrials=fs.reduce((s,f)=>s+profile(f).trials,0),keptTrials=retained.reduce((s,p)=>s+p.trials,0);
