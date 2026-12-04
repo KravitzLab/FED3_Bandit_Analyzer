@@ -9,6 +9,16 @@ function keyMatches(f,entries,recordings){
   if(recordings.filter(other=>stem(other.name)===base).length>1)return null;
   return hits;
  }
+ // BEAM daily exports append YYYYMMDDHH to a stable recording name.
+ // Only a unique, explicit key filename may associate daily files with a mouse.
+ if(isBeam(f)){
+  const dailyBase=v=>stem(v).replace(/_20\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?:[01]\d|2[0-3])$/,'');
+  const stable=dailyBase(f.name);
+  if(stable!==base){
+   hits=entries.filter(k=>k.filename&&stem(k.filename)===stable);
+   if(hits.length)return hits;
+  }
+ }
  const ids=entries.filter(k=>!k.filename&&(k.id||k.Mouse_ID));
  const token=k=>String(k.Mouse_ID||k.id||'').trim().toLowerCase();
  const known=[f.meta.Mouse_ID,f.meta.id].map(x=>String(x||'').trim().toLowerCase()).filter(Boolean);

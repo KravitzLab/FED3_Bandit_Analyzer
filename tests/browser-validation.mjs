@@ -153,6 +153,18 @@ try{
    assert.deepEqual(errors,[]);
   }finally{await context.close()}
  });
+ await check('BEAM dated source files match a single undated key row',async()=>{
+  const {page,context}=await fresh();
+  try{
+   const result=await page.evaluate(()=>{
+    const mk=(name)=>({name,sessionType:'BEAM',meta:{Mouse_ID:''}});
+    const a=mk('BEAM_data.zip/C131_M1_BEAM001_2026101900.csv'),b=mk('BEAM_data.zip/C131_M1_BEAM001_2026102000.csv'),c=mk('BEAM_data.zip/C138_F2_BEAM001_2026102400.csv');
+    const entries=[{filename:'C131_M1_BEAM001.csv',Mouse_ID:'10'},{filename:'C138_F2_BEAM001.csv',Mouse_ID:'4'}],recordings=[a,b,c];
+    return {ids:recordings.map(f=>keyMatches(f,entries,recordings)?.map(k=>k.Mouse_ID)),ambiguous:keyMatches(a,[...entries,{...entries[0],Mouse_ID:'99'}],recordings)?.length,fed:keyMatches({...a,sessionType:'Bandit'},entries,recordings)?.length};
+   });
+   assert.deepEqual(result.ids,[['10'],['10'],['4']]);assert.equal(result.ambiguous,2);assert.equal(result.fed,0);
+  }finally{await context.close()}
+ });
  await check('Mobile recording inspector',async()=>{
   const {page,context,errors}=await fresh(390,844);
   try{
