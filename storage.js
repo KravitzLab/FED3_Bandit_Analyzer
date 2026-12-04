@@ -65,7 +65,7 @@ function updateDatasetButtons(){
  $('uploadActionsDivider').hidden=!files.length&&!datasetAvailable;
 }
 function datasetNotice(message){const el=$('datasetCacheStatus');el.textContent=message;el.title=message;$('lastDatasetRow').hidden=!!files.length||(!datasetAvailable&&!message);}
-function describeLastDataset(state){const sources=state.sources?.length?state.sources:state.meta?.map(m=>m.name)||[];const names=sources.map(n=>String(n).split(/[\\/]/).pop());const name=names[0]||'Dataset';return 'Last used: '+name+(names.length>1?' + '+(names.length-1)+' more':'')+', '+state.count+' '+(state.count===1?'file':'files')+'.';}
+function describeLastDataset(state){const sources=state.sources?.length?state.sources:state.meta?.map(m=>m.name)||[];const names=sources.map(n=>String(n).split(/[\\/]/).pop());const name=names[0]||'Dataset';return name+(names.length>1?' + '+(names.length-1)+' more':'')+', '+state.count+' '+(state.count===1?'file':'files')+'.';}
 function metadataSnapshot(id){
  return {id,selectedProtocol,key:key.map(k=>({...k})),keyMsg,meta:files.map(f=>({name:f.name,meta:{...f.meta},status:f.status})),overrides:[...overrides],duplicateExclusions:[...duplicateReviewExclusions],sources:[...loadedSources],count:files.length};
 }
