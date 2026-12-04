@@ -176,7 +176,7 @@ function inspect(){
  if(nonSwitchingOnly())$('qSwitch').disabled=true;
  const drawQC=f=>{const i=files.indexOf(f);perfCounts.qcPlots++;
  if(isPR1(f)){prQCPlot(f,'trace'+i,sharedHours);return}
- if(isBeam(f)){const a=qcSlice(f).rows.filter(r=>finite(r.t)),start=profile(qcSlice(f)).first;Plotly.newPlot('trace'+i,[{x:a.map(r=>(r.t-start)/3600000),y:a.map(r=>r.activity),mode:'lines',line:{color:color(group(f,gx)),width:1}}],{height:98,margin:{t:3,l:36,r:5,b:23},showlegend:false,xaxis:{title:'Hours',range:[0,sharedHours]},yaxis:{title:'Activity (%)',range:[0,100]},font:{size:9}},{responsive:true,displayModeBar:false});return}
+ if(isBeam(f)){const a=qcSlice(f).rows.filter(r=>finite(r.t)),start=profile(qcSlice(f)).first;Plotly.newPlot('trace'+i,[{x:a.map(r=>(r.t-start)/3600000),y:a.map(r=>r.activity),mode:'lines',line:{color:color(group(f,gx)),width:1}}],{height:98,margin:{t:3,l:36,r:5,b:23},showlegend:false,xaxis:{title:'Hours',range:[0,sharedHours]},yaxis:{title:'Activity (%)',rangemode:'tozero',autorange:true},font:{size:9}},{responsive:true,displayModeBar:false});return}
  if(isFreeFeed(f)){
   const rows=qcSlice(f).rows.filter(r=>finite(r.t)),start=profile(qcSlice(f)).first;
   let count=0;const x=[],y=[];
