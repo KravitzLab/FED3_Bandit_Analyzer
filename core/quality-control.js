@@ -66,26 +66,29 @@ function qcWarnings(f){const warnings=[],seen=new Set(),a=qcSlice(f).rows;let du
 const investigationCache=new WeakMap();
 function investigationWarnings(f){const selected=qcSlice(f),old=investigationCache.get(f);if(old&&old.rows===selected.rows)return old.warnings;const warnings=computeInvestigationWarnings(f);investigationCache.set(f,{rows:selected.rows,warnings});return warnings}
 function computeInvestigationWarnings(f){
- const rtc=rtcIssues(f);f=qcSlice(f);
+ const rtc=rtcIssues(f),original=f.rows;f=qcSlice(f);
+ const rowNumbers=new Map(original.map((r,i)=>[r,i+2]));const locations={invalid:[],backward:[],gap:[],reset:[],jam:[],prob:[]};let previousRow;
  const out=[],last={},counts={lc:0,rc:0,pc:0};
  let prev=NaN,gaps=0,maxGap=0,jams=0,maxMotor=0,valid=0,subminute=0,backward=0;
  for(const r of f.rows){
-  if(finite(r.t)){valid++;if(r.t%60000!==0)subminute++;if(finite(prev)&&r.t<prev)backward++;if(finite(prev)&&r.t-prev>28800000){gaps++;maxGap=Math.max(maxGap,r.t-prev)}prev=r.t}
-  for(const k of ['lc','rc','pc'])if(finite(r[k])){if(finite(last[k])&&r[k]<last[k])counts[k]++;last[k]=r[k]}
-  if(finite(r.mt)&&r.mt>50){jams++;maxMotor=Math.max(maxMotor,r.mt)}
+  if(finite(r.t)){valid++;if(r.t%60000!==0)subminute++;if(finite(prev)&&r.t<prev){backward++;locations.backward.push(rowNumbers.get(previousRow),rowNumbers.get(r))}if(finite(prev)&&r.t-prev>28800000){gaps++;maxGap=Math.max(maxGap,r.t-prev);locations.gap.push(rowNumbers.get(previousRow),rowNumbers.get(r))}prev=r.t;previousRow=r}else locations.invalid.push(rowNumbers.get(r));
+  if(choice(r)&&r.probConflict)locations.prob.push(rowNumbers.get(r));
+  for(const k of ['lc','rc','pc'])if(finite(r[k])){if(finite(last[k])&&r[k]<last[k]){counts[k]++;locations.reset.push(rowNumbers.get(r))}last[k]=r[k]}
+  if(finite(r.mt)&&r.mt>50){jams++;maxMotor=Math.max(maxMotor,r.mt);locations.jam.push(rowNumbers.get(r))}
  }
  if(rtc.length)out.push(['Possible RTC issue',rtc.join('; ')]);
- const inconsistent=f.rows.filter(r=>choice(r)&&r.probConflict).length;if(inconsistent)out.push(['Probability disagreement',inconsistent+' choice events disagree with recorded high-probability side']);
- if(gaps)out.push(['Recording gaps',gaps+' >8 h; longest '+(maxGap/3600000).toFixed(1)+' h']);
+ const inconsistent=f.rows.filter(r=>choice(r)&&r.probConflict).length;if(inconsistent)out.push(['Probability disagreement',inconsistent+' choice events disagree with recorded high-probability side',locations.prob]);
+ if(gaps)out.push(['Recording gaps',gaps+' >8 h; longest '+(maxGap/3600000).toFixed(1)+' h',locations.gap]);
  
- if(valid<f.rows.length)out.push(['Invalid timestamps',(f.rows.length-valid)+' unreadable timestamps']);if(backward)out.push(['Invalid timestamps',backward+' backward timestamps']);
+ if(valid<f.rows.length)out.push(['Invalid timestamps',(f.rows.length-valid)+' unreadable timestamps',locations.invalid]);if(backward)out.push(['Invalid timestamps',backward+' backward timestamps',locations.backward]);
  const resets=[['lc','Left'],['rc','Right'],['pc','Pellet']].filter(([k])=>counts[k]).map(([k,n])=>n+' '+counts[k]);
- if(resets.length)out.push(['Counter resets',resets.join(', ')]);
- if(jams)out.push(['Potential pellet jam',jams+' events >50; max '+maxMotor]);
+ if(resets.length)out.push(['Counter resets',resets.join(', '),locations.reset]);
+ if(jams)out.push(['Potential pellet jam',jams+' events >50; max '+maxMotor,locations.jam]);
  if(isBandit(f)){const m=reversalMetrics(f.rows),b=behavior(f.rows);if(m.Bandit_reversals>0&&m.Bandit_reversals_eligible/m.Bandit_reversals<.5)out.push(['Limited reversal coverage',m.Bandit_reversals_eligible+' of '+m.Bandit_reversals+' switches have matched pre/post windows']);if(!finite(b['Win-stay'])||!finite(b['Lose-shift']))out.push(['Limited strategy data','Win-stay or lose-shift undefined']);}
  return out;
 }
 
+function investigationHover(rows){const n=[...new Set((rows||[]).filter(Number.isFinite))].sort((a,b)=>a-b);return n.length?'Inspect spreadsheet rows (header = row 1; blank rows may shift numbering): '+n.slice(0,30).join(', ')+(n.length>30?' … (+'+(n.length-30)+' more)':'')+' — Click to inspect recording':'Click to inspect recording'}
 function investigationPlot(f,reason,el){
  if(isBeam(f)){const node=document.createElement('div');el.replaceChildren(node);beamQCFullPlot(f,node,true);return}
  f=qcSlice(f);
@@ -129,7 +132,7 @@ function bindInvestigationPlots(){
 function investigationList(retained){
  const included=selectedFiles().filter(f=>!excludedFile(f)||overrides.get(f.name)===true||retained.has(f)||failures(f).includes('Possible RTC issue'));
  const flagged=included.map(f=>[f,investigationWarnings(f)]).filter(([f,w])=>w.length);
- return '<section style="margin:8px 0 42px"><h3>Files to investigate ('+flagged.length+' of '+included.length+')'+(flagged.length?'':'. <span class="qc-no-warnings">No warnings detected.</span>')+'</h3>'+(flagged.length?'<div class="scroll"><table><thead><tr><th style="width:44px;text-align:center;padding:4px 6px">Exclude</th><th>Filename</th><th>Warnings (click to inspect graph)</th></tr></thead><tbody>'+flagged.map(([f,w])=>'<tr><td style="vertical-align:middle;text-align:center;padding:4px 6px"><input style="width:12px;height:12px;min-height:0;padding:0;margin:0;vertical-align:middle" type="checkbox" data-qc-exclude="'+files.indexOf(f)+'" aria-label="Exclude '+esc(f.name)+'" '+(excludedFile(f)?'checked ':'')+(failures(f).length?'disabled ':'')+'></td><td>'+esc(f.name)+'</td><td>'+w.map(([reason,detail])=>'<button type="button" class="qc-chip" style="'+qcStyle(reason)+';cursor:pointer" data-investigation="'+files.indexOf(f)+'" data-reason="'+esc(reason)+'" aria-expanded="false" title="Click to inspect recording">'+esc(reason+' · '+detail)+'</button>').join(' ')+'</td></tr><tr hidden><td colspan="3"><div class="investigation-plot" hidden style="width:min(660px,100%);margin:0 0 20px"></div></td></tr>').join('')+'</tbody></table></div>':'')+'</section>';
+ return '<section style="margin:8px 0 42px"><h3>Files to investigate ('+flagged.length+' of '+included.length+')'+(flagged.length?'':'. <span class="qc-no-warnings">No warnings detected.</span>')+'</h3>'+(flagged.length?'<div class="scroll"><table><thead><tr><th style="width:44px;text-align:center;padding:4px 6px">Exclude</th><th>Filename</th><th>Warnings (click to inspect graph)</th></tr></thead><tbody>'+flagged.map(([f,w])=>'<tr><td style="vertical-align:middle;text-align:center;padding:4px 6px"><input style="width:12px;height:12px;min-height:0;padding:0;margin:0;vertical-align:middle" type="checkbox" data-qc-exclude="'+files.indexOf(f)+'" aria-label="Exclude '+esc(f.name)+'" '+(excludedFile(f)?'checked ':'')+(failures(f).length?'disabled ':'')+'></td><td>'+esc(f.name)+'</td><td>'+w.map(([reason,detail,rows])=>'<button type="button" class="qc-chip" style="'+qcStyle(reason)+';cursor:pointer" data-investigation="'+files.indexOf(f)+'" data-reason="'+esc(reason)+'" aria-expanded="false" title="'+esc(investigationHover(rows))+'">'+esc(reason+' · '+detail)+'</button>').join(' ')+'</td></tr><tr hidden><td colspan="3"><div class="investigation-plot" hidden style="width:min(660px,100%);margin:0 0 20px"></div></td></tr>').join('')+'</tbody></table></div>':'')+'</section>';
 }
 function exportKeyRow(f){
  const excluded=excludedFile(f), rs=failures(f), notesKey=Object.keys(f.meta).find(k=>k.trim().toLowerCase()==='notes')||'Notes';
