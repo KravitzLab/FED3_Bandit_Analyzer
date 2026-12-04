@@ -238,7 +238,7 @@ function slicer(){
    const minutes=finite(selected.observedStart)&&finite(selected.alignedEnd)?(selected.alignedEnd-selected.observedStart)/60000:p.minutes;
    return {...p,minutes,hasData:p.trials>0||((isFreeFeed(f)||isFR1(f)||isPR1(f))&&selected.rows.length>0)};
   }).filter(p=>p.hasData);
-  $('sliceCounts').textContent=retained.length+' of '+fs.length+' recordings retained';$('sliceRetention').value=fs.length?retained.length/fs.length:0;$('selectionNext').disabled=!retained.length;
+  $('sliceCounts').textContent=(fs.length-retained.length)+' of '+fs.length+' recordings dropped';$('sliceRetention').value=fs.length?retained.length/fs.length:0;$('selectionNext').disabled=!retained.length;
   const durations=retained.map(p=>p.minutes).filter(finite);
   const averageMinutes=mean(durations);
   const duration=durations.length?(averageMinutes<60?averageMinutes.toFixed(1)+' min':(averageMinutes/60).toFixed(1)+' h'):'';
