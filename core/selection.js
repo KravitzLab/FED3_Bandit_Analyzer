@@ -175,7 +175,7 @@ function slicer(){
  const nt=maximum(all.map(p=>p.trials),1),hours=maximum(all.map(p=>p.minutes/60),0.01);
  const trialMax=Math.max(300,slice.trialN??300,25*Math.ceil(nt/25)),hourMax=Math.max(36,slice.timeN??36,12*Math.ceil(hours/12));
  const firsts=all.map(p=>p.first).filter(finite),shortAlignment=shortAlignmentSummary(selectedFiles());
- const alignmentWarning=shortAlignment.short+' of '+shortAlignment.total+' recordings are shorter than 24 hours. Clock-time alignment may discard much of the data or exclude recordings entirely. We recommend leaving alignment off.';
+ const alignmentWarning=shortAlignment.short+' of '+shortAlignment.total+' recordings are shorter than 24 h. Leave alignment off to avoid data loss.';
  function windowControl(key,title,label,max,step){
   const edge=slice[key+'Edge']??'';
   const options=[['','All'],['First','First'],['Last','Last']].map(([value,text])=>
@@ -189,7 +189,7 @@ function slicer(){
  $('summary').innerHTML='<h2 class="selection-title">Select data</h2>';
  $('body').innerHTML=`
   <div class="selection-layout selection-flow selection-modern">
-   <div class="selection-preview selection-result" role="status"><div><small>Selection preview</small><strong id="sliceCounts"></strong><span id="sliceAverage"></span></div><progress id="sliceRetention" max="1" value="0" aria-label="Fraction of recordings retained"></progress><div class="selection-buttons"><button type="button" id="selectionReset">Reset</button> <button type="button" id="selectionNext">Quality Control →</button></div></div>
+   <div class="selection-preview selection-result" role="status"><div><small>Selection preview</small><strong id="sliceCounts"></strong><span id="sliceAverage"></span></div><progress id="sliceRetention" max="1" value="0" aria-label="Fraction of recordings retained"></progress><div class="selection-buttons"><button type="button" id="selectionReset">Reset all filters</button></div></div>
    <fieldset class="selection-card">
     <legend>Clock alignment</legend>
     <div class="alignment-row">
@@ -238,7 +238,7 @@ function slicer(){
    const minutes=finite(selected.observedStart)&&finite(selected.alignedEnd)?(selected.alignedEnd-selected.observedStart)/60000:p.minutes;
    return {...p,minutes,hasData:p.trials>0||((isFreeFeed(f)||isFR1(f)||isPR1(f))&&selected.rows.length>0)};
   }).filter(p=>p.hasData);
-  $('sliceCounts').textContent=(fs.length-retained.length)+' of '+fs.length+' recordings dropped';$('sliceRetention').value=fs.length?retained.length/fs.length:0;$('selectionNext').disabled=!retained.length;
+  $('sliceCounts').textContent=(fs.length-retained.length)+' of '+fs.length+' recordings dropped';$('sliceRetention').value=fs.length?retained.length/fs.length:0;
   const durations=retained.map(p=>p.minutes).filter(finite);
   const averageMinutes=mean(durations);
   const duration=durations.length?(averageMinutes<60?averageMinutes.toFixed(1)+' min':(averageMinutes/60).toFixed(1)+' h'):'';
@@ -261,8 +261,8 @@ function slicer(){
   if(aligned&&noStart)notes.push(noStart+' '+(noStart===1?'file does':'files do')+' not cover the selected alignment time');
   $('shortCount').textContent=notes.length?notes.join(' · '):'';
  }
- $('selectionReset').onclick=()=>{Object.assign(slice,sliceDefaults,{syncManual:true,syncMode:'ClockTime',syncMinute:1080,syncDay:null,mode:'All data',trialEdge:null,timeEdge:null,omitInitialBlock:false,omitFinalBlock:false,requireFull:false});savePreferences();slicer()};
- $('selectionNext').onclick=()=>{view='Quality Control';savePreferences();render()};
+ $('selectionReset').onclick=()=>{Object.assign(slice,sliceDefaults,{syncManual:true,syncMode:'None',syncMinute:1080,syncDay:null,mode:'All data',trialEdge:null,timeEdge:null,omitInitialBlock:false,omitFinalBlock:false,requireFull:false});savePreferences();slicer()};
+
  function updateMode(){slice.mode=slice.trialEdge?(slice.timeEdge?'Both':'Trials'):(slice.timeEdge?'Time':'All data')}
  $('sliceSync').onchange=e=>{if(e.target.checked&&shortAlignment.many&&!confirm(alignmentWarning+'\n\nAlign anyway?')){e.target.checked=false;return}slice.syncManual=true;slice.syncMode=e.target.checked?'ClockTime':'None';if(syncActive()&&slice.trialEdge&&slice.timeEdge)slice.trialEdge=slice.timeEdge;updateMode();refresh()};
  $('syncMinute').oninput=e=>{slice.syncManual=true;slice.syncMinute=+e.target.value;$('syncMinuteValue').textContent=clockLabel(slice.syncMinute)};
