@@ -31,6 +31,18 @@ function runScientificValidation(){
   test('Circadian start alignment',24,()=> (alignedBounds(aligned).start-T)/H);
   slice.timeEdge='Last';test('Circadian end alignment',48,()=> (alignedBounds(aligned).end-T)/H);
   test('End-aligned 24h interval',[25],()=>sliceRows(aligned).filter(choice).map(r=>(r.t-T)/H));
+  test('Filtered metrics recalculate for every recording in either order',[[2,3],[3,2]],()=>{
+   const oldFiles=files,oldProtocol=selectedProtocol,oldSlice={...slice};
+   try{
+    Object.assign(slice,{mode:'Time',syncMode:'None',timeEdge:'First',timeN:12});
+    const make=(n,name)=>{const f={...rec([row(0,'Startup'),...Array.from({length:n},(_,i)=>row(i+1,'Pellet')),row(18,'Pellet'),row(24,'Status')],name),meta:{Session_type:'Free_feed'},sessionType:'Free_feed'};calc(f);return f};
+    files=[make(2,'FEDViz validation filter A.csv'),make(3,'FEDViz validation filter B.csv')];selectedProtocol='FREE_FEED';
+    const totals=()=>analyzed().map(f=>f.m.Total_pellets),first=totals();
+    // Use fresh records so a prior metrics cache cannot mask an order-dependent failure.
+    files=[make(3,'FEDViz validation filter B.csv'),make(2,'FEDViz validation filter A.csv')];
+    return [first,totals()];
+   }finally{files=oldFiles;selectedProtocol=oldProtocol;Object.assign(slice,oldSlice)}
+  });
   const dt=1/120,dailyRec=(rows)=>({...rec(rows),meta:{Session_type:'FR1'},sessionType:'FR1'});
   const dailyFixture=dailyRec([row(-dt,'Status'),...[dt,6,12,18,24-dt].map(h=>row(h,'Pellet')),row(24+dt,'Status')]);
   Object.assign(slice,{mode:'All data',syncMode:'ClockTime',syncMinute:1080});
