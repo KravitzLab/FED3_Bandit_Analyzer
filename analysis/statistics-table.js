@@ -12,7 +12,7 @@ function statsDatasets(fs){
  if(fs.some(isBandit))add('Analysis',fs.filter(isBandit).map(f=>{const fit=choiceHistory(f.rows);return {f,v:fit?Object.fromEntries(Array.from({length:5},(_,i)=>[['Rewarded_lag_'+(i+1),fit.b[i+1]],['Unrewarded_lag_'+(i+1),fit.b[i+6]]]).flat()):{}}}));
  add('Variability',fs.map(f=>({f,v:variabilityRecord(f)})));
  add('Meal microstructure',fs.filter(secondsOK).map(f=>({f,v:microstructureRecord(f).v})));
- add('Learning',fs.filter(isBandit).map(f=>({f,v:Object.fromEntries(Object.entries(learningRecord(f).v).filter(([k])=>k!=='Learning_peak_window_reversals'))})));
+ {const records=fs.filter(isBandit).map(f=>({f,...learningRecord(f)}));learningCohort(records);add('Learning',records.map(r=>({f:r.f,v:Object.fromEntries(Object.entries(r.v).filter(([k])=>!['Learning_peak_window_reversals','Learning_common_trials','Learning_bin_trials'].includes(k)))})))}
  const daily=fs.map(f=>{const a=dailyRecords(f).map(dailyValues),keys=['Recording_hours',...dailyPlotMetrics];return {f,v:Object.fromEntries(keys.map(k=>[k,mean(a.map(v=>v[k]).filter(finite))]))}});
  add('Daily (mean across days)',daily);
  const metrics=uniq(base.flatMap(o=>Object.keys(o.v))).filter(circMetricSupported);
