@@ -87,7 +87,7 @@ function computeInvestigationWarnings(f){
 }
 
 function investigationPlot(f,reason,el){
- if(isBeam(f)){const a=qcSlice(f).rows.filter(r=>finite(r.t));const node=document.createElement('div');el.replaceChildren(node);Plotly.newPlot(node,[{x:a.map(r=>new Date(r.t)),y:a.map(r=>r.activity),mode:'lines',name:'Activity'}],{height:180,margin:{t:12,l:50,r:12,b:40},yaxis:{title:'Activity (%)'},xaxis:{title:'Time'}},{responsive:true,displayModeBar:false});return}
+ if(isBeam(f)){const a=qcSlice(f).rows.filter(r=>finite(r.t));const node=document.createElement('div');el.replaceChildren(node);Plotly.newPlot(node,[{x:a.map(r=>new Date(r.t)),y:a.map(r=>r.activity),mode:'lines',name:'Activity'}],{height:180,margin:{t:12,l:50,r:12,b:40},yaxis:{title:'Activity (fraction)'},xaxis:{title:'Time'}},{responsive:true,displayModeBar:false});return}
  f=qcSlice(f);
  const rows=f.rows, valid=rows.filter(r=>finite(r.t)), byRow=!valid.length;
  const a=byRow?rows:valid, start=byRow?0:valid.reduce((m,r)=>Math.min(m,r.t),Infinity);
@@ -176,7 +176,7 @@ function inspect(){
  if(nonSwitchingOnly())$('qSwitch').disabled=true;
  const drawQC=f=>{const i=files.indexOf(f);perfCounts.qcPlots++;
  if(isPR1(f)){prQCPlot(f,'trace'+i,sharedHours);return}
- if(isBeam(f)){const a=qcSlice(f).rows.filter(r=>finite(r.t)),start=profile(qcSlice(f)).first;Plotly.newPlot('trace'+i,[{x:a.map(r=>(r.t-start)/3600000),y:a.map(r=>r.activity),mode:'lines',line:{color:color(group(f,gx)),width:1}}],{height:98,margin:{t:3,l:36,r:5,b:23},showlegend:false,xaxis:{title:'Hours',range:[0,sharedHours]},yaxis:{title:'Activity (%)',rangemode:'tozero',autorange:true},font:{size:9}},{responsive:true,displayModeBar:false});return}
+ if(isBeam(f)){const a=qcSlice(f).rows.filter(r=>finite(r.t)),start=profile(qcSlice(f)).first;Plotly.newPlot('trace'+i,[{x:a.map(r=>(r.t-start)/3600000),y:a.map(r=>r.activity),mode:'lines',line:{color:color(group(f,gx)),width:1}}],{height:98,margin:{t:3,l:36,r:5,b:23},showlegend:false,xaxis:{title:'Hours',range:[0,sharedHours]},yaxis:{title:'Activity (fraction)',rangemode:'tozero',autorange:true},font:{size:9}},{responsive:true,displayModeBar:false});return}
  if(isFreeFeed(f)){
   const rows=qcSlice(f).rows.filter(r=>finite(r.t)),start=profile(qcSlice(f)).first;
   let count=0;const x=[],y=[];
