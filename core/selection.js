@@ -178,21 +178,22 @@ function slicer(){
  const alignmentWarning=shortAlignment.short+' of '+shortAlignment.total+' recordings are shorter than 24 hours. Clock-time alignment may discard much of the data or exclude recordings entirely. We recommend leaving alignment off.';
  function windowControl(key,title,label,max,step){
   const edge=slice[key+'Edge']??'';
-  const options=[['','No limit'],['First','First'],['Last','Last']].map(([value,text])=>
+  const options=[['','All'],['First','First'],['Last','Last']].map(([value,text])=>
    `<label><input type="radio" name="${key}Edge" value="${value}" ${edge===value?'checked':''}> ${text}</label>`
   ).join('');
-  return `<fieldset class="selection-card"><legend>${title}</legend>
+  return `<fieldset class="selection-card selection-window"><legend>${title}</legend>
    <div class="edge-options">${options}</div>
    ${rangeControl(key+'N',label,step,max,slice[key+'N']??max,step)}
   </fieldset>`;
  }
- $('summary').innerHTML='<h2 class="selection-title">Analysis window</h2>';
+ $('summary').innerHTML='<h2 class="selection-title">Select data</h2>';
  $('body').innerHTML=`
-  <div class="selection-layout selection-flow">
+  <div class="selection-layout selection-flow selection-modern">
+   <div class="selection-preview selection-result" role="status"><div><small>Selection preview</small><strong id="sliceCounts"></strong><span id="sliceAverage"></span></div><progress id="sliceRetention" max="1" value="0" aria-label="Fraction of recordings retained"></progress><button type="button" id="selectionNext">Quality Control →</button></div>
    <fieldset class="selection-card">
-    <legend>1. Circadian alignment</legend>
+    <legend>Clock alignment</legend>
     <div class="alignment-row">
-     <label class="selection-option"><input type="checkbox" id="sliceSync"> Align recordings by clock time</label>
+     <label class="selection-option"><input type="checkbox" id="sliceSync"> Align by clock time</label>
      <div class="selection-clock" id="selectionClock" hidden>
       <label for="syncMinute"><span id="syncDirection"></span> <output id="syncMinuteValue"></output></label>
       <div id="syncSliders">
@@ -204,22 +205,21 @@ function slicer(){
     ${shortAlignment.many?`<p class="circadian-duration-warning" role="status" style="margin:8px 0 0">${esc(alignmentWarning)}</p>`:''}
    </fieldset>
    <fieldset class="selection-card selection-limit-stage">
-    <legend>2. Analysis limits</legend>
+    <legend>Analysis window</legend>
     <div class="selection-limits">
-     ${windowControl('time','Time limit','Hours to analyze',hourMax,12)}
-     ${windowControl('trial','Trial limit','Trials to analyze',trialMax,25)}
+     ${windowControl('time','Time (hours)','Hours to analyze',hourMax,12)}
+     ${windowControl('trial','Trials','Trials to analyze',trialMax,25)}
     </div>
    </fieldset>
    <fieldset class="selection-card">
-    <legend>3. Incomplete data</legend>
-    <label class="selection-option"><input type="checkbox" id="includeShort" ${!slice.requireFull?'checked':''}> Include recordings shorter than the requested window</label>
+    <legend>Incomplete recordings</legend>
+    <label class="selection-option"><input type="checkbox" id="includeShort" ${!slice.requireFull?'checked':''}> Keep shorter recordings</label>
     <p id="shortCount" class="selection-notes" role="status"></p>
     ${selectedFiles().some(f=>isBandit(f)||isPR1(f))?`<div class="block-options">
-     <div class="block-option-row"><strong>Initial incomplete block</strong><div class="edge-options"><label><input type="radio" name="omitInitialBlock" value="yes" ${slice.omitInitialBlock?'checked':''}> Omit</label><label><input type="radio" name="omitInitialBlock" value="no" ${!slice.omitInitialBlock?'checked':''}> Keep</label></div></div>
-     <div class="block-option-row"><strong>Final incomplete block</strong><div class="edge-options"><label><input type="radio" name="omitFinalBlock" value="yes" ${slice.omitFinalBlock?'checked':''}> Omit</label><label><input type="radio" name="omitFinalBlock" value="no" ${!slice.omitFinalBlock?'checked':''}> Keep</label></div></div>
+     <div class="block-option-row"><strong>First partial block</strong><div class="edge-options"><label><input type="radio" name="omitInitialBlock" value="yes" ${slice.omitInitialBlock?'checked':''}> Omit</label><label><input type="radio" name="omitInitialBlock" value="no" ${!slice.omitInitialBlock?'checked':''}> Keep</label></div></div>
+     <div class="block-option-row"><strong>Last partial block</strong><div class="edge-options"><label><input type="radio" name="omitFinalBlock" value="yes" ${slice.omitFinalBlock?'checked':''}> Omit</label><label><input type="radio" name="omitFinalBlock" value="no" ${!slice.omitFinalBlock?'checked':''}> Keep</label></div></div>
     </div><p class="selection-notes" id="blockTrimNote"></p>`:''}
    </fieldset>
-   <div class="selection-preview selection-result" role="status"><strong id="sliceCounts"></strong><span id="sliceAverage"></span></div>
   </div>`;
  function refresh(){
   const aligned=syncActive();
@@ -229,7 +229,7 @@ function slicer(){
   $('syncMinuteValue').textContent=clockLabel(slice.syncMinute);$('syncDirection').textContent=syncEnd()?'Align end at':'Align start at';
   for(const k of ['trial','time']){
     const off=k==='trial'?!modeTrials():!modeTime();
-    $(k+'N').disabled=off;
+    $(k+'N').disabled=off;$(k+'N').closest('.range-control').hidden=off;
     document.querySelectorAll('[name='+k+'Edge]').forEach(el=>{el.checked=(slice[k+'Edge']??'')===el.value});
   }
   if(freeFeedOnly()){$('trialN').closest('fieldset').hidden=true;document.querySelectorAll('[name=trialEdge]').forEach(el=>el.disabled=true)}
@@ -241,7 +241,7 @@ function slicer(){
    const minutes=finite(selected.observedStart)&&finite(selected.alignedEnd)?(selected.alignedEnd-selected.observedStart)/60000:p.minutes;
    return {...p,minutes,hasData:p.trials>0||((isFreeFeed(f)||isFR1(f)||isPR1(f))&&selected.rows.length>0)};
   }).filter(p=>p.hasData);
-  $('sliceCounts').textContent=retained.length+' of '+fs.length+' recordings retained';
+  $('sliceCounts').textContent=retained.length+' of '+fs.length+' recordings retained';$('sliceRetention').value=fs.length?retained.length/fs.length:0;$('selectionNext').disabled=!retained.length;
   const durations=retained.map(p=>p.minutes).filter(finite);
   const averageMinutes=mean(durations);
   const duration=durations.length?(averageMinutes<60?averageMinutes.toFixed(1)+' min':(averageMinutes/60).toFixed(1)+' h'):'';
@@ -264,6 +264,7 @@ function slicer(){
   if(noStart)notes.push(noStart+' '+(noStart===1?'file does':'files do')+' not cover the selected alignment time');
   $('shortCount').textContent=notes.length?notes.join(' · '):'';
  }
+ $('selectionNext').onclick=()=>{view='Quality Control';savePreferences();render()};
  function updateMode(){slice.mode=slice.trialEdge?(slice.timeEdge?'Both':'Trials'):(slice.timeEdge?'Time':'All data')}
  $('sliceSync').onchange=e=>{if(e.target.checked&&shortAlignment.many&&!confirm(alignmentWarning+'\n\nAlign anyway?')){e.target.checked=false;return}slice.syncManual=true;slice.syncMode=e.target.checked?'ClockTime':'None';if(syncActive()&&slice.trialEdge&&slice.timeEdge)slice.trialEdge=slice.timeEdge;updateMode();refresh()};
  $('syncMinute').oninput=e=>{slice.syncManual=true;slice.syncMinute=+e.target.value;$('syncMinuteValue').textContent=clockLabel(slice.syncMinute)};
