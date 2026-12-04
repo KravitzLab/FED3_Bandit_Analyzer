@@ -185,6 +185,15 @@ try{
    await checkWidth();await page.locator('#loadSampleData').click();await page.waitForFunction(()=>files.length===40);await tab(page,'Data Selection');await checkWidth();await tab(page,'Analysis');await checkWidth();
   }finally{await context.close()}}
  });
+ await check('Meal initiation Beta conditional probability and censoring',async()=>{
+  const {page,context}=await fresh();
+  try{
+   const x=await page.evaluate(()=>mealInitiationHazard([{duration:5,event:true},{duration:7,event:false},{duration:15,event:true},{duration:20,event:false},{duration:25,event:true}],[0,10,20,30],1));
+   assert.ok(Math.abs(x[0].probability-20)<1e-9);assert.ok(Math.abs(x[1].probability-100/3)<1e-9);assert.equal(x[2].probability,100);
+   await page.locator('#loadSampleData').click();await page.waitForFunction(()=>files.length===40);
+   await page.locator('#betaTesting').click();await tab(page,'Meal Initiation');assert.ok(await page.locator('#initCoverage').isVisible());
+  }finally{await context.close()}
+ });
  await check('Mobile recording inspector',async()=>{
   const {page,context,errors}=await fresh(390,844);
   try{
