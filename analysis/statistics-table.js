@@ -12,7 +12,7 @@ function statsDatasets(fs){
  add('Analysis',base,['Left_Poke','Right_Poke','Total_pellets','Total_pokes','PokesPerPellet','Accuracy','PeakAccuracy','Win-stay','Lose-shift','RetrievalTime','PokeTime','MedianBreakPoint','Demand_alpha_FR']);
  add('Meals',base,['Meal_count','Meal_mean_size','Meal_mean_duration_s','Meal_pct_outside','Meal_median_IPI_s']);
  add('Meal microstructure',fs.filter(secondsOK).map(f=>({f,v:microstructureRecord(f).v})),['Meal_satiety_index_min_per_bin']);
- if(fs.some(isBandit)){const records=fs.filter(isBandit).map(f=>({f,...learningRecord(f)}));learningCohort(records);add('Learning',records,['Learning_index_pp_per_100_trials'])}
+ if(fs.some(isBandit)){const {records}=learningCohortRecords(fs);add('Learning',records,['Learning_index_pp_per_100_trials'])}
  return out;
 }
 
