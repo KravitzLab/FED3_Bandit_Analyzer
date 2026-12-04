@@ -1,5 +1,5 @@
 // FEDViz — core/selection.js
-const modeTrials=f=>!(f?isFreeFeed(f):freeFeedOnly())&&['Trials','Both'].includes(slice.mode),modeTime=()=>['Time','Both'].includes(slice.mode);
+const modeTrials=f=>!(f?(isFreeFeed(f)||isBeam(f)):(freeFeedOnly()||beamOnly()))&&['Trials','Both'].includes(slice.mode),modeTime=()=>['Time','Both'].includes(slice.mode);
 // Use the first occurrence of the selected clock time at or after recording start.
 const SYNC_DAY=86400000,SYNC_MIN=60000;
 function shortAlignmentSummary(fs){
@@ -136,21 +136,21 @@ function meetsWindow(f,checkLength=false){
  const retained=qcSlice(f),trials=modeTrials(f)?profile(retained).trials:p.trials;let minutes=(end-start)/60000;if(blockTrimEnabled(f)){const raw=rawSliceRows(f),r=retained.rows;if(!r.length)minutes=0;else{let lo=modeTime()&&slice.timeEdge==='Last'?Math.max(start,end-slice.timeN*3600000):start,hi=modeTime()&&slice.timeEdge==='First'?Math.min(end,start+slice.timeN*3600000):end;if(r[0]!==raw[0])lo=r[0].t;if(r.at(-1)!==raw.at(-1))hi=r.at(-1).t;minutes=(hi-lo)/60000}}
  return (!modeTrials(f)||trials>=slice.trialN)&&(!modeTime()||(finite(minutes)&&minutes>=60*slice.timeN));
 }
-function analyzed(){return active().filter(f=>meetsWindow(f)).map(sliceFile).filter(f=>profile(f).trials>0||((isFreeFeed(f)||isFR1(f)||isPR1(f)||view==='Meal analysis'||view==='Circadian'||view==='Daily Analysis'||view==='Behavioral Variability'||view==='Stats')&&f.rows.length>0))}
+function analyzed(){return active().filter(f=>meetsWindow(f)).map(sliceFile).filter(f=>profile(f).trials>0||((isBeam(f)||isFreeFeed(f)||isFR1(f)||isPR1(f)||view==='Meal analysis'||view==='Circadian'||view==='Daily Analysis'||view==='Behavioral Variability'||view==='Stats')&&f.rows.length>0))}
 function emptyAnalysisReasons(fs){
  const counts=new Map(),add=k=>counts.set(k,(counts.get(k)||0)+1);
  for(const f of fs){
   const p=profile(f);
-  if(!p.trials&&!isFreeFeed(f)){add('No Left/Right choice events in the original recording');continue}
+  if(!p.trials&&!isFreeFeed(f)&&!isBeam(f)){add('No Left/Right choice events in the original recording');continue}
   if(syncActive()){
    const {start,end}=alignedBounds(f);
    if(!finite(start)||!finite(end)||end<start||p.last<start||p.first>end||
-      (slice.requireFull&&(p.first>start||p.last<end))||!(isFreeFeed(f)?alignedRows(f).length:alignedRows(f).some(choice))){
+      (slice.requireFull&&(p.first>start||p.last<end))||!((isBeam(f)||isFreeFeed(f))?alignedRows(f).length:alignedRows(f).some(choice))){
     add('Circadian synchronization: no usable trials at the selected alignment time');continue;
    }
   }
   if(blockTrimEnabled(f)&&rawSliceRows(f).some(choice)&&!sliceRows(f).some(choice)){add('Data selection: no trials remain after incomplete-block trimming');continue}
-  if(!meetsWindow(f)||!(isFreeFeed(f)?sliceRows(f).length:sliceRows(f).some(choice))){add('Data selection: requested hours/trials window is too short or not covered');continue}
+  if(!meetsWindow(f)||!((isBeam(f)||isFreeFeed(f))?sliceRows(f).length:sliceRows(f).some(choice))){add('Data selection: requested hours/trials window is too short or not covered');continue}
   const rs=failures(f);
   if(rs.length){for(const reason of rs)add('Quality Control: '+reason);continue}
   if(overrides.get(f.name)??keyExcludes(f)){add(overrides.get(f.name)===true?'Manually excluded':'Excluded in metadata key');continue}
@@ -229,21 +229,21 @@ function slicer(){
     $(k+'N').disabled=off;$(k+'N').closest('.range-control').hidden=off;
     document.querySelectorAll('[name='+k+'Edge]').forEach(el=>{el.checked=(slice[k+'Edge']??'')===el.value});
   }
-  if(freeFeedOnly()){$('trialN').closest('fieldset').hidden=true;document.querySelectorAll('[name=trialEdge]').forEach(el=>el.disabled=true)}
+  if(freeFeedOnly()||beamOnly()){$('trialN').closest('fieldset').hidden=true;document.querySelectorAll('[name=trialEdge]').forEach(el=>el.disabled=true)}
   $('includeShort').disabled=!modeTrials()&&!modeTime()&&!aligned;
   if(modeTrials()&&slice.trialN===null)slice.trialN=trialMax;if(modeTime()&&slice.timeN===null)slice.timeN=hourMax;
   const eligible=fs.filter(f=>meetsWindow(f));
   const retained=eligible.map(f=>{
    const selected=sliceFile(f,false),p=profile(selected);
    const minutes=finite(selected.observedStart)&&finite(selected.alignedEnd)?(selected.alignedEnd-selected.observedStart)/60000:p.minutes;
-   return {...p,minutes,hasData:p.trials>0||((isFreeFeed(f)||isFR1(f)||isPR1(f))&&selected.rows.length>0)};
+   return {...p,minutes,hasData:p.trials>0||((isBeam(f)||isFreeFeed(f)||isFR1(f)||isPR1(f))&&selected.rows.length>0)};
   }).filter(p=>p.hasData);
   $('sliceCounts').textContent=retained.length+' of '+fs.length+' recordings retained';$('sliceRetention').value=fs.length?retained.length/fs.length:0;$('selectionNext').disabled=!retained.length;
   const durations=retained.map(p=>p.minutes).filter(finite);
   const averageMinutes=mean(durations);
   const duration=durations.length?(averageMinutes<60?averageMinutes.toFixed(1)+' min':(averageMinutes/60).toFixed(1)+' h'):'';
   $('sliceAverage').textContent=retained.length
-   ? 'Average per recording: '+(freeFeedOnly()?duration:Math.round(mean(retained.map(p=>p.trials)))+' trials'+(duration?' · '+duration:''))
+   ? 'Average per recording: '+((freeFeedOnly()||beamOnly())?duration:Math.round(mean(retained.map(p=>p.trials)))+' trials'+(duration?' · '+duration:''))
    : '';
   if($('blockTrimNote')){const eligibleBlocks=fs.filter(f=>isBandit(f)||isPR1(f)),changed=eligibleBlocks.filter(f=>sliceRows(f).length<rawSliceRows(f).length).length,missing=eligibleBlocks.filter(f=>!f.rows.some(r=>finite(r.bpc))).length;$('blockTrimNote').textContent=changed+' recordings trimmed at block boundaries.'+(missing?' '+missing+' recordings lack block counters and are left unchanged.':'')+(eligibleBlocks.some(isPR1)?' PR1 demand fits require completed runs.':'')}
   const notes=[];if(qc.excludeRTC&&candidates.length<selectedFiles().length)notes.push((selectedFiles().length-candidates.length)+' files excluded for possible RTC issues');const limits=[...(modeTime()?[slice.timeN+' hours']:[]),...(modeTrials()?[slice.trialN+' trials']:[])];
