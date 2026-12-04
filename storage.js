@@ -9,7 +9,7 @@ function restorePreferences(snapshot){
   statsUnit=p.statsUnit==='Mouse'?'Mouse':'Recording';protocolSettings=p.protocolSettings&&typeof p.protocolSettings==='object'?p.protocolSettings:{};excludeCircadianGaps=p.excludeCircadianGaps===true;fr1CommonDuration=p.fr1CommonDuration===true;$('uploadAbsoluteTime').checked=p.uploadAbsoluteTime===true;
   const v=p.slice||{},bounded=(x,min,max,def)=>Number.isFinite(x)?Math.min(max,Math.max(min,x)):def;
   slice.syncManual=v.syncManual===true;slice.syncMode=v.syncMode==='None'?'None':v.syncMode==='DateTime'&&finite(v.syncDay)?'DateTime':'ClockTime';slice.syncDay=finite(v.syncDay)?v.syncDay:null;slice.syncMinute=Math.round(bounded(v.syncMinute,0,1380,1080)/60)*60;
-  slice.requireFull=v.requireFull!==false;slice.omitInitialBlock=v.omitInitialBlock!==false;slice.omitFinalBlock=v.omitFinalBlock!==false;
+  slice.requireFull=v.requireFull!==false;slice.omitInitialBlock=v.omitInitialBlock===true;slice.omitFinalBlock=v.omitFinalBlock===true;
   for(const k of ['trial','time'])slice[k+'Edge']=['First','Last'].includes(v[k+'Edge'])?v[k+'Edge']:null;
   if(syncActive()&&slice.trialEdge&&slice.timeEdge)slice.trialEdge=slice.timeEdge;
   slice.mode=slice.trialEdge?(slice.timeEdge?'Both':'Trials'):(slice.timeEdge?'Time':'All data');

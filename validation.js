@@ -9,6 +9,13 @@ function runScientificValidation(){
  };
  try{
   Object.assign(slice,sliceDefaults,{syncMode:'None',omitInitialBlock:false,omitFinalBlock:false});Object.assign(qc,qcDefaults);mealGap=60;mealMinimum=2;
+  test('Default filters keep incomplete blocks',[false,false],()=>[sliceDefaults.omitInitialBlock,sliceDefaults.omitFinalBlock]);
+  test('Group-adjusted Discovery applies its minimum after dropping singleton groups',[0,4,true,20],()=>{
+   const rows=[...Array.from({length:20},(_,i)=>({group:i<4?'G'+(i>>1):'G'+i,v:{x:i,y:i}})),{group:'G4',v:{x:20}}];
+   const d={rows},metrics=['x','y'],run=(min,within)=>discoveryPairs(d,metrics,{min,within});
+   const p=run(4,true)[0];
+   return [run(20,true).length,p?.rows.length,p?.r===1,run(20,false)[0]?.rows.length];
+  });
   test('Timestamp parser',T,()=>time('01:01:2025 18:00:00'));
   test('Invalid calendar date rejected',true,()=>!finite(time('02:30:2025 18:00:00')));
   test('Folder import retains nested CSVs only',2,()=>folderRecordingFiles([{name:'a.csv',webkitRelativePath:'root/a.csv'},{name:'B.CSV',webkitRelativePath:'root/sub/B.CSV'},{name:'notes.txt',webkitRelativePath:'root/notes.txt'},{name:'hidden.csv',webkitRelativePath:'root/__MACOSX/hidden.csv'}]).length);
