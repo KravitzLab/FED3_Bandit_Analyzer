@@ -1,10 +1,12 @@
-import { chromium } from 'playwright';
+import { chromium, firefox } from 'playwright';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 
 const base = process.env.FEDVIZ_TEST_URL || 'http://127.0.0.1:8000/';
 await mkdir('test-results', {recursive:true});
-const browser = await chromium.launch({headless:true});
+const engine = process.env.FEDVIZ_TEST_BROWSER || 'chromium';
+assert.ok(['chromium','firefox'].includes(engine), `Unsupported browser: ${engine}`);
+const browser = await ({chromium, firefox})[engine].launch({headless:true});
 const failures=[], results=[];
 async function check(name, fn){
  try { await fn(); results.push({name,status:'PASS'}); console.log('PASS',name); }
@@ -32,7 +34,7 @@ try{
   try{
    const suite=await page.evaluate(()=>runScientificValidation());
    await writeFile('test-results/scientific-validation.json',JSON.stringify(suite,null,2));
-   assert.ok(suite.length>=50,'Validation suite unexpectedly empty or truncated');
+   assert.ok(suite.length>=125,'Validation suite unexpectedly empty or truncated');
    assert.deepEqual(suite.filter(r=>r.Status!=='PASS'),[]);
    assert.deepEqual(errors,[]);
   }finally{await context.close()}
