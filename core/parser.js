@@ -41,3 +41,13 @@ function beamCalc(f){
  const a=f.rows.filter(r=>finite(r.t)),avg=k=>mean(a.map(r=>r[k]).filter(finite)),p=profile(f);
  f.m={Recording_hours:p.minutes/60,BEAM_activity_mean:avg('activity'),BEAM_inactivity_mean:avg('inactivity'),BEAM_temperature_C:avg('temperature'),BEAM_humidity_pct:avg('humidity'),BEAM_pressure_hPa:avg('pressure'),BEAM_lux:avg('lux'),BEAM_battery_V:avg('battery')};f.windows=[];
 }
+
+// Estimate coverage only between observed samples, never bridge missing intervals.
+function beamCoverage(rows){
+ const times=[...new Set(rows.filter(r=>finite(r.t)&&finite(r.activity)).map(r=>r.t))].sort((a,b)=>a-b);
+ const gaps=times.slice(1).map((v,i)=>v-times[i]),step=median(gaps);
+ const elapsed=times.length>1?(times.at(-1)-times[0])/3600000:0;
+ if(!finite(step)||step<=0)return {elapsed,observed:0,missing:0,gaps:0,step:NaN};
+ const observed=gaps.reduce((sum,dt)=>sum+Math.min(dt,step),0)/3600000;
+ return {elapsed,observed,missing:Math.max(0,elapsed-observed),gaps:gaps.filter(dt=>dt>1.5*step).length,step};
+}

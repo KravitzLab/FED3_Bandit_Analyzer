@@ -169,6 +169,10 @@ try{
   const {page,context}=await fresh();
   try{assert.equal(await page.evaluate(()=>defaultSynchronization([{sessionType:'BEAM',rows:[],meta:{}}])),'ClockTime')}finally{await context.close()}
  });
+ await check('BEAM sampling gaps are not counted as observed time',async()=>{
+  const {page,context}=await fresh();
+  try{const c=await page.evaluate(()=>beamCoverage([0,1,2,10,11].map(h=>({t:h*3600000,activity:.2}))));assert.equal(c.elapsed,11);assert.equal(c.observed,4);assert.equal(c.missing,7);assert.equal(c.gaps,1)}finally{await context.close()}
+ });
  await check('Mobile recording inspector',async()=>{
   const {page,context,errors}=await fresh(390,844);
   try{

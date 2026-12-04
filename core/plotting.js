@@ -205,19 +205,19 @@ function plotWithCode(id,data,layout,config={},exportData=null){
     const customdata=trace.customdata[j];if(!customdata?.fedRecording&&!customdata?.mouseID)continue;
     const px=rect.left+xa._offset+xa.c2p(c.x),py=rect.top+ya._offset+ya.c2p(c.y);
     if(!finite(px)||!finite(py)||px<rect.left+xa._offset||px>rect.left+xa._offset+xa._length||py<rect.top+ya._offset||py>rect.top+ya._offset+ya._length)continue;
-    const d=(px-x)**2+(py-y)**2;if(d<=dist){dist=d;best={data:trace,customdata,x:trace.x[j],y:trace.y[j]}}
+    const d=(px-x)**2+(py-y)**2;if(d<=dist){dist=d;best={data:trace,customdata,x:trace.x[j],y:trace.y[j],px:px-rect.left,py:py-rect.top}}
    }
   }
   return best;
  }
  function bindTouchExplore(node){
   const enabled=(node._fullData||[]).some(t=>t.customdata?.some(v=>v?.fedRecording||v?.mouseID));
-  node.classList.toggle('fed-touch-explore',enabled);
+  node.classList.toggle('fed-touch-explore',enabled);node.querySelector('.fed-touch-ring')?.remove();
   if(node._fedTouchBound)return;
   node._fedTouchBound=true;
   const state=node._fedTouchState={id:null,keep:false,dragged:false};
   const consume=e=>{if(e.cancelable)e.preventDefault();e.stopImmediatePropagation()};
-  const update=t=>{const point=touchObservation(node,t.clientX,t.clientY);if(point){state.point=point;node._fedQuietHover?.({points:[point]})}return point};
+  const update=t=>{const point=touchObservation(node,t.clientX,t.clientY);if(point){state.point=point;node._fedQuietHover?.({points:[point]});let ring=node.querySelector('.fed-touch-ring');if(!ring){ring=document.createElement('span');ring.className='fed-touch-ring';ring.setAttribute('aria-hidden','true');node.append(ring)}ring.style.left=point.px+'px';ring.style.top=point.py+'px'}return point};
   node.addEventListener('touchstart',e=>{
    if(!node.classList.contains('fed-touch-explore')||e.touches.length!==1||!e.target.closest('.draglayer .nsewdrag'))return;
    const t=e.changedTouches[0];Object.assign(state,{id:t.identifier,x:t.clientX,y:t.clientY,dragged:false,keep:true,point:null});consume(e);update(t);
@@ -232,7 +232,7 @@ function plotWithCode(id,data,layout,config={},exportData=null){
    if(tap&&point?.customdata?.fedRecording)inspectRecordingPoint(point.customdata.fedRecording);
   },{capture:true,passive:false});
   node.addEventListener('touchcancel',e=>{if(state.id===null)return;consume(e);state.id=null;state.dragged=true},{capture:true,passive:false});
-  node.addEventListener('pointermove',e=>{if(e.pointerType==='mouse')state.keep=false},{passive:true});
+  node.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'){state.keep=false;node.querySelector('.fed-touch-ring')?.remove()}},{passive:true});
  }
  for(const method of ['newPlot','react']){
   const original=Plotly[method];

@@ -145,13 +145,13 @@ const beamMergeCache=new WeakMap();
 function beamExplicitID(f){const id=String(f.meta.Mouse_ID||'').trim();return id&&id!==f.generatedMouseID?id:String(f.meta.id||'').trim()}
 function beamSourceEligible(f){return !(overrides.get(f.name)??keyExcludes(f))&&!(key.length&&f.status==='Ambiguous')&&(!qc.excludeRTC||!rtcIssues(f).length)}
 function beamMouseCohort(sources,primary=gx,secondary=gh){
- const by=new Map(),warnings=[],recordings=[];let missing=0;
- for(const f of sources){const id=beamExplicitID(f);if(!id){missing++;continue}if(!by.has(id))by.set(id,[]);by.get(id).push(f)}
+ const by=new Map(),warnings=[],recordings=[],issues=[];let missing=0;
+ for(const f of sources){const id=beamExplicitID(f);if(!id){missing++;issues.push({reason:'Missing mouse ID',detail:'Assign an explicit Mouse_ID in Load Key before analysis',sources:[f.name]});continue}if(!by.has(id))by.set(id,[]);by.get(id).push(f)}
  if(missing)warnings.push(missing+' source file(s) omitted: explicit Mouse_ID required');
  const fields=uniq(['Group','Sex','Genotype','Strain',...String(primary||'').split(' ⊕ '),...String(secondary||'').split(' ⊕ ')]).filter(Boolean);
  for(const [id,parts] of by){
   const signature=JSON.stringify([id,fields,parts.map(f=>[f.name,f.meta,f.status,f.generatedMouseID])]),old=beamMergeCache.get(parts[0]);
-  if(old&&old.signature===signature&&parts.length===old.rows.length&&parts.every((f,i)=>f.rows===old.rows[i])){if(old.recording)recordings.push(old.recording);if(old.warning)warnings.push(old.warning);continue}
+  if(old&&old.signature===signature&&parts.length===old.rows.length&&parts.every((f,i)=>f.rows===old.rows[i])){if(old.recording)recordings.push(old.recording);if(old.warning){warnings.push(old.warning);if(!old.recording)issues.push({reason:'BEAM merge conflict',detail:old.warning,sources:parts.map(f=>f.name)})}continue}
   const result={signature,rows:parts.map(f=>f.rows),recording:null,warning:''};
   const values=k=>uniq(parts.map(f=>String(f.meta[k]??'').trim()).filter(Boolean));
   const conflicts=fields.filter(k=>values(k).length>1);
@@ -177,9 +177,9 @@ function beamMouseCohort(sources,primary=gx,secondary=gh){
     if(duplicates)result.warning=id+': '+duplicates+' identical overlapping samples counted once';
    }
   }
-  beamMergeCache.set(parts[0],result);if(result.recording)recordings.push(result.recording);if(result.warning)warnings.push(result.warning);
+  beamMergeCache.set(parts[0],result);if(result.recording)recordings.push(result.recording);if(result.warning){warnings.push(result.warning);if(!result.recording)issues.push({reason:'BEAM merge conflict',detail:result.warning,sources:parts.map(f=>f.name)})}
  }
- return {recordings,warnings,sourceCount:sources.length};
+ return {recordings,warnings,issues,sourceCount:sources.length};
 }
 function beamSelectedCohort(){return beamMouseCohort(selectedFiles().filter(beamSourceEligible))}
 function beamAnalysisNote(){const a=beamSelectedCohort();return a.sourceCount+' eligible source files → '+a.recordings.length+' mice. Files are combined by explicit Mouse_ID before filtering.'+(a.warnings.length?' '+a.warnings.join(' · '):'')}
@@ -360,6 +360,7 @@ function slicer(){
    ? (beam?'Average per mouse: ':'Average per recording: ')+((freeFeedOnly()||beamOnly())?duration:Math.round(mean(retained.map(p=>p.trials)))+' trials'+(duration?' · '+duration:''))
    : '';
   if($('blockTrimNote')){const eligibleBlocks=fs.filter(f=>isBandit(f)||isPR1(f)),changed=eligibleBlocks.filter(f=>sliceRows(f).length<rawSliceRows(f).length).length,missing=eligibleBlocks.filter(f=>!f.rows.some(r=>finite(r.bpc))).length;$('blockTrimNote').textContent=(!slice.omitInitialBlock&&!slice.omitFinalBlock?'':changed+' recordings trimmed at the selected window edges.')+(missing?' '+missing+' recordings lack block counters and are left unchanged.':'')+(eligibleBlocks.some(isPR1)?' PR1 demand fits require completed runs.':'')}
+  if(beam&&retained.length){const coverage=retained.map(o=>beamCoverage(sliceRows(o.f)));$('sliceAverage').textContent+=' · '+mean(coverage.map(c=>c.observed)).toFixed(1)+' h estimated observed';}
   const notes=[],qcExcluded=windowEligible.length-eligible.length;if(qcExcluded)notes.push(qcExcluded+' '+(qcExcluded===1?'recording excluded':'recordings excluded')+' by Quality Control');if(!beam&&qc.excludeRTC&&candidates.length<selectedFiles().length)notes.push((selectedFiles().length-candidates.length)+' files excluded for possible RTC issues');const limits=[...(modeTime()?[slice.timeN+' hours']:[]),...(modeTrials()?[slice.trialN+' trials']:[])];
   let shortCount=0,noStart=0,otherWindow=0;
   for(const f of fs){
@@ -373,6 +374,8 @@ function slicer(){
   if(shortCount)notes.push(shortCount+' '+(shortCount===1?'recording has':'recordings have')+' less usable data than requested ('+limits.join(', ')+')');
   if(noStart)notes.push(noStart+' '+(noStart===1?'recording does':'recordings do')+' not span the selected alignment time');
   if(otherWindow)notes.push(otherWindow+' '+(otherWindow===1?'recording does':'recordings do')+' not meet the full-window requirements');
+  if(beam&&aligned){const lost=fs.map(f=>{const p=profile(f),b=alignedBounds(f);return Math.max(0,((b.start-p.first)+(p.last-b.end))/3600000)}).filter(finite);if(lost.some(v=>v>=1))notes.push('Clock alignment removes '+mean(lost).toFixed(1)+' h per mouse on average (before other filters).');}
+  if(beam){const cohort=beamSelectedCohort();if(cohort.issues.length)notes.push(cohort.issues.length+' BEAM merge issue(s) — review Quality Control or Load Key.');}
   $('shortCount').textContent=notes.length?notes.join(' · '):'';
   selectionRawPreview(fs,retained.map(p=>p.f));
   const hist=$('selectionDurationHistogram'),lengths=all.map(p=>p.minutes/60).filter(v=>finite(v)&&v>=0),cut=modeTime()?slice.timeN:null;
