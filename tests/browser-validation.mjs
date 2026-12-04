@@ -107,7 +107,7 @@ try{
     const p=document.getElementById('preRevAccuracy'),trace=p.data.find(t=>t.customdata?.some(v=>v?.fedRecording)),i=trace.customdata.findIndex(v=>v?.fedRecording),point={data:trace,customdata:trace.customdata[i],y:trace.y[i],x:trace.x[i]},f=files.find(f=>f.name===point.customdata.fedRecording);
     const dialog=document.getElementById('recordingInspector'),id=String(f.meta.Mouse_ID||f.meta.id||f.name.split(/[\\/]/).pop().replace(/\.csv$/i,''));
     p.emit('plotly_hover',{points:[point]});
-    const hover=p._fedHoverNote.textContent,closed=!dialog.open,above=p.previousElementSibling===p._fedHoverNote;
+    const hover=p._fedHoverNote.textContent,closed=!dialog.open,above=p._fedHoverNote.parentElement===p&&p._fedHoverNote.classList.contains('fed-hover-inplot')&&parseFloat(p._fedHoverNote.style.top)<p._fullLayout._size.t;
     p.emit('plotly_unhover',{});const cleared=p._fedHoverNote.textContent==='';
     p.emit('plotly_click',{points:[point]});
     return {hover,expected:id+' · '+Number(point.y.toPrecision(4)).toString(),closed,above,cleared,opened:dialog.open};

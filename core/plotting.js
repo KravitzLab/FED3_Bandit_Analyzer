@@ -174,6 +174,9 @@ function plotWithCode(id,data,layout,config={},exportData=null){
   if(node._fedQuietHover&&node.removeListener){node.removeListener('plotly_hover',node._fedQuietHover);node.removeListener('plotly_unhover',node._fedQuietUnhover)}
   let note=node._fedHoverNote;
   if(!note?.isConnected){note=document.createElement('div');note.className='fed-hover-note';note.setAttribute('aria-live','off');node.insertAdjacentElement('beforebegin',note);node._fedHoverNote=note}
+  const layout=node._fullLayout,stats=(layout?.annotations||[]).some(a=>a.xref==='paper'&&a.yref==='paper'&&a.y===1&&/Welch|ANOVA|p\s*[=<]/i.test(String(a.text||'')));
+  // Reserve the readout below the statistical line, above the data rectangle.
+  if(stats&&layout._size?.t>=24){node.append(note);note.classList.add('fed-hover-inplot');note.style.top=(layout._size.t-17)+'px';note.style.left=layout._size.l+'px';note.style.width=layout._size.w+'px';}else{node.insertAdjacentElement('beforebegin',note);note.classList.remove('fed-hover-inplot');note.style.top=note.style.left=note.style.width='';}
   const fmt=v=>typeof v==='number'&&finite(v)?Number(v.toPrecision(4)).toString():String(v??'');
   node._fedQuietHover=ev=>{
    const p=ev.points?.[0];if(!p)return;
@@ -234,7 +237,7 @@ function plotWithCode(id,data,layout,config={},exportData=null){
  for(const method of ['newPlot','react']){
   const original=Plotly[method];
   Plotly[method]=function(el,data,layout,config){
-   const locked=syntheticPlotLayout(layout);locked.dragmode=false;for(const k of Object.keys(locked))if(/^[xy]axis\d*$/.test(k))locked[k]={...locked[k],fixedrange:true};for(const k of ['xaxis','yaxis'])locked[k]={...locked[k],fixedrange:true};const quietData=data.map(t=>({...t,hoverinfo:t.hoverinfo==='skip'?'skip':'none',hovertemplate:null}));const result=original.call(this,el,quietData,locked,{...config,scrollZoom:false,doubleClick:false});Promise.resolve(result).then(gd=>{const node=gd&&gd.nodeType===1?gd:typeof el==='string'?document.getElementById(el):el;if(node?.isConnected){bindPlotMetricHelp(node,node.dataset.helpMetric,node.dataset.helpXMetric,node.dataset.helpContext);bindQuietHover(node)}}).catch(()=>{});return result;
+   const locked=syntheticPlotLayout(layout);if((locked.annotations||[]).some(a=>a.xref==='paper'&&a.yref==='paper'&&a.y===1&&/Welch|ANOVA|p\s*[=<]/i.test(String(a.text||'')))){locked.margin={...locked.margin,t:Math.max(locked.margin?.t||0,58)};locked.annotations=locked.annotations.map(a=>a.xref==='paper'&&a.yref==='paper'&&a.y===1&&a.name!=='fedviz-synthetic-label'?{...a,yshift:Math.max(a.yshift||0,23)}:a)}locked.dragmode=false;for(const k of Object.keys(locked))if(/^[xy]axis\d*$/.test(k))locked[k]={...locked[k],fixedrange:true};for(const k of ['xaxis','yaxis'])locked[k]={...locked[k],fixedrange:true};const quietData=data.map(t=>({...t,hoverinfo:t.hoverinfo==='skip'?'skip':'none',hovertemplate:null}));const result=original.call(this,el,quietData,locked,{...config,scrollZoom:false,doubleClick:false});Promise.resolve(result).then(gd=>{const node=gd&&gd.nodeType===1?gd:typeof el==='string'?document.getElementById(el):el;if(node?.isConnected){bindPlotMetricHelp(node,node.dataset.helpMetric,node.dataset.helpXMetric,node.dataset.helpContext);bindQuietHover(node)}}).catch(()=>{});return result;
   };
  }
 
