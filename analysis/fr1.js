@@ -1,7 +1,7 @@
 // FEDViz — analysis/fr1.js
 function fr1Observation(f){const rows=f.rows.filter(r=>finite(r.t));if(!rows.length)return null;const start=finite(f.alignedStart)?f.alignedStart:rows.reduce((m,r)=>Math.min(m,r.t),Infinity),end=finite(f.alignedEnd)&&!modeTrials()?f.alignedEnd:rows.reduce((m,r)=>Math.max(m,r.t),-Infinity);return {start,duration:(end-start)/3600000,observedFrom:finite(f.observedStart)?Math.max(0,(f.observedStart-start)/3600000):0,pellets:rows.filter(r=>r.e==='Pellet').map(r=>(r.t-start)/3600000).sort((a,b)=>a-b),i:0}}
 function fr1CommonHours(fs){const d=fs.map(fr1Observation).filter(Boolean).map(r=>r.duration).filter(v=>finite(v)&&v>=0);return d.length?Math.min(...d):0}
-function fr1TotalRecords(fs){if(!fr1CommonDuration)return fs;const end=fr1CommonHours(fs);return fs.map(f=>{const r=fr1Observation(f);const v=r&&r.observedFrom<=end&&r.duration>=end-1e-10?r.pellets.filter(h=>h<=end+1e-10).length:NaN;return {...f,analysisValues:{...summary(f),Total_pellets:v}}})}
+function fr1TotalRecords(fs,force=false){if(!force&&!fr1CommonDuration)return fs;const end=fr1CommonHours(fs);return fs.map(f=>{const r=fr1Observation(f);const v=r&&r.observedFrom<=end&&r.duration>=end-1e-10?r.pellets.filter(h=>h<=end+1e-10).length:NaN;return {...f,analysisValues:{...summary(f),Total_pellets:v}}})}
 function fr1PelletChart(fs){
  const H=3600000,data=[],common=fr1CommonHours(fs);
  for(const g of uniqueGroups(fs,gx)){
