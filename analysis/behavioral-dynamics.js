@@ -151,3 +151,30 @@ function mealMicrostructure(fs){
 }
 function mealAnalysisWithMicrostructure(fs){mealAnalysis(fs);mealMicrostructure(fs);for(const id of ['mealGap','mealMinimum']){const el=$(id);el.onchange=e=>{const v=+e.target.value;if(!finite(v)||v<=0)return;if(id==='mealGap')mealGap=Math.round(v*60);else mealMinimum=Math.round(v);dashboard()}}}
 
+
+
+ // Beta: chosen-action Rescorla-Wagner, chronological validation.
+ const rlBetaCache=new WeakMap();
+ function rlBetaFit(rows){
+  if(rlBetaCache.has(rows))return rlBetaCache.get(rows);
+  const a=trials(rows).filter(r=>finite(r.t)&&['Left','Right'].includes(r.e)),data=a.map((r,i)=>({right:+(r.e==='Right'),reward:+r.reward,reset:!i||r.concat!==a[i-1].concat||r.t-a[i-1].t>dynamicsGap||r.t<a[i-1].t})),cut=Math.floor(data.length*.7);
+  const balanced=d=>[0,1].every(k=>d.filter(r=>r.right===k).length>=10&&d.filter(r=>r.reward===k).length>=10);
+  if(cut<140||data.length-cut<60||!balanced(data.slice(0,cut))||!balanced(data.slice(cut))){rlBetaCache.set(rows,null);return null}
+  const lo=[.001,0,0,-6],hi=[.999,20,.3,6],clamp=(v,i)=>Math.max(lo[i],Math.min(hi[i],v));
+  function evaluate(p,end,start=0){let l=.5,r=.5,loss=0;const [alpha,beta,lapse,bias]=p;
+   for(let i=0;i<end;i++){const t=data[i];if(t.reset)l=r=.5;const q=Math.max(1e-12,Math.min(1-1e-12,lapse*.5+(1-lapse)/(1+Math.exp(-(beta*(r-l)+bias)))));if(i>=start)loss-=Math.log(t.right?q:1-q);if(t.right)r+=alpha*(t.reward-r);else l+=alpha*(t.reward-l)}
+   return loss/Math.max(1,end-start);
+  }
+  function optimize(end,seeds){let best=null;for(const seed of seeds){let p=seed.slice(),score=evaluate(p,end),step=[.2,3,.06,1];for(let it=0;it<70;it++){let improved=false;for(let j=0;j<4;j++){let next=p,ns=score;for(const sign of [-1,1]){const q=p.slice();q[j]=clamp(p[j]+sign*step[j],j);if(q[j]===p[j])continue;const s=evaluate(q,end);if(s<ns-1e-9){next=q;ns=s}}if(ns<score){p=next;score=ns;improved=true}}if(!improved)step=step.map(x=>x*.5);if(Math.max(...step)<.001)break}if(!best||score<best.score)best={p,score}}return best}
+  const seeds=[[.1,2,.02,0],[.5,5,.1,0],[.9,10,.02,0],[.25,12,.2,0]],fit=optimize(cut,seeds),full=optimize(data.length,[fit.p,...seeds.slice(0,3)]),[alpha,beta,lapse,bias]=full.p;
+  const base=Math.max(.001,Math.min(.999,mean(data.slice(0,cut).map(r=>r.right)))),test=data.slice(cut),baseline=-mean(test.map(r=>Math.log(r.right?base:1-base))),loss=evaluate(fit.p,data.length,cut);
+  const v={RL_alpha:alpha,RL_beta:beta,RL_lapse:lapse,RL_bias:bias,RL_test_logloss:loss,RL_test_gain:baseline-loss,RL_train_trials:cut,RL_test_trials:test.length,RL_boundary_fit:+full.p.some((q,i)=>Math.abs(q-lo[i])<.002*(hi[i]-lo[i])||Math.abs(q-hi[i])<.002*(hi[i]-lo[i]))};rlBetaCache.set(rows,v);return v;
+ }
+ function rlBetaView(fs){
+  fs=fs.filter(isBandit);const records=fs.map(f=>({f,v:rlBetaFit(f.rows)})).filter(r=>r.v),metrics=[['RL_alpha','Learning rate (α)'],['RL_beta','Inverse temperature (β)'],['RL_lapse','Lapse rate'],['RL_bias','Right-port bias (log odds)'],['RL_test_logloss','Held-out log loss'],['RL_test_gain','Held-out gain vs side bias']];
+  $('summary').textContent=records.length+' of '+fs.length+' recordings fitted';
+  $('body').innerHTML='<h2>Reinforcement learning · Beta</h2><p class="stats-compact-note">Exploratory model estimates. Parameter recovery has not been validated.</p>'+dynamicsGrid(metrics.map(([k])=>k))+'<p id="rlCoverage" class="stats-compact-note"></p><details><summary>Methods</summary><p>Chosen-action Rescorla–Wagner: Q ← Q + α(reward − Q); right-choice probability = lapse/2 + (1−lapse) × logistic(β(Qright−Qleft)+bias). Values start at 0.5 and reset at recording boundaries and gaps greater than 8 hours. Uses observed pellet delivery as reward, no reversal labels. Bounded multi-start coordinate search minimizes negative log likelihood. Parameters use all eligible choices; chronological 70% training / 30% testing fits separately and predicts each test choice using only preceding outcomes. Positive held-out gain indicates lower log loss than a constant right-choice probability estimated from training. Requires 140 training and 60 test choices, with at least 10 of each side and outcome in both sets. Bounds: α 0.001–0.999, β 0–20, lapse 0–0.3, bias −6 to 6. Parameters can be confounded, particularly β and lapse. Fits at bounds are flagged; not evidence of a specific neural mechanism. Group tests assume independent recordings.</p></details>';
+  for(const [k,label] of metrics)if(records.length)dynamicsScalar(k,records,k,label);else $(k).textContent='Insufficient eligible choices.';
+  $('rlCoverage').textContent=(fs.length-records.length)+' omitted · '+records.filter(r=>r.v.RL_boundary_fit).length+' fits near parameter bounds · '+dynamicsGroups(records).map(g=>g.name+': '+g.a.length).join(' · ');
+ }
+ function saveRLBetaMetrics(fs){save('FEDViz_RL_beta',fs.filter(isBandit).map(f=>({...summary(f),...(rlBetaFit(f.rows)||{}),RL_eligible:+!!rlBetaFit(f.rows)})))}
