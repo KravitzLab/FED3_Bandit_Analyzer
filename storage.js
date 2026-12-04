@@ -238,7 +238,7 @@ async function loadVizSession(file,row=null){
     const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--border,#8884)';
     const info=document.createElement('button');info.type='button';info.className='session-open-link';info.title='Open '+e.name;
     const name=document.createElement('strong');name.textContent=e.name;
-    const detail=document.createElement('span');detail.className='session-open-detail';detail.textContent=new Date(e.modified).toLocaleString()+' · '+(e.size/1048576).toFixed(2)+' MB · '+(e.location==='folder'?'Saved in '+e.folder.name:'Saved in temp browser storage.');
+    const detail=document.createElement('span');detail.className='session-open-detail';detail.textContent=new Date(e.modified).toLocaleString()+' · '+(e.size/1048576).toFixed(2)+' MB';
     info.append(name,detail);
     info.onclick=async()=>{try{await loadVizSession(e.handle?await e.handle.getFile():e.blob,block)}catch(err){sessionStatus('Could not open session: '+err.message)}};
     const del=document.createElement('button');del.type='button';del.textContent='Delete';del.onclick=async()=>{
@@ -249,7 +249,7 @@ async function loadVizSession(file,row=null){
      }catch(err){sessionStatus('Could not delete session: '+err.message)}
     };
     const download=document.createElement('button');download.type='button';download.textContent='Download';download.onclick=async()=>{try{const blob=e.handle?await e.handle.getFile():e.blob;const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=e.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),3000)}catch(err){sessionStatus('Could not download session: '+err.message)}};
-    const block=document.createElement('div');block.style.cssText='flex:1;min-width:140px;display:flex;flex-direction:column;align-items:stretch';block.append(info);if(!e.handle&&folderSupported){const link=document.createElement('button');link.type='button';link.className='session-folder-link';link.textContent='Click here to select a folder';link.onclick=()=>chooseSessionFolder(e);block.append(link)}else if(!e.handle&&!folderSupported){const note=document.createElement('span');note.className='session-open-detail';note.textContent='Folder access not supported in Firefox. Use Edge, Chrome, or Download to save.';note.title='To save directly to a folder, open FEDViz in Chrome or Edge, click Select a folder, and allow file access when prompted. Firefox and Safari do not currently support this feature; use Download instead.';note.tabIndex=0;note.setAttribute('aria-label',note.textContent+' '+note.title);note.style.cursor='help';block.append(note)}row.append(block,download,del);list.append(row);
+    const block=document.createElement('div');block.style.cssText='flex:1;min-width:140px;display:flex;flex-direction:column;align-items:stretch';block.append(info);if(!e.handle&&folderSupported){const link=document.createElement('button');link.type='button';link.className='session-folder-link';link.textContent='Click here to select a folder';link.onclick=()=>chooseSessionFolder(e);block.append(link)}row.append(block,download,del);list.append(row);
    }
   }catch(err){if(generation===sessionListGeneration)sessionStatus('Could not list local sessions: '+err.message)}
  }
