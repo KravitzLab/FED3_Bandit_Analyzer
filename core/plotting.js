@@ -174,6 +174,19 @@ function plotWithCode(id,data,layout,config={},exportData=null){
   };
  }
 
+// Clock-time dark phases, clipped to the observed time window.
+function previewNightShapes(start,end,unit=3600000){
+ const H=3600000,shapes=[];if(!finite(start)||!finite(end)||end<=start)return shapes;
+ const day=Math.floor(start/(24*H))*24*H;
+ for(let t=day+(circLightsOff-24)*H;t<end&&shapes.length<3660;t+=24*H){
+  const lo=Math.max(start,t),hi=Math.min(end,t+12*H);
+  if(hi>lo)shapes.push({type:'rect',xref:'x',yref:'paper',x0:(lo-start)/unit,x1:(hi-start)/unit,y0:0,y1:1,fillcolor:'#888888',opacity:.16,line:{width:0},layer:'below'});
+ }return shapes;
+}
+// Within-recording reference: constant average pellet rate or sample mean activity.
+function previewMeanTrace(end,value,name){
+ return {type:'scatter',mode:'lines',x:[0,end],y:name==='Mean pellet rate'?[0,value]:[value,value],name,line:{color:'#9299a5',dash:'dash',width:1.3},hovertemplate:name+'<extra></extra>',showlegend:false};
+}
 function inspectRecordingPoint(name){
  const f=files.find(r=>r.name===name);if(!f)return;
  const dialog=$('recordingInspector'),panel=$('recordingInspectorPlot');
@@ -182,7 +195,7 @@ function inspectRecordingPoint(name){
  if(!dialog.open)dialog.showModal();
  const a=qcSlice(f).rows.filter(r=>finite(r.t)),beam=isBeam(f);
  if(!a.length){panel.textContent='No valid timestamps.';return}
- const start=Math.min(...a.map(r=>r.t)),span=Math.max(...a.map(r=>r.t))-start,unit=span>48*3600000?86400000:3600000;
+ const start=a.reduce((m,r)=>Math.min(m,r.t),Infinity),span=a.reduce((m,r)=>Math.max(m,r.t),start)-start,unit=span>48*3600000?86400000:3600000;
  const x=[],y=[],jams=[],jamY=[],shapes=[];let count=0,prev=null;
  for(const r of a){
   const t=(r.t-start)/unit;
@@ -196,6 +209,9 @@ function inspectRecordingPoint(name){
  const traces=[{type:'scatter',mode:'lines',x,y,line:{color:'#7796bb',width:2,shape:beam?'linear':'hv'},name:beam?'Activity':'Pellets',showlegend:false,connectgaps:false}];
  if(jams.length)traces.push({type:'scatter',mode:'markers',x:jams,y:jamY,name:'Potential jam',marker:{color:'#d66b6b',size:8,symbol:'diamond'},hovertemplate:'Potential pellet jam<extra></extra>'});
  if(shapes.length)traces.push({type:'scatter',mode:'markers',x:[null],y:[null],name:'Gap >8 h',marker:{color:'#dca037',symbol:'square',size:9}});
+ const gapCount=shapes.length;shapes.unshift(...previewNightShapes(start,start+span,unit));
+ const reference=beam?mean(a.map(r=>r.activity).filter(finite))*100:count;
+ if(span>0&&finite(reference))traces.unshift(previewMeanTrace(span/unit,reference,beam?'Mean activity':'Mean pellet rate'));
  const node=document.createElement('div');panel.append(node);
- Plotly.newPlot(node,traces,{height:260,margin:{l:55,r:12,t:12,b:45},showlegend:!!(jams.length||shapes.length),legend:{orientation:'h',x:0,y:1.06,font:{size:10}},xaxis:{title:unit===86400000?'Days':'Hours',showgrid:false},yaxis:{title:beam?'Activity (%)':'Pellets',rangemode:'tozero',showgrid:false},shapes,font:{size:11}},{responsive:true,displayModeBar:false,displaylogo:false});
+ Plotly.newPlot(node,traces,{height:260,margin:{l:55,r:12,t:12,b:45},showlegend:!!(jams.length||gapCount),legend:{orientation:'h',x:0,y:1.06,font:{size:10}},xaxis:{title:unit===86400000?'Days':'Hours',showgrid:false},yaxis:{title:beam?'Activity (%)':'Pellets',rangemode:'tozero',showgrid:false},shapes,font:{size:11}},{responsive:true,displayModeBar:false,displaylogo:false});
 }
