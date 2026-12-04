@@ -215,21 +215,15 @@ function slicer(){
  const trialMax=Math.max(300,slice.trialN??300,25*Math.ceil(nt/25)),hourMax=Math.max(36,slice.timeN??36,12*Math.ceil(hours/12));
  const firsts=all.map(p=>p.first).filter(finite),shortAlignment=shortAlignmentSummary(selectedFiles());
  const alignmentWarning=shortAlignment.short+' of '+shortAlignment.total+' recordings are shorter than 24 h. Leave alignment off to avoid data loss.';
- function windowControl(key,title,label,max,step){
-  const edge=slice[key+'Edge']??'';
-  const options=[['','All'],['First','First'],['Last','Last']].map(([value,text])=>
-   `<label><input type="radio" name="${key}Edge" value="${value}" ${edge===value?'checked':''}> ${text}</label>`
-  ).join('');
-  return `<fieldset class="selection-card selection-window"><legend>${title}</legend>
-   <div class="edge-options">${options}</div>
-   ${rangeControl(key+'N',label,step,max,slice[key+'N']??max,step)}
-  </fieldset>`;
- }
+ const hoursOnly=freeFeedOnly()||beamOnly();
+ let windowUnit=hoursOnly?'time':slice.trialEdge&&!slice.timeEdge?'trial':'time';
+ let windowEdge=slice[windowUnit+'Edge']||slice.timeEdge||slice.trialEdge||'';
+ // Legacy combined filters remain intact until the user explicitly selects a single window.
+ const options=[['','All'],['First','First'],['Last','Last']].map(([value,label])=>`<label><input type="radio" name="windowEdge" value="${value}" ${windowEdge===value?'checked':''}> ${label}</label>`).join('');
  $('summary').innerHTML='<h2 class="selection-title">Select data</h2>';
  $('body').innerHTML=`
   <div class="selection-layout selection-flow selection-modern">
    <div class="selection-preview selection-result" role="status"><div><small>Selection preview</small><strong id="sliceCounts"></strong><span id="sliceAverage"></span></div><progress id="sliceRetention" max="1" value="0" aria-label="Fraction of recordings retained"></progress><div class="selection-buttons"><button type="button" id="selectionReset">Reset all filters</button></div></div>
-   <section class="selection-card selection-raw-preview"><div class="selection-plot-legend"><strong>Recording preview</strong><span><i style="background:var(--accent)"></i>Retained data <i style="background:#9ca3af"></i>Removed data</span></div><div id="selectionRawPlot"></div><small id="selectionRawRetention"></small></section>
    <fieldset class="selection-card">
     <legend>Clock alignment</legend>
     <div class="alignment-row">
@@ -246,9 +240,10 @@ function slicer(){
    </fieldset>
    <fieldset class="selection-card selection-limit-stage">
     <legend>Analysis window</legend>
-    <div class="selection-limits">
-     ${windowControl('time','Time (hours)','Hours to analyze',hourMax,12)}
-     ${windowControl('trial','Trials','Trials to analyze',trialMax,25)}
+    <div class="selection-window"><div class="edge-options" style="max-width:360px">${options}</div>
+     <div id="windowUnits" class="edge-options" style="max-width:240px" ${hoursOnly?'hidden':''}><label><input type="radio" name="windowUnit" value="time" ${windowUnit==='time'?'checked':''}> Hours</label><label><input type="radio" name="windowUnit" value="trial" ${windowUnit==='trial'?'checked':''}> Trials</label></div>
+     <div style="max-width:620px">${rangeControl('timeN','Hours to analyze',12,hourMax,slice.timeN??36,12)}${rangeControl('trialN','Trials to analyze',25,trialMax,slice.trialN??300,25)}</div>
+     <p id="legacyWindowNote" class="selection-notes" hidden>Saved combined hours and trials filter is active. Select a window or unit to replace it with a single limit.</p>
     </div>
     <label class="selection-option" style="margin-top:12px"><input type="checkbox" id="includeShort" ${!slice.requireFull?'checked':''}> Keep incomplete recordings</label>
     <p id="shortCount" class="selection-notes" role="status"></p>
@@ -257,6 +252,7 @@ function slicer(){
      <div class="block-option-row"><strong>First partial block</strong><div class="edge-options"><label><input type="radio" name="omitInitialBlock" value="yes" ${slice.omitInitialBlock?'checked':''}> Omit</label><label><input type="radio" name="omitInitialBlock" value="no" ${!slice.omitInitialBlock?'checked':''}> Keep</label></div></div>
      <div class="block-option-row"><strong>Last partial block</strong><div class="edge-options"><label><input type="radio" name="omitFinalBlock" value="yes" ${slice.omitFinalBlock?'checked':''}> Omit</label><label><input type="radio" name="omitFinalBlock" value="no" ${!slice.omitFinalBlock?'checked':''}> Keep</label></div></div>
     </div><p class="selection-notes" id="blockTrimNote"></p></fieldset>`:''}
+   <section class="selection-card selection-raw-preview"><div class="selection-plot-legend"><strong>Recording preview</strong><span><i style="background:var(--accent)"></i>Retained data <i style="background:#9ca3af"></i>Removed data</span></div><div id="selectionRawPlot"></div><small id="selectionRawRetention"></small></section>
   </div>`;
  function refresh(){
   const aligned=syncActive();
@@ -267,9 +263,12 @@ function slicer(){
   for(const k of ['trial','time']){
     const off=k==='trial'?!modeTrials():!modeTime();
     $(k+'N').disabled=off;$(k+'N').closest('.range-control').hidden=off;
-    document.querySelectorAll('[name='+k+'Edge]').forEach(el=>{el.checked=(slice[k+'Edge']??'')===el.value});
+
   }
-  if(freeFeedOnly()||beamOnly()){$('trialN').closest('fieldset').hidden=true;document.querySelectorAll('[name=trialEdge]').forEach(el=>el.disabled=true)}
+  $('windowUnits').hidden=hoursOnly||!windowEdge;
+  $('legacyWindowNote').hidden=slice.mode!=='Both';
+  document.querySelectorAll('[name=windowEdge]').forEach(el=>el.checked=el.value===windowEdge);
+  document.querySelectorAll('[name=windowUnit]').forEach(el=>el.checked=el.value===windowUnit);
   $('includeShort').disabled=!modeTrials()&&!modeTime()&&!aligned;
   if(modeTrials()&&slice.trialN===null)slice.trialN=trialMax;if(modeTime()&&slice.timeN===null)slice.timeN=hourMax;
   const eligible=fs.filter(f=>meetsWindow(f));
@@ -306,8 +305,10 @@ function slicer(){
  }
  $('selectionReset').onclick=()=>{Object.assign(slice,sliceDefaults,{syncManual:true,syncMode:'None',syncMinute:1080,syncDay:null,mode:'All data',trialEdge:null,timeEdge:null,omitInitialBlock:false,omitFinalBlock:false,requireFull:false});savePreferences();slicer()};
 
- function updateMode(){slice.mode=slice.trialEdge?(slice.timeEdge?'Both':'Trials'):(slice.timeEdge?'Time':'All data')}
- $('sliceSync').onchange=e=>{if(e.target.checked&&shortAlignment.many&&!confirm(alignmentWarning+'\n\nAlign anyway?')){e.target.checked=false;return}slice.syncManual=true;slice.syncMode=e.target.checked?'ClockTime':'None';if(syncActive()&&slice.trialEdge&&slice.timeEdge)slice.trialEdge=slice.timeEdge;updateMode();refresh()};
+ function applyWindow(){slice.timeEdge=windowEdge&&windowUnit==='time'?windowEdge:null;slice.trialEdge=windowEdge&&windowUnit==='trial'?windowEdge:null;slice.mode=!windowEdge?'All data':windowUnit==='time'?'Time':'Trials';if(windowUnit==='time'&&slice.timeN==null)slice.timeN=36;if(windowUnit==='trial'&&slice.trialN==null)slice.trialN=300;savePreferences();refresh()}
+ document.querySelectorAll('[name=windowEdge]').forEach(el=>el.onchange=()=>{windowEdge=el.value;applyWindow()});
+ document.querySelectorAll('[name=windowUnit]').forEach(el=>el.onchange=()=>{windowUnit=el.value;applyWindow()});
+ $('sliceSync').onchange=e=>{if(e.target.checked&&shortAlignment.many&&!confirm(alignmentWarning+'\n\nAlign anyway?')){e.target.checked=false;return}slice.syncManual=true;slice.syncMode=e.target.checked?'ClockTime':'None';if(syncActive()&&slice.trialEdge&&slice.timeEdge)slice.trialEdge=slice.timeEdge;savePreferences();refresh()};
  $('syncMinute').oninput=e=>{slice.syncManual=true;slice.syncMinute=+e.target.value;$('syncMinuteValue').textContent=clockLabel(slice.syncMinute)};
  $('syncMinute').onchange=refresh;
  $('includeShort').onchange=e=>{slice.requireFull=!e.target.checked;refresh()};
@@ -315,7 +316,7 @@ function slicer(){
  let previewTimer;for(const k of ['trial','time']){
    $(k+'N').onchange=()=>{clearTimeout(previewTimer);refresh()};
    $(k+'N').oninput=e=>{slice[k+'N']=+e.target.value;$(k+'NValue').textContent=e.target.value;clearTimeout(previewTimer);previewTimer=setTimeout(()=>{if($('sliceCounts')&&view==='Data Selection'&&page===1)refresh()},180)};
-   document.querySelectorAll('[name='+k+'Edge]').forEach(el=>el.onchange=()=>{slice[k+'Edge']=el.value||null;if(syncActive()&&slice[k+'Edge']){const other=k==='trial'?'time':'trial';if(slice[other+'Edge'])slice[other+'Edge']=slice[k+'Edge']}updateMode();refresh()});
+
  }
  refresh();
 }
