@@ -1,0 +1,114 @@
+import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+
+const base = process.env.FEDVIZ_TEST_URL || 'http://127.0.0.1:8000/';
+await mkdir('test-results', {recursive:true});
+const browser = await chromium.launch({headless:true});
+const failures=[], results=[];
+async function check(name, fn){
+ try { await fn(); results.push({name,status:'PASS'}); console.log('PASS',name); }
+ catch(e){failures.push(name);results.push({name,status:'FAIL',error:String(e.stack||e)});console.error('FAIL',name,e);}
+}
+async function fresh(width=1440,height=1000){
+ const context=await browser.newContext({viewport:{width,height},acceptDownloads:true});
+ await context.route('**/*', route=>new URL(route.request().url()).origin===new URL(base).origin?route.continue():route.abort());
+ const page=await context.newPage(),errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on('console',m=>{if(m.type()==='error'&&/Plot rendering failed/i.test(m.text()))errors.push(m.text())});
+ await page.goto(base,{waitUntil:'load'});
+ await page.waitForFunction(()=>typeof runScientificValidation==='function'&&typeof render==='function');
+ return {context,page,errors};
+}
+async function tab(page,name){
+ const button=page.locator('.top-nav button[data-tab="'+name+'"]');
+ await button.click();
+ await page.waitForFunction(name=>document.querySelector('.top-nav button[data-tab="'+name+'"]')?.getAttribute('aria-current')==='page'&&!document.querySelector('.top-nav').hasAttribute('aria-busy'),name);
+ await page.evaluate(async()=>{const plots=[...document.querySelectorAll('#body .js-plotly-plot')];await Promise.all(plots.map(p=>p._promises?Promise.all(p._promises):Promise.resolve()));});
+}
+try{
+ await check('Shared in-app scientific validation suite',async()=>{
+  const {page,context,errors}=await fresh();
+  try{
+   const suite=await page.evaluate(()=>runScientificValidation());
+   await writeFile('test-results/scientific-validation.json',JSON.stringify(suite,null,2));
+   assert.ok(suite.length>=50,'Validation suite unexpectedly empty or truncated');
+   assert.deepEqual(suite.filter(r=>r.Status!=='PASS'),[]);
+   assert.deepEqual(errors,[]);
+  }finally{await context.close()}
+ });
+ await check('Bandit demo: visible tabs and learning consistency',async()=>{
+  const {page,context,errors}=await fresh();
+  try{
+   await page.locator('#loadSampleData').click();
+   await page.waitForFunction(()=>files.length===40);
+   const duration=await page.evaluate(()=>files.map(f=>profile(f).minutes/60));
+   assert.ok(Math.max(...duration)-Math.min(...duration)>=20);
+   for(const name of ['Key','Data Selection','Quality Control','Analysis','Circadian','Meal analysis','Learning','Correlational analyses','PCA','Stats','Upload']){
+    await tab(page,name);
+    assert.deepEqual(errors,[],name);
+   }
+   await tab(page,'Learning');
+   const agreement=await page.evaluate(()=>{
+    const fs=analyzed(),cohort=taskLearningRecords(fs),other=correlationMetricRows(fs);
+    const key='Learning_index_pp_per_100_trials';
+    return {n:cohort.included.length,consistent:cohort.included.every(r=>other.find(o=>o.f.name===r.f.name)?.v[key]===r.v[key])};
+   });
+   assert.ok(agreement.n>0);assert.ok(agreement.consistent);
+   const download=page.waitForEvent('download');await page.evaluate(()=>saveMetricsExport());
+   const file=await download;await file.saveAs('test-results/learning-metrics.csv');
+   assert.deepEqual(errors,[]);
+  }catch(e){await page.screenshot({path:'test-results/bandit-failure.png',fullPage:true});throw e}
+  finally{await context.close()}
+ });
+ await check('Parsed FR1, PR1, free feeding, BEAM and session round trip',async()=>{
+  const {page,context,errors}=await fresh();
+  try{
+   const outcome=await page.evaluate(()=>{
+    const stamp=i=>new Date(Date.UTC(2025,0,1,18)+i*60000).toISOString().slice(0,19);
+    const fed=(mode,id)=>{
+     const lines=['DateTime,Event,Session_Type,Active_Poke,Prob_left,Prob_right,Pellet_Count,Left_Poke_Count,Right_Poke_Count,Block_Pellet_Count'];
+     let l=0,r=0,p=0;
+     for(let i=0;i<300;i++){const active=i%100<40+20*Math.floor(i/100);active?l++:r++;lines.push([stamp(i*2),active?'Left':'Right',mode,'Left',100,0,p,l,r,p%10].join(','));if(active){p++;lines.push([stamp(i*2+1),'Pellet',mode,'Left',100,0,p,l,r,p%10].join(','))}}
+     const f=parse(id+'.csv',lines.join('\n'));f.meta={...f.meta,Mouse_ID:id,Group:'Control'};return f;
+    };
+    const beam=(id)=>parse(id+'.csv',['DateTime,Activity_percent,Inactivity_percent,Mouse_ID',...Array.from({length:72},(_,i)=>[stamp(i*30),.2+(i%3)*.1,.8-(i%3)*.1,id].join(','))].join('\n'));
+    const fr=[fed('FR1','M1'),fed('FR1','M2')],pr=[fed('PR1','M1_PR'),fed('PR1','M2_PR')],ff=fed('Free Feed','M3'),b=beam('M4');
+    learningBinTrials=100;gx='Group';gh='';
+    const slopes=[instrumentalLearningRecords(fr,'FR1',100),instrumentalLearningRecords(pr,'PR1',100)].map(c=>c.records.map(r=>Math.round(r.v.Learning_index_pp_per_100_pokes)));
+    files=[...fr,...pr,ff,b];selectedProtocol='FR1';demoMode=true;render();
+    const snapshot=JSON.parse(JSON.stringify(sessionSnapshot())),restored=decodeVizSession(snapshot);
+    const result={types:files.map(recordingProtocol),slopes,beam:b.m.BEAM_activity_mean,roundTrip:restored.length===files.length&&restored.every((f,i)=>f.name===files[i].name&&f.rows.length===files[i].rows.length&&f.meta.Mouse_ID===files[i].meta.Mouse_ID)};
+    return result;
+   });
+   assert.deepEqual(outcome.types,['FR1','FR1','PR1','PR1','FREE_FEED','BEAM']);
+   assert.deepEqual(outcome.slopes,[[20,20],[20,20]]);
+   assert.ok(Math.abs(outcome.beam-.3)<1e-9);
+   assert.ok(outcome.roundTrip);
+   for(const mode of ['FR1','PR1','FREE_FEED','BEAM']){
+    await page.evaluate(mode=>{selectedProtocol=mode;applyProtocolPreferences();page=1;view=mode==='FREE_FEED'?'Circadian':'Analysis';render()},mode);
+    for(const name of ['Data Selection','Quality Control','Analysis','Learning','Circadian','Meal analysis','Correlational analyses','PCA','Stats']){
+     if(await page.locator('.top-nav button[data-tab="'+name+'"]').isVisible())await tab(page,name);
+     assert.deepEqual(errors,[],mode+' '+name);
+    }
+   }
+  }catch(e){await page.screenshot({path:'test-results/tasks-failure.png',fullPage:true});throw e}
+  finally{await context.close()}
+ });
+ await check('Mobile recording inspector',async()=>{
+  const {page,context,errors}=await fresh(390,844);
+  try{
+   await page.locator('#loadSampleData').click();await page.waitForFunction(()=>files.length===40);
+   await page.evaluate(()=>inspectRecordingPoint(files[0].name));
+   assert.ok(await page.locator('#recordingInspector').isVisible());
+   await page.waitForSelector('#recordingInspectorPlot .js-plotly-plot');
+   const bounds=await page.locator('#recordingInspector').boundingBox();assert.ok(bounds.width<=390);
+   await page.screenshot({path:'test-results/mobile-inspector.png'});
+   assert.deepEqual(errors,[]);
+  }finally{await context.close()}
+ });
+}finally{
+ await browser.close();
+ await writeFile('test-results/browser-summary.json',JSON.stringify(results,null,2));
+}
+if(failures.length)process.exitCode=1;
