@@ -117,6 +117,27 @@ try{
    assert.deepEqual(errors,[]);
   }finally{await context.close()}
  });
+ await check('Touch exploration retains readout without opening inspector',async()=>{
+  const {page,context,errors}=await fresh(390,844);
+  try{
+   await page.locator('#loadSampleData').click();await page.waitForFunction(()=>files.length===40);await tab(page,'Analysis');
+   await page.waitForFunction(()=>document.getElementById('preRevAccuracy')?.classList.contains('fed-touch-explore'));
+   const result=await page.evaluate(()=>{
+    const p=document.getElementById('preRevAccuracy'),target=p.querySelector('.draglayer .nsewdrag'),rect=p.getBoundingClientRect(),layout=p._fullLayout,coords=[];
+    for(const [i,tr] of p._fullData.entries())for(const c of p.calcdata[i]||[]){const j=c.i??c.index;if(!tr.customdata?.[j]?.fedRecording)continue;const xa=layout.xaxis,ya=layout.yaxis,x=rect.left+xa._offset+xa.c2p(c.x),y=rect.top+ya._offset+ya.c2p(c.y);if(Number.isFinite(x)&&Number.isFinite(y)&&touchObservation(p,x,y,2))coords.push({x,y});}
+    const first=coords[0],second=coords.find(c=>Math.hypot(c.x-first.x,c.y-first.y)>12);
+    if(!target||!first||!second)throw Error('No separated touch targets');
+    const send=(type,c)=>{const e=new Event(type,{bubbles:true,cancelable:true}),touch={identifier:1,clientX:c.x,clientY:c.y};Object.defineProperties(e,{changedTouches:{value:[touch]},touches:{value:type==='touchend'?[]:[touch]}});target.dispatchEvent(e)};
+    const dialog=document.getElementById('recordingInspector');
+    send('touchstart',first);send('touchmove',second);send('touchend',second);
+    const note=p._fedHoverNote.textContent,closed=!dialog.open;p.emit('plotly_unhover',{});const retained=p._fedHoverNote.textContent===note;
+    send('touchstart',first);send('touchend',first);
+    return {note,closed,retained,opened:dialog.open};
+   });
+   assert.ok(result.note&&result.closed&&result.retained&&result.opened);
+   assert.deepEqual(errors,[]);
+  }finally{await context.close()}
+ });
  await check('Mobile recording inspector',async()=>{
   const {page,context,errors}=await fresh(390,844);
   try{

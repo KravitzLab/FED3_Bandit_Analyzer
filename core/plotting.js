@@ -184,9 +184,52 @@ function plotWithCode(id,data,layout,config={},exportData=null){
    const trace=p.data||{},label=trace.name&&!/^trace \d+$/.test(trace.name)?trace.name:'';
    note.textContent=[label,fmt(p.x),fmt(p.y)].filter(Boolean).join(' · ');
   };
-  node._fedQuietUnhover=()=>{note.textContent=''};
+  node._fedQuietUnhover=()=>{if(!node._fedTouchState?.keep)note.textContent=''};
   note.textContent='';
   node.on('plotly_hover',node._fedQuietHover);node.on('plotly_unhover',node._fedQuietUnhover);
+  bindTouchExplore(node);
+ }
+ // Use Plotly's calculated axis coordinates, not the raw data scale.
+ function touchObservation(node,x,y,radius=30){
+  const rect=node.getBoundingClientRect(),layout=node._fullLayout;let best=null,dist=radius*radius;
+  if(!layout)return null;
+  for(const [i,trace] of (node._fullData||[]).entries()){
+   if(trace.visible!==true||!['scatter','scattergl'].includes(trace.type)||!trace.customdata?.some(v=>v?.fedRecording||v?.mouseID))continue;
+   const xa=layout[(trace.xaxis||'x').replace('x','xaxis')],ya=layout[(trace.yaxis||'y').replace('y','yaxis')];
+   if(!xa||!ya)continue;
+   for(const c of node.calcdata?.[i]||[]){
+    const j=c.i??c.index;if(!Number.isInteger(j))continue;
+    const customdata=trace.customdata[j];if(!customdata?.fedRecording&&!customdata?.mouseID)continue;
+    const px=rect.left+xa._offset+xa.c2p(c.x),py=rect.top+ya._offset+ya.c2p(c.y);
+    if(!finite(px)||!finite(py)||px<rect.left+xa._offset||px>rect.left+xa._offset+xa._length||py<rect.top+ya._offset||py>rect.top+ya._offset+ya._length)continue;
+    const d=(px-x)**2+(py-y)**2;if(d<=dist){dist=d;best={data:trace,customdata,x:trace.x[j],y:trace.y[j]}}
+   }
+  }
+  return best;
+ }
+ function bindTouchExplore(node){
+  const enabled=(node._fullData||[]).some(t=>t.customdata?.some(v=>v?.fedRecording||v?.mouseID));
+  node.classList.toggle('fed-touch-explore',enabled);
+  if(node._fedTouchBound)return;
+  node._fedTouchBound=true;
+  const state=node._fedTouchState={id:null,keep:false,dragged:false};
+  const consume=e=>{if(e.cancelable)e.preventDefault();e.stopImmediatePropagation()};
+  const update=t=>{const point=touchObservation(node,t.clientX,t.clientY);if(point){state.point=point;node._fedQuietHover?.({points:[point]})}return point};
+  node.addEventListener('touchstart',e=>{
+   if(!node.classList.contains('fed-touch-explore')||e.touches.length!==1||!e.target.closest('.draglayer .nsewdrag'))return;
+   const t=e.changedTouches[0];Object.assign(state,{id:t.identifier,x:t.clientX,y:t.clientY,dragged:false,keep:true,point:null});consume(e);update(t);
+  },{capture:true,passive:false});
+  node.addEventListener('touchmove',e=>{
+   const t=Array.from(e.changedTouches).find(t=>t.identifier===state.id);if(!t)return;
+   consume(e);if(e.touches.length!==1||Math.hypot(t.clientX-state.x,t.clientY-state.y)>8)state.dragged=true;update(t);
+  },{capture:true,passive:false});
+  node.addEventListener('touchend',e=>{
+   const t=Array.from(e.changedTouches).find(t=>t.identifier===state.id);if(!t)return;
+   consume(e);const point=update(t);const tap=!state.dragged&&Math.hypot(t.clientX-state.x,t.clientY-state.y)<=8;state.id=null;
+   if(tap&&point?.customdata?.fedRecording)inspectRecordingPoint(point.customdata.fedRecording);
+  },{capture:true,passive:false});
+  node.addEventListener('touchcancel',e=>{if(state.id===null)return;consume(e);state.id=null;state.dragged=true},{capture:true,passive:false});
+  node.addEventListener('pointermove',e=>{if(e.pointerType==='mouse')state.keep=false},{passive:true});
  }
  for(const method of ['newPlot','react']){
   const original=Plotly[method];
