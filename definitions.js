@@ -321,6 +321,11 @@ const shortMetricHelp={
 function openPlotMetricDialog(d){
  if(!d.dataset.dismissBound){
   d.dataset.dismissBound='1';
+  let outsideDown=false;
+  const outside=e=>{const r=d.getBoundingClientRect();return e.target===d&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)};
+  d.addEventListener('pointerdown',e=>{outsideDown=outside(e)});
+  d.addEventListener('click',e=>{if(outsideDown&&outside(e)&&d.open)d.close();outsideDown=false});
+  d.addEventListener('close',()=>{outsideDown=false});
   d.addEventListener('cancel',e=>{e.preventDefault();if(d.open)d.close()});
  }
  if(!d.open)d.showModal();
