@@ -239,7 +239,7 @@ function slicer(){
     </div>
     ${shortAlignment.many?`<p class="circadian-duration-warning" role="status" style="margin:8px 0 0">${esc(alignmentWarning)}</p>`:''}
    </fieldset>
-   ${selectedFiles().some(f=>isBandit(f)||isPR1(f))?`<fieldset class="selection-card selection-block-options"><legend>Incomplete blocks</legend><div class="selection-block-checks"><label class="selection-option"><input type="checkbox" id="omitInitialBlock" ${!slice.omitInitialBlock?'checked':''}> Keep first incomplete block</label><label class="selection-option"><input type="checkbox" id="omitFinalBlock" ${!slice.omitFinalBlock?'checked':''}> Keep last incomplete block</label></div><p class="selection-notes" id="blockTrimNote"></p></fieldset>`:''}
+   ${selectedFiles().some(f=>isBandit(f)||isPR1(f))?`<fieldset class="selection-card selection-block-options"><legend>Incomplete blocks <span class="meal-warning-help" style="font-size:11px;cursor:help;color:var(--mute)" tabindex="0" title="Bandit: use complete reward blocks to compare behavior across equivalent block boundaries and reversals. PR: use complete runs to avoid partial ratios biasing demand or breakpoint estimates. Usually unnecessary for other tasks. Trimming may remove usable trials." aria-label="Bandit: use complete reward blocks to compare behavior across equivalent block boundaries and reversals. PR: use complete runs to avoid partial ratios biasing demand or breakpoint estimates. Usually unnecessary for other tasks. Trimming may remove usable trials.">?</span></legend><div class="selection-block-checks"><label class="selection-option"><input type="checkbox" id="omitInitialBlock" ${slice.omitInitialBlock?'checked':''}> Start with first complete block</label><label class="selection-option"><input type="checkbox" id="omitFinalBlock" ${slice.omitFinalBlock?'checked':''}> Discard last incomplete block</label></div><p class="selection-notes" id="blockTrimNote"></p></fieldset>`:''}
 </aside>
 <div class="selection-filter-main">
 <div class="selection-preview selection-result selection-main-summary" role="status"><div><strong id="sliceCounts"></strong><span id="sliceAverage"></span></div><progress id="sliceRetention" max="1" value="0" aria-label="Fraction of recordings retained"></progress><div class="selection-buttons"><button type="button" id="selectionReset">Reset all filters</button></div></div>
@@ -314,7 +314,7 @@ function slicer(){
  $('syncMinute').oninput=e=>{slice.syncManual=true;slice.syncMinute=+e.target.value;$('syncMinuteValue').textContent=clockLabel(slice.syncMinute)};
  $('syncMinute').onchange=refresh;
  $('includeShort').onchange=e=>{slice.requireFull=!e.target.checked;refresh()};
- for(const k of ['omitInitialBlock','omitFinalBlock'])if($(k))$(k).onchange=()=>{slice[k]=!$(k).checked;savePreferences();refresh()};
+ for(const k of ['omitInitialBlock','omitFinalBlock'])if($(k))$(k).onchange=()=>{slice[k]=$(k).checked;savePreferences();refresh()};
  let previewTimer;for(const k of ['trial','time']){
    $(k+'N').onchange=()=>{clearTimeout(previewTimer);refresh()};
    $(k+'N').oninput=e=>{slice[k+'N']=+e.target.value;$(k+'NValue').textContent=e.target.value;clearTimeout(previewTimer);previewTimer=setTimeout(()=>{if($('sliceCounts')&&view==='Data Selection'&&page===1)refresh()},180)};
