@@ -287,7 +287,7 @@ function axisLabel(m){const beamLabels={BEAM_activity_mean:'Mean activity (fract
 
 const shortMetricHelp={
  Reversal_probability:'Fraction of choices directed to the currently higher-reward-probability port at each trial relative to a reversal. The red line marks the switch; 0.5 is chance performance. Shading shows the group confidence interval.',
- ChoiceHistory_coefficient:'How strongly a previous choice influences the next choice, after accounting for the other four previous choices and their rewards. Positive values favor repeating that port; negative values favor switching. Solid lines show rewarded choices, dashed lines unrewarded choices. Error bars show SEM.',
+ ChoiceHistory_coefficient:'How strongly a rewarded choice one to five trials ago predicts the next port choice, accounting for other recent choices and rewards. Positive values indicate a tendency to return to the rewarded port; negative values indicate a tendency to choose the opposite port. Zero indicates no association at that lag. Lines show group averages and shaded areas show pointwise 95% confidence intervals across recordings. The model also includes unrewarded choices, but those coefficients are not displayed.',
  Total_pokes:'Number of ordinary left, right and generic Poke events during the selected recording. Timeout and other specially labeled pokes are excluded.',
  Total_pellets:'Number of recorded pellet deliveries. This is not necessarily the number eaten.',
  PokesPerPellet:'Total pokes divided by total pellets. For example, 10 pokes for 5 pellets = 2 pokes per pellet.',
@@ -336,7 +336,7 @@ function openPlotMetricDialog(d){
 function showPlotMetricHelp(m,context=''){
  if(m==='ChoiceHistory_AUC'){openPlotMetricDialog($('aucHelpDialog'));return}
  const entry=metricDefinitions.flatMap(([,rows])=>rows).find(r=>r[0]===m),d=$('plotMetricHelpDialog');
- $('plotMetricHelpTitle').textContent=({Reversal_probability:'P(high-probability choice)',ChoiceHistory_coefficient:'Logistic coefficient',Meal_IPI_distribution:'Interpellet interval distribution',PCA_PC1:'Principal component 1',PCA_PC2:'Principal component 2',PCA_loadings:'PCA loadings'})[m]||axisLabel(m);
+ $('plotMetricHelpTitle').textContent=({Reversal_probability:'P(high-probability choice)',ChoiceHistory_coefficient:'Rewarded choice coefficient',Meal_IPI_distribution:'Interpellet interval distribution',PCA_PC1:'Principal component 1',PCA_PC2:'Principal component 2',PCA_loadings:'PCA loadings'})[m]||axisLabel(m);
  const body=$('plotMetricHelpBody');body.replaceChildren();
  const add=(tag,value,parent=body)=>{const e=document.createElement(tag);e.textContent=value;parent.append(e);return e};
  add('p',shortMetricHelp[m]||axisHelpText[m]||entry?.[2]||'Numeric metric without a dedicated definition. Check the calculation or metadata source for meaning and units.');
