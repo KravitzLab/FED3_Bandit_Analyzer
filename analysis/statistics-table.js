@@ -9,17 +9,11 @@ function statsDatasets(fs){
  add('Meals',base,['Meal_count','Meal_mean_size','Meal_mean_duration_s','Meal_pct_outside','Meal_median_IPI_s']);
  add('Meal microstructure',fs.filter(secondsOK).map(f=>({f,v:microstructureRecord(f).v})),['Meal_satiety_index_min_per_bin']);
  if(fs.some(isBandit)){const records=fs.filter(isBandit).map(f=>({f,...learningRecord(f)}));learningCohort(records);add('Learning',records,['Learning_index_pp_per_100_trials'])}
- const dailyKeys=['Pokes_per_hour','Pellets_per_hour','Accuracy'];
- const daily=fs.map(f=>{const a=dailyRecords(f).map(dailyValues);return {f,v:Object.fromEntries(dailyKeys.map(k=>[k,mean(a.map(v=>v[k]).filter(finite))]))}});
- add('Daily (mean across days)',daily,dailyKeys);
- const metrics=['Total_pokes','Total_pellets'].filter(m=>circMetricSupported(m)&&(!freeFeedOnly()||m!=='Total_pokes'));
- const profiles=fs.map(f=>({f,clock:circProfile(f,metrics)})).filter(o=>o.clock);
- for(const [phase,label] of ['Light','Dark'].entries())add('Circadian '+label,profiles.map(o=>({f:o.f,v:Object.fromEntries(metrics.map(m=>{let sum=0,w=0;for(let i=0;i<12;i++){const b=o.clock[(circLightsOff+12+phase*12+i)%24];sum+=b.sums[m]||0;w+=b.weights[m]||0}return [m,w>0?sum/w*(circCountMetrics.has(m)?12:1):NaN]}))})),metrics);
  return out;
 }
 
 function statsSections(rows){
- const categories=[['Analysis',['Analysis']],['Circadian',['Circadian Light','Circadian Dark']],['Daily',['Daily (mean across days)']],['Meals',['Meals','Meal microstructure']],['Learning',['Learning']]];
+ const categories=[['Analysis',['Analysis']],['Meals',['Meals','Meal microstructure']],['Learning',['Learning']]];
  const notes={Circadian:'Separate group comparisons for light and dark phases.',Daily:'One mean per recording across eligible days.',Correlations:'All available metric pairs; '+(correlationMode==='separate'?'separate groups.':'pooled recordings.'),PCA:'Group comparisons of PC1 and PC2 scores using the PCA metric selection.'};
  return categories.filter(([,sources])=>rows.some(r=>sources.includes(r.Analysis))).map(([name,sources])=>{const v=rows.filter(r=>sources.includes(r.Analysis));return '<details class="stats-category" '+(name==='Analysis'?'open':'')+'><summary><strong>'+esc(name)+'</strong> · '+v.length+' tests</summary>'+(notes[name]?'<p>'+esc(notes[name])+'</p>':'')+(v.length?table(v.map(({Statistical_unit,P_adjustment,Analysis,...r},i)=>{const display={...r,Metric:i>0&&v[i-1].Metric===r.Metric&&v[i-1].Analysis===Analysis?'':r.Metric};return sources.length>1?{Analysis,...display}:display}),true):'<p>No eligible comparisons.</p>')+'</details>'}).join('');
 }
