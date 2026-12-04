@@ -191,7 +191,7 @@ try{
    const x=await page.evaluate(()=>mealInitiationHazard([{duration:5,event:true},{duration:7,event:false},{duration:15,event:true},{duration:20,event:false},{duration:25,event:true}],[0,10,20,30],1));
    assert.ok(Math.abs(x[0].probability-20)<1e-9);assert.ok(Math.abs(x[1].probability-100/3)<1e-9);assert.equal(x[2].probability,100);
    await page.locator('#loadSampleData').click();await page.waitForFunction(()=>files.length===40);
-   await page.locator('#betaTesting').click();await tab(page,'Meal Initiation');assert.ok(await page.locator('#initCoverage').isVisible());
+   await page.locator('#betaTesting').click();await tab(page,'Meal Initiation');assert.ok(await page.locator('#initCoverage').isVisible());assert.equal(await page.locator('#initSmall').count(),0);assert.equal(await page.locator('#initRetention').count(),1);assert.equal(await page.locator('#initRecovery').count(),1);const scalar=await page.evaluate(()=>mealInitiationMetrics(Array.from({length:10},()=>({duration:130,event:false}))));assert.equal(scalar.Meal_init_early_pct,0);assert.equal(scalar.Meal_init_recovery_pp,0);
   }finally{await context.close()}
  });
  await check('Mobile recording inspector',async()=>{
