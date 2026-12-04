@@ -23,7 +23,7 @@ function dashboard(){resetColorLookup();invalidateMetadataMetrics();stopQCPlots(
  if(view==='Circadian'){circadian(fs);reportAnalyzedRecordings(fs);return}
  if(view==='Meal analysis'){mealAnalysisWithMicrostructure(fs);reportAnalyzedRecordings(fs.filter(secondsOK));return}
  if(view==='Reinforcement Learning'){rlBetaView(fs);reportAnalyzedRecordings(fs);return}
- if(view==='Learning'){learningView(fs);reportAnalyzedRecordings(fs);return}
+ if(view==='Learning'){learningView(fs);reportAnalyzedRecordings(taskLearningRecords(fs).included.map(r=>r.f));return}
  if(view==='Correlational analyses'){correlationMatrix(fs);reportAnalyzedRecordings(fs);return}
  if(view==='PCA'){pcaView(fs);reportAnalyzedRecordings(fs);return}
  if(view==='Stats'){$('body').innerHTML='<div id="statsBlock" class="analysis-heading"></div>';statistics(fs);return}
