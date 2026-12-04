@@ -78,23 +78,10 @@ function learningProgress(values,bin=learningBinTrials){
  const n=bins.length,mid=(n-1)/2,den=n*(n*n-1)/12;
  return {values:bins,index:n>=2?100*bins.reduce((s,v,i)=>s+(i-mid)*v,0)/den:NaN};
 }
-function learningRecord(f,window=dynamicsWindow,criterion=dynamicsCriterion){
- const a=trials(f.rows),rolling=[],blocks=[],validChoices=[];let history=[],sum=0,previous=null,block=null,ordinal=0;
- for(const r of a){
-  const valid=finite(r.t)&&['Left','Right'].includes(r.rich)&&['Left','Right'].includes(r.e)&&!r.probConflict;
-  const boundary=previous&&(r.concat!==previous.concat||!finite(r.t)||!finite(previous.t)||r.t<previous.t||r.t-previous.t>dynamicsGap);
-  if(boundary||!valid){history=[];sum=0;block=null}
-  if(!valid){previous=r;continue}
-  const correct=+(r.e===r.rich);validChoices.push(correct);ordinal++;history.push(correct);sum+=correct;if(history.length>window)sum-=history.shift();
-  rolling[ordinal-1]=history.length===window?sum/window:null;
-  if(block&&r.rich!==block.side){block={side:r.rich,values:[]};blocks.push(block)}
-  if(!block)block={side:r.rich,values:[]};
-  block.values.push(correct);previous=r;
- }
- const eligible=blocks.filter(b=>b.values.length>=window),hits=eligible.map(b=>{let s=0;for(let i=0;i<b.values.length;i++){s+=b.values[i];if(i>=window)s-=b.values[i-window];if(i>=window-1&&s/window>=criterion/100)return i+1}return NaN});
- const reached=hits.filter(finite),first=rolling.findIndex(v=>finite(v)&&v>=criterion/100);
- const peak=rollingPreReversalAccuracy(f.rows),progress=learningProgress(validChoices);
- return {rolling,blocks,eligible,hits,peak,progress,v:{Learning_index_pp_per_100_trials:progress.index*100/learningBinTrials,Learning_bin_trials:learningBinTrials,Learning_progress_bins:progress.values.length,Learning_progress_early_accuracy:progress.values[0]??NaN,Learning_progress_late_accuracy:progress.values.at(-1)??NaN,Learning_peak_window_reversals:dynamicsPeakWindow,Learning_peak_eligible_reversals:peak.values.length,Learning_last_rolling_peak_accuracy:peak.rolling.at(-1)??NaN,Learning_valid_trials:ordinal,Learning_first_criterion_trial:first>=0?first+1:NaN,Learning_reversals:blocks.length,Learning_eligible_reversals:eligible.length,Learning_criterion_reached:reached.length,Learning_criterion_pct:eligible.length?100*reached.length/eligible.length:NaN,Learning_trials_to_criterion:mean(reached),Learning_early_accuracy:ordinal>=window?mean(validChoices.slice(0,window)):NaN,Learning_late_accuracy:ordinal>=window?mean(validChoices.slice(-window)):NaN}};
+function learningRecord(f){
+ const validChoices=trials(f.rows).filter(r=>finite(r.t)&&['Left','Right'].includes(r.rich)&&['Left','Right'].includes(r.e)&&!r.probConflict).map(r=>+(r.e===r.rich));
+ const progress=learningProgress(validChoices);
+ return {progress,v:{Learning_index_pp_per_100_trials:progress.index*100/learningBinTrials,Learning_bin_trials:learningBinTrials,Learning_progress_bins:progress.values.length,Learning_progress_early_accuracy:progress.values[0]??NaN,Learning_progress_late_accuracy:progress.values.at(-1)??NaN,Learning_valid_trials:validChoices.length}};
 }
 function learningCohort(records){
  const groups=dynamicsGroups(records),max=Math.max(0,...records.map(r=>r.progress.values.length));let cutoff=0;
@@ -104,25 +91,21 @@ function learningCohort(records){
 }
 function learningView(fs){
  fs=fs.filter(isBandit);
- const records=fs.map(f=>({f,...learningRecord(f)})),max=Math.max(0,...records.map(r=>r.rolling.length)),maxBlocks=Math.max(0,...records.map(r=>r.blocks.length));
+ const records=fs.map(f=>({f,...learningRecord(f)}));
  $('summary').textContent=fs.length+' bandit recordings';
- $('body').innerHTML='<h2>Learning across trials</h2><div class="meal-controls">'+rangeControl('learnBinTrials','Trials per bin',25,300,learningBinTrials,25)+'</div>'+dynamicsGrid(['learnRolling','learnIndex'])+'<div id="learnCoverage" class="stats-compact-note"></div><div class="grid2 meal-controls">'+rangeControl('learnWindow','Rolling window (trials)',10,100,dynamicsWindow,5)+rangeControl('learnCriterion','Accuracy criterion (%)',50,100,dynamicsCriterion,5)+'</div><h2>Performance across reversals</h2>'+dynamicsGrid(['learnBlockAccuracy','learnCriterionPct','learnCriterionTrials','learnFirstCriterion'])+'<details><summary>Methods</summary><p>Learning curve: consecutive complete bins of the selected number of choices; incomplete final bins are omitted. Learning Index = linear slope across the common window (percentage points per 100 choices), requiring at least two bins. The common window is the longest complete-bin window retaining at least half and at least two recordings in every group. Only recordings completing that window contribute to either graph; dotted lines show the mean individual linear fits. Sample size is constant across bins. Positive values indicate improvement. This measures improvement across the task, including reversals, not initial acquisition alone. Accuracy is choice of the higher-probability port, not reward receipt. Unknown or conflicting target labels are skipped. Rolling windows reset at recording boundaries, invalid labels and gaps >8 h. Reversal curves use the first 10 choices following each observed change of high-probability port (≥10 required). Criterion uses the selected rolling window within each reversal; blocks shorter than the window are ineligible. Trials-to-criterion includes successful blocks only; interpret with the criterion success percentage. Means ± 95% t confidence intervals across recordings, no extrapolation.</p></details>';
- for(const [id,set] of [['learnBinTrials',v=>learningBinTrials=v],['learnWindow',v=>dynamicsWindow=v],['learnCriterion',v=>dynamicsCriterion=v]]){$(id).oninput=e=>$(id+'Value').textContent=e.target.value;$(id).onchange=e=>{set(+e.target.value);savePreferences();dashboard()}}
- const chance={type:'line',xref:'paper',x0:0,x1:1,y0:.5,y1:.5,line:{color:'#999',dash:'dash'}},threshold={...chance,y0:dynamicsCriterion/100,y1:dynamicsCriterion/100,line:{color:'#999',dash:'dot'}};
+ $('body').innerHTML='<h2>Learning across trials</h2><div class="meal-controls">'+rangeControl('learnBinTrials','Trials per bin',25,300,learningBinTrials,25)+'</div>'+dynamicsGrid(['learnRolling','learnIndex'])+'<div id="learnCoverage" class="stats-compact-note"></div><details><summary>Methods</summary><p>Learning curve: consecutive complete bins of the selected number of choices; incomplete final bins are omitted. Learning Index = linear slope across the common window (percentage points per 100 choices), requiring at least two bins. The common window is the longest complete-bin window retaining at least half and at least two recordings in every group. Only recordings completing that window contribute to either graph; dotted lines show the mean individual linear fits. Sample size is constant across bins. Positive values indicate improvement. This measures improvement across the task, including reversals, not initial acquisition alone. Accuracy is choice of the higher-probability port, not reward receipt. Unknown or conflicting target labels are skipped. Means ± 95% t confidence intervals across recordings, no extrapolation.</p></details>';
+ for(const [id,set] of [['learnBinTrials',v=>learningBinTrials=v]]){$(id).oninput=e=>$(id+'Value').textContent=e.target.value;$(id).onchange=e=>{set(+e.target.value);savePreferences();dashboard()}}
+ const chance={type:'line',xref:'paper',x0:0,x1:1,y0:.5,y1:.5,line:{color:'#999',dash:'dash'}};
  const {cutoff,included}=learningCohort(records),bin=learningBinTrials,labels=Array.from({length:cutoff},(_,i)=>(i+1)*bin);
  const bounds=[.5];for(const g of dynamicsGroups(included))for(let j=0;j<labels.length;j++){const a=g.a.map(r=>r.progress.values[j]).filter(finite);if(!a.length)continue;const m=mean(a),ci=a.length>1?jStat.studentt.inv(.975,a.length-1)*dynamicsSD(a)/Math.sqrt(a.length):0;bounds.push(m-ci,m+ci)}
  const fits=dynamicsGroups(included).map(g=>{const slope=mean(g.a.map(r=>r.v.Learning_index_pp_per_100_trials))/10000,center=(cutoff+1)*bin/2,y=mean(g.a.map(r=>mean(r.progress.values.slice(0,cutoff))));const y0=y+slope*(bin-center),y1=y+slope*(cutoff*bin-center);bounds.push(y0,y1);return {type:'line',xref:'x',yref:'y',x0:bin,x1:cutoff*bin,y0,y1,line:{color:color(g.g),dash:'dot',width:2},opacity:.8}});
- const learningRange=[Math.max(0,Math.floor((Math.min(...bounds)-.025)*10)/10),Math.min(1,Math.ceil((Math.max(...bounds)+.025)*10)/10)];
+ const lo=Math.min(...bounds),hi=Math.max(...bounds),pad=Math.max(.005,(hi-lo)*.035),learningRange=[Math.max(0,lo-pad),Math.min(1,hi+pad)];
  dynamicsCurve('learnRolling',included,labels,(r,k,j)=>r.progress.values[j],'Valid choices (bin end)','Accuracy',{shadedCI:true,xaxis:{title:'Valid choices (bin end)',type:'linear',tickmode:'auto',nticks:6},yaxis:{title:'Accuracy',range:learningRange},shapes:[chance,...fits]});
  dynamicsScalar('learnIndex',included,'Learning_index_pp_per_100_trials','Learning Index',{shapes:[{...chance,y0:0,y1:0}]});
  $('learnCoverage').textContent=(cutoff?'Common window: '+cutoff*bin+' trials · ':'No common window with sufficient data · ')+included.length+' of '+records.length+' recordings. '+dynamicsGroups(records).map(g=>g.name+': '+g.a.filter(r=>finite(r.v.Learning_index_pp_per_100_trials)).length+'/'+g.a.length).join(' · ');
- const bstep=Math.max(1,Math.ceil(maxBlocks/200)),bx=[];for(let i=1;i<=maxBlocks;i+=bstep)bx.push(i);
- dynamicsCurve('learnBlockAccuracy',records,bx,(r,i)=>{const b=r.blocks[i-1];return b&&b.values.length>=10?mean(b.values.slice(0,10)):NaN},'Reversal number','First 10 choices: accuracy',{shadedCI:true,yaxis:{title:'Accuracy',range:[0,1]},shapes:[chance]});
- dynamicsScalar('learnCriterionPct',records,'Learning_criterion_pct','Reversals reaching criterion (%)',{yaxis:{title:'Reversals reaching criterion (%)',range:[0,100]}});
- dynamicsScalar('learnCriterionTrials',records,'Learning_trials_to_criterion','Trials to criterion (successful reversals)');
- dynamicsScalar('learnFirstCriterion',records,'Learning_first_criterion_trial','First criterion trial');
+
 }
-function saveLearningMetrics(fs){const records=fs.filter(isBandit).map(f=>({f,...learningRecord(f)}));learningCohort(records);save('FEDViz_learning',records.map(r=>({...summary(r.f),...r.v,Learning_window_trials:dynamicsWindow,Learning_criterion_pct_setting:dynamicsCriterion})))}
+function saveLearningMetrics(fs){const records=fs.filter(isBandit).map(f=>({f,...learningRecord(f)}));learningCohort(records);save('FEDViz_learning',records.map(r=>({...summary(r.f),...r.v})))}
 // Within-recording OLS: subsequent interval (min) versus meal size (pellets).
 let satietyMode='absolute';
 function mealSatietyFit(pairs,meals=[],mode=satietyMode){
