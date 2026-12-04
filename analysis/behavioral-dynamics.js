@@ -77,7 +77,49 @@ function learningCohort(records){
  return {cutoff,included:records.filter(r=>finite(r.v.Learning_index_pp_per_100_trials))};
 }
 function learningCohortRecords(fs){const records=fs.filter(isBandit).map(f=>({f,...learningRecord(f)}));const cohort=learningCohort(records);return {...cohort,records}}
+// Task-specific learning measures, separate from Bandit accuracy.
+function instrumentalLearningRecords(fs,mode,bin){
+ const pr=mode==='PR1',key=pr?'PR_learning_breakpoint_per_run':'FR1_learning_efficiency_pp_per_100_pokes';
+ const records=fs.filter(pr?isPR1:isFR1).map(f=>{
+  const values=[];
+  if(pr){for(const run of completedPRRuns(f.rows))if(finite(run.breakpoint))values.push(run.breakpoint)}
+  else{
+   // Complete consecutive poke bins within uninterrupted segments. Reward count per poke.
+   for(const rows of dynamicsSegments(f.rows)){
+    let pokes=0,pellets=0;
+    for(const r of rows){
+     if(r.e==='Left'||r.e==='Right'){
+      if(pokes===bin){values.push(100*pellets/bin);pokes=0;pellets=0}
+      pokes++;
+     }else if(r.e==='Pellet'&&pokes>0)pellets++;
+    }
+    if(pokes===bin)values.push(100*pellets/bin);
+   }
+  }
+  return {f,progress:{values},v:{}};
+ });
+ const groups=dynamicsGroups(records),max=Math.max(0,...records.map(r=>r.progress.values.length)),min=pr?3:Math.max(2,Math.ceil(200/bin));let cutoff=0;
+ for(let n=min;n<=max;n++){if(!groups.length||!groups.every(g=>g.a.filter(r=>r.progress.values.length>=n).length>=Math.max(2,Math.ceil(g.a.length*.5))))break;cutoff=n}
+ for(const r of records){const n=cutoff,a=r.progress.values,ok=n>=min&&a.length>=n,mid=(n-1)/2,den=n*(n*n-1)/12;r.v[key]=ok?a.slice(0,n).reduce((s,v,i)=>s+(i-mid)*v,0)/den*(pr?1:100/bin):NaN;r.v.Learning_included=ok;r.v[pr?'PR_learning_common_runs':'FR1_learning_common_pokes']=n*(pr?1:bin);r.v[pr?'PR_learning_valid_runs':'FR1_learning_complete_bins']=a.length;if(!pr)r.v.FR1_learning_bin_pokes=bin}
+ return {records,cutoff,included:records.filter(r=>r.v.Learning_included),key};
+}
+function instrumentalLearningView(fs,mode){
+ const pr=mode==='PR1',unit=pr?'completed PR runs':'pokes',ylabel=pr?'Breakpoint':'Pellets per 100 pokes',indexLabel=pr?'Breakpoint change / run':'Efficiency change / 100 pokes';
+ $('summary').textContent=fs.length+' '+mode+' recordings';
+ $('body').innerHTML='<h2>Learning</h2><div class="dashboard-grid learning-overview"><div class="mini-card">'+(pr?'':'<div style="padding:0 12px 8px">'+rangeControl('learnBinTrials','Bin size (pokes):',25,300,learningBinTrials,25)+'</div>')+plotDiv('learnRolling')+'</div><div class="mini-card" style="display:flex;flex-direction:column;justify-content:flex-end">'+plotDiv('learnIndex')+'</div></div><div id="learnCoverage" class="stats-compact-note"></div><details><summary>Methods</summary><p>'+(pr?'Breakpoint across completed PR runs, identified by the same reset logic as PR analysis. At least three completed runs are required.':'Pellets per 100 pokes across complete consecutive poke bins, excluding incomplete bins at recording discontinuities. At least 200 pokes and two bins are required.')+' The longest common window retains at least half and at least two recordings per group. Index is the individual linear slope across that window. Positive values indicate increasing performance, which may also reflect motivation, satiety, or other changes rather than learning alone. Means ± 95% t confidence intervals.</p></details>';
+ function draw(){
+  const {records,cutoff,included,key}=instrumentalLearningRecords(fs,mode,learningBinTrials),step=pr?1:learningBinTrials;
+  if(!cutoff){Plotly.purge('learnRolling');Plotly.purge('learnIndex');$('learnCoverage').textContent='Insufficient data for a common learning window (at least two recordings per group).';return}
+  const labels=Array.from({length:cutoff},(_,i)=>(i+1)*step);
+  dynamicsCurve('learnRolling',included,labels,(r,k,j)=>r.progress.values[j],pr?'Completed PR run':'Pokes',ylabel,{height:400,shadedCI:true,xaxis:{title:pr?'Completed PR run':'Pokes',type:'linear',nticks:6},yaxis:{title:ylabel,rangemode:'tozero'}});
+  dynamicsScalar('learnIndex',included,key,'Learning Index<br><span style="font-size:10px">'+indexLabel+'</span>',{height:400,shapes:[{type:'line',xref:'paper',x0:0,x1:1,y0:0,y1:0,line:{color:'#999',dash:'dash'}}]});
+  $('learnCoverage').textContent='Common window: '+cutoff*step+' '+unit+' · '+included.length+' of '+records.length+' recordings.';
+ }
+ if(!pr){const slider=$('learnBinTrials');let pending=0;slider.oninput=()=>{learningBinTrials=+slider.value;$('learnBinTrialsValue').textContent=slider.value;if(!pending)pending=requestAnimationFrame(()=>{pending=0;if(slider.isConnected)draw()})};slider.onchange=()=>{if(pending)cancelAnimationFrame(pending);pending=0;draw();savePreferences()}}
+ draw();
+}
 function learningView(fs){
+ if(['FR1','PR1'].includes(protocolMode()))return instrumentalLearningView(fs,protocolMode());
  fs=fs.filter(isBandit);
  const {records,cutoff,included}=learningCohortRecords(fs);
  $('summary').textContent=fs.length+' bandit recordings';
