@@ -37,7 +37,7 @@ function failures(f){const p=profile(qcSlice(f)),r=[];if(recordingProtocol(f).st
 function keyExcludes(f){return /^(1(?:\.0+)?|true|yes|y|x|exclude[d]?)$/i.test(String(f.meta.Exclude??'').trim())}
 function excludedFile(f){return failures(f).length>0||(overrides.get(f.name)??keyExcludes(f))}
 function reasons(f){let r=failures(f);if(keyExcludes(f)&&overrides.get(f.name)!==false)r.unshift('Key');if(overrides.get(f.name)===true)r.push('Manually excluded');return r}
-function setExclude(f,value,fromDuplicateReview=false){if(!fromDuplicateReview&&failures(f).length)return;duplicateReviewExclusions.delete(f.name);const auto=keyExcludes(f);if(value===auto)overrides.delete(f.name);else overrides.set(f.name,value);rememberMetadata()}
+function setExclude(f,value,fromDuplicateReview=false){if(!fromDuplicateReview&&failures(f).length)return;pushMetadataUndo([f]);duplicateReviewExclusions.delete(f.name);const auto=keyExcludes(f);if(value===auto)overrides.delete(f.name);else overrides.set(f.name,value);rememberMetadata()}
 function exclusionPanel(){
  return '<details open id="excludePanel"><summary id="excludeLink"></summary><div class="compact-excludes">'+selectedFiles().map(f=>{const i=files.indexOf(f);return '<label title="'+esc(f.name)+'"><input type="checkbox" data-review="'+i+'"> '+esc(subject(f))+'</label>'}).join('')+'</div></details>';
 }
