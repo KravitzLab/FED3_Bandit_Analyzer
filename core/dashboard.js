@@ -8,7 +8,7 @@ function dashboard(){resetColorLookup();invalidateMetadataMetrics();stopQCPlots(
  $('exportUpdatedKey').style.display=view==='Quality Control'&&files.length?'':'none';
  $('circCSV').style.display=view==='Circadian'?'':'none';$('circCSV').disabled=true;
  if(!files.length){$('body').innerHTML='<p>Upload recordings or load the synthetic sample to begin.</p>';for(const id of ['pngZip','pdf','metricsCSV'])$(id).disabled=true;return}
- if(view==='Quality Control'){inspect();return}
+ if(view==='Cross-task'){crossTaskView();return}if(view==='Quality Control'){inspect();return}
  if(view==='Data Selection'){slicer();return}
  const fs=analyzed();
  if(autoSex){
