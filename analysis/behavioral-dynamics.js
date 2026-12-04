@@ -83,7 +83,7 @@ function instrumentalLearningRecords(fs,mode,bin){
  const records=fs.filter(pr?isPR1:isFR1).map(f=>{
   const valid=f.rows.filter(r=>finite(r.t)&&['Left','Right'].includes(r.e)&&['Left','Right'].includes(r.rich)&&!r.probConflict).map(r=>+(r.e===r.rich)*100);
   const values=Array.from({length:Math.floor(valid.length/bin)},(_,i)=>mean(valid.slice(i*bin,(i+1)*bin)));
-  return {f,progress:{values},v:{Learning_valid_pokes:valid.length}};
+  return {f,progress:{values},v:{Learning_valid_pokes:valid.length,Learning_omitted_pokes:f.rows.filter(r=>['Left','Right','Poke'].includes(r.e)).length-valid.length}};
  });
  const groups=dynamicsGroups(records),max=Math.max(0,...records.map(r=>r.progress.values.length)),min=Math.max(2,Math.ceil(200/bin));let cutoff=0;
  for(let n=min;n<=max;n++){if(!groups.length||!groups.every(g=>g.a.filter(r=>r.progress.values.length>=n).length>=Math.max(2,Math.ceil(g.a.length*.5))))break;cutoff=n}
@@ -98,12 +98,18 @@ function instrumentalLearningView(fs,mode){
   const {records,cutoff,included,key}=instrumentalLearningRecords(fs,mode,learningBinTrials),step=learningBinTrials;
   if(!cutoff){Plotly.purge('learnRolling');Plotly.purge('learnIndex');$('learnCoverage').textContent='Insufficient data for a common learning window (at least two recordings per group).';return}
   const labels=Array.from({length:cutoff},(_,i)=>(i+1)*step);
-  dynamicsCurve('learnRolling',included,labels,(r,k,j)=>r.progress.values[j],'Pokes',ylabel,{height:400,shadedCI:true,xaxis:{title:'Pokes',type:'linear',nticks:6},yaxis:{title:ylabel,range:[0,100]},shapes:[{type:'line',xref:'paper',x0:0,x1:1,y0:50,y1:50,line:{color:'#999',dash:'dash'}}]});
+  const fits=dynamicsGroups(included).map(g=>{const slope=mean(g.a.map(r=>r.v[key]))/100,center=(cutoff+1)*step/2,y=mean(g.a.map(r=>mean(r.progress.values.slice(0,cutoff))));return {type:'line',xref:'x',yref:'y',x0:step,x1:cutoff*step,y0:y+slope*(step-center),y1:y+slope*(cutoff*step-center),line:{color:color(g.g),dash:'dot',width:2}}});
+  dynamicsCurve('learnRolling',included,labels,(r,k,j)=>r.progress.values[j],'Pokes',ylabel,{height:400,shadedCI:true,xaxis:{title:'Pokes',type:'linear',nticks:6},yaxis:{title:ylabel,range:[0,100]},shapes:[{type:'line',xref:'paper',x0:0,x1:1,y0:50,y1:50,line:{color:'#999',dash:'dash'}},...fits]});
   dynamicsScalar('learnIndex',included,key,'Learning Index<br><span style="font-size:10px">'+indexLabel+'</span>',{height:400,shapes:[{type:'line',xref:'paper',x0:0,x1:1,y0:0,y1:0,line:{color:'#999',dash:'dash'}}]});
-  $('learnCoverage').textContent='Common window: '+cutoff*step+' '+unit+' · '+included.length+' of '+records.length+' recordings.';
+  $('learnCoverage').textContent='Common window: '+cutoff*step+' '+unit+' · '+included.length+' of '+records.length+' recordings. '+dynamicsGroups(records).map(g=>g.name+': '+g.a.filter(r=>r.v.Learning_included).length+'/'+g.a.length).join(' · ')+' · '+records.reduce((n,r)=>n+r.v.Learning_omitted_pokes,0)+' pokes omitted (unknown/conflicting port or timestamp).';
  }
  {const slider=$('learnBinTrials');let pending=0;slider.oninput=()=>{learningBinTrials=+slider.value;$('learnBinTrialsValue').textContent=slider.value;if(!pending)pending=requestAnimationFrame(()=>{pending=0;if(slider.isConnected)draw()})};slider.onchange=()=>{if(pending)cancelAnimationFrame(pending);pending=0;draw();savePreferences()}}
  draw();
+}
+function taskLearningRecords(fs){
+ if(fs.some(isFR1)&&fs.every(isFR1))return instrumentalLearningRecords(fs,'FR1',learningBinTrials);
+ if(fs.some(isPR1)&&fs.every(isPR1))return instrumentalLearningRecords(fs,'PR1',learningBinTrials);
+ return learningCohortRecords(fs);
 }
 function learningView(fs){
  if(['FR1','PR1'].includes(protocolMode()))return instrumentalLearningView(fs,protocolMode());
@@ -130,7 +136,7 @@ function learningView(fs){
  }
  drawLearning();
 }
-function saveLearningMetrics(fs){const {records}=learningCohortRecords(fs);save('FEDViz_learning',records.map(r=>({...summary(r.f),...r.v})))}
+function saveLearningMetrics(fs){const {records}=taskLearningRecords(fs);save('FEDViz_learning',records.map(r=>({...summary(r.f),...r.v})))}
 // Within-recording OLS: subsequent interval (min) versus meal size (pellets).
 let satietyMode='absolute';
 function mealSatietyFit(pairs,meals=[],mode=satietyMode){
