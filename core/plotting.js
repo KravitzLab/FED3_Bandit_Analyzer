@@ -153,6 +153,9 @@ function plotWithCode(id,data,layout,config={},exportData=null){
   const button=document.createElement('button');button.type='button';button.className='fed-plot-code';button.textContent='Export plot code';button.title='Download Python script with the plotted dataframe and code';
   button.onclick=()=>{const script=exportData?observationPlotCode(el.id,exportData,layout):pythonPlotCode(el.id,data,layout),blob=new Blob([script],{type:'text/x-python;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='FEDViz_'+String(el.id).replace(/[^a-z0-9_-]/gi,'_')+'_'+plotDownloadStamp()+'.py';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};
   el.append(button);
+  if(el._fedInspectHandler&&el.removeListener)el.removeListener('plotly_click',el._fedInspectHandler);
+  el._fedInspectHandler=ev=>{const point=ev.points?.[0],name=point?.customdata?.fedRecording;if(typeof name==='string')inspectRecordingPoint(name)};
+  if(data.some(t=>Array.isArray(t.customdata)&&t.customdata.some(v=>v&&typeof v.fedRecording==='string')))el.on?.('plotly_click',el._fedInspectHandler);
  }).catch(err=>console.error('Plot rendering failed',err));
  return result;
 }
@@ -170,3 +173,5 @@ function plotWithCode(id,data,layout,config={},exportData=null){
    const locked=syntheticPlotLayout(layout);locked.dragmode=false;for(const k of Object.keys(locked))if(/^[xy]axis\d*$/.test(k))locked[k]={...locked[k],fixedrange:true};for(const k of ['xaxis','yaxis'])locked[k]={...locked[k],fixedrange:true};const result=original.call(this,el,data,locked,{...config,scrollZoom:false,doubleClick:false});Promise.resolve(result).then(gd=>{const node=gd&&gd.nodeType===1?gd:typeof el==='string'?document.getElementById(el):el;if(node?.isConnected)bindPlotMetricHelp(node,node.dataset.helpMetric,node.dataset.helpXMetric,node.dataset.helpContext)}).catch(()=>{});return result;
   };
  }
+
+function inspectRecordingPoint(name){const f=files.find(r=>r.name===name);if(!f)return;const dialog=$('recordingInspector'),panel=$('recordingInspectorPlot');$('recordingInspectorTitle').textContent=f.name;const scoped=qcSlice(f);$('recordingInspectorMeta').textContent=Object.entries(f.meta).map(([k,v])=>k+': '+v).join(' · ');$('recordingInspectorDuration').textContent='Retained duration: '+(profile(scoped).minutes/60).toFixed(2)+' h';$('recordingInspectorWarnings').textContent=investigationWarnings(f).map(w=>w.slice(0,2).join(' · ')).join(' | ');for(const p of panel.querySelectorAll('.js-plotly-plot'))Plotly.purge(p);panel.replaceChildren();if(!dialog.open)dialog.showModal();investigationPlot(f,'Recording overview',panel)}
