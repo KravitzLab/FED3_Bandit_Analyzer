@@ -145,7 +145,11 @@ function mealMicrostructure(fs){
  const coverage=document.createElement('p');coverage.style.cssText='font-size:11px;color:var(--mute);margin:4px 0';coverage.textContent=satietyRecords.length+' of '+records.length+' recordings eligible (≥3 meals per bin). '+dynamicsGroups(records).map(g=>g.name+': '+g.a.filter(r=>finite(r.satiety.index)).length+'/'+g.a.length).join(' · ');$('mealSatietySlope').after(coverage);
 
 }
-function mealAnalysisWithMicrostructure(fs){mealAnalysis(fs);mealMicrostructure(fs);for(const id of ['mealGap','mealMinimum']){const el=$(id);el.onchange=e=>{const v=+e.target.value;if(!finite(v)||v<=0)return;if(id==='mealGap')mealGap=Math.round(v*60);else mealMinimum=Math.round(v);dashboard()}}}
+function mealAnalysisWithMicrostructure(fs){
+ mealAnalysis(fs);mealMicrostructure(fs);let pending=0;const slider=$('mealGap');
+ const redraw=()=>{pending=0;if(!slider.isConnected||view!=='Meal analysis')return;mealAnalysis(fs,true);const old=$('mealMicrostructure');if(old){old.querySelectorAll('.js-plotly-plot').forEach(p=>Plotly.purge(p));old.remove()}mealMicrostructure(fs)};
+ for(const id of ['mealGap','mealMinimum']){const el=$(id);const apply=()=>{const v=+el.value;if(!finite(v)||v<=0)return;if(id==='mealGap')mealGap=Math.round(v*60);else mealMinimum=Math.round(v);$(id+'Value').textContent=el.value};el.oninput=()=>{apply();if(!pending)pending=requestAnimationFrame(redraw)};el.onchange=()=>{apply();if(pending)cancelAnimationFrame(pending);redraw();savePreferences()}}
+}
 
 
 
