@@ -1,4 +1,4 @@
-// FEDViz — behavioral variability, learning dynamics and meal microstructure.
+// FEDViz — learning dynamics and meal microstructure.
 // All scalar summaries use one recording per point. Group traces average recordings.
 const dynamicsGap=8*3600000;
 function dynamicsSD(a){if(a.length<2)return NaN;const m=mean(a);return Math.sqrt(a.reduce((s,v)=>s+(v-m)**2,0)/(a.length-1))}
@@ -27,11 +27,6 @@ function dynamicsFano(segments,predicate,minutes){
  const m=mean(counts);return counts.length>=10&&m>0?dynamicsSD(counts)**2/m:NaN;
 }
 function dynamicsEntropy(a){const n=a.length;if(n<10)return NaN;const p=a.filter(r=>r.e==='Right').length/n;return p===0||p===1?0:-p*Math.log2(p)-(1-p)*Math.log2(1-p)}
-function variabilityRecord(f){
- const seg=dynamicsSegments(f.rows),pellet=dynamicsPellets(f.rows),poke=dynamicsPoke;
- const ipi=secondsOK(f)?dynamicsIntervals(seg,pellet):[],ipp=secondsOK(f)?dynamicsIntervals(seg,poke):[];
- return {IPI_CV:dynamicsCV(ipi),Poke_interval_CV:dynamicsCV(ipp),IPI_burstiness:dynamicsBurst(ipi),Poke_burstiness:dynamicsBurst(ipp),Choice_entropy_bits:dynamicsEntropy(f.rows.filter(choice)),Meal_size_CV:secondsOK(f)?dynamicsCV(seg.flatMap(rows=>mealData({...f,rows}).meals.map(a=>a.length))):NaN,IPI_n:ipi.length,Poke_interval_n:ipp.length,...Object.fromEntries([1,5,15,60].flatMap(m=>[['Pellet_Fano_'+m+'min',dynamicsFano(seg,pellet,m)],['Poke_Fano_'+m+'min',dynamicsFano(seg,poke,m)]]))};
-}
 function dynamicsGroups(records){
  const groups=[];for(const g of uniqueGroups(records.map(o=>o.f),gx))for(const h of uniqueGroups(records.filter(o=>group(o.f,gx)===g).map(o=>o.f),gh)){
   const a=records.filter(o=>group(o.f,gx)===g&&group(o.f,gh)===h);if(a.length)groups.push({name:gh?g+' | '+h:g,g,h,a});
@@ -56,15 +51,6 @@ function dynamicsCurve(id,records,x,get,labelX,labelY,extra={}){
  plot(id,traces,labelX,labelY,{height:330,margin:{l:65,r:20,t:40,b:65},legend:{orientation:'h',x:.5,xanchor:'center',y:1.04,yanchor:'bottom'},...layout});
 }
 const dynamicsGrid=(ids)=>'<div class="dashboard-grid">'+ids.map(id=>'<div class="mini-card">'+plotDiv(id)+'</div>').join('')+'</div>';
-const variabilityScalars=[['IPI_CV','Interpellet interval CV'],['Poke_interval_CV','Interpoke interval CV'],['IPI_burstiness','Pellet burstiness'],['Poke_burstiness','Poke burstiness'],['Choice_entropy_bits','Left/right choice entropy (bits)'],['Meal_size_CV','Meal size CV']];
-function variabilityView(fs){
- const records=fs.map(f=>({f,v:variabilityRecord(f)})),bad=fs.filter(f=>!secondsOK(f)).length;
- $('summary').textContent=fs.length+' recordings'+(bad?' · '+bad+' lack second-resolution timestamps':'');
- $('body').innerHTML='<h2>Timing and variability</h2>'+dynamicsGrid(variabilityScalars.filter(([k])=>records.some(r=>finite(r.v[k]))).map(([k])=>'var_'+k))+'<h2>Activity dispersion</h2>'+dynamicsGrid(['varPelletFano','varPokeFano'])+'<details><summary>Methods</summary><p>CV = sample SD / mean; burstiness = (CV − 1)/(CV + 1). Positive intervals only, at least five per recording. Choice entropy uses at least 10 left/right choices (0 = one side, 1 = equal use; not sequence entropy). Fano factor = sample variance / mean of counts in ≥10 complete bins, including zero-event bins. Bins and intervals do not cross startup, concatenation, backward timestamps or gaps >8 h. PelletTaken preferred where available. Curves show recording means ± SEM; n varies by bin size. Meal size CV uses current meal settings and ≥5 meals.</p></details>';
- for(const [k,label] of variabilityScalars)if($('var_'+k))dynamicsScalar('var_'+k,records,k,label);
- for(const [id,prefix,label] of [['varPelletFano','Pellet','Pellet count Fano factor'],['varPokeFano','Poke','Poke count Fano factor']])dynamicsCurve(id,records,[1,5,15,60],(r,m)=>r.v[prefix+'_Fano_'+m+'min'],'Bin duration (min)',label,{xaxis:{type:'log',tickvals:[1,5,15,60],title:'Bin duration (min)'},shapes:[{type:'line',xref:'paper',x0:0,x1:1,y0:1,y1:1,line:{dash:'dash',color:'#999'}}]});
-}
-function saveVariabilityMetrics(fs){save('FEDViz_variability',fs.map(f=>({...summary(f),...variabilityRecord(f),Meal_gap_s:mealGap,Meal_minimum_pellets:mealMinimum})))}
 let dynamicsWindow=30,dynamicsCriterion=80,dynamicsPeakWindow=5;
 // Same pre-reversal accuracy definition as PeakAccuracy: ten choices before the forced final choice.
 function rollingPreReversalAccuracy(rows,window=dynamicsPeakWindow){
