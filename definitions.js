@@ -321,10 +321,6 @@ const shortMetricHelp={
 function openPlotMetricDialog(d){
  if(!d.dataset.dismissBound){
   d.dataset.dismissBound='1';
-  let outsideDown=false;
-  const outside=e=>{const r=d.getBoundingClientRect();return e.target===d&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)};
-  d.addEventListener('pointerdown',e=>{outsideDown=outside(e)});
-  d.addEventListener('click',e=>{if(outsideDown&&outside(e)&&d.open)d.close();outsideDown=false});
   d.addEventListener('cancel',e=>{e.preventDefault();if(d.open)d.close()});
  }
  if(!d.open)d.showModal();
@@ -335,14 +331,34 @@ function showPlotMetricHelp(m,context=''){
  $('plotMetricHelpTitle').textContent=({Reversal_probability:'P(high-probability choice)',ChoiceHistory_coefficient:'Logistic coefficient',Meal_IPI_distribution:'Interpellet interval distribution',PCA_PC1:'Principal component 1',PCA_PC2:'Principal component 2',PCA_loadings:'PCA loadings'})[m]||axisLabel(m);
  const body=$('plotMetricHelpBody');body.replaceChildren();
  const add=(tag,value,parent=body)=>{const e=document.createElement(tag);e.textContent=value;parent.append(e);return e};
- add('p',shortMetricHelp[m]||entry?.[2]||'Numeric metric without a dedicated definition. Check the calculation or metadata source for meaning and units.');
+ add('p',shortMetricHelp[m]||axisHelpText[m]||entry?.[2]||'Numeric metric without a dedicated definition. Check the calculation or metadata source for meaning and units.');
  if(context==='circHour')add('p',circCountMetrics.has(m)?'Here, counts are divided by observed time in each clock-hour bin.':'Here, values are calculated within each clock-hour bin.');
  if(context==='circPhase')add('p',circCountMetrics.has(m)?'Here, the observed hourly rate is scaled to a 12-hour light or dark phase.':'Here, values are combined within each light or dark phase.');
  if(context==='daily'&&m==='Recording_hours')add('p','Each day is a 6 pm–6 pm window; partial days can be shorter than 24 hours.');
  if(entry&&['PeakAccuracy','Win-stay','Lose-shift','Demand_alpha_FR','Demand_beta_FR'].includes(m)){const details=document.createElement('details');add('summary','Calculation',details);add('p',entry[1],details);body.append(details)}
  openPlotMetricDialog(d);
 }
+const axisHelpText={
+ 'Meals (%)':'Percentage of qualifying meals in each meal-size category, averaged across recordings.',
+ 'Median subsequent interval (min)':'Median time from the end of a qualifying meal to the onset of the next qualifying meal, in minutes, within each meal-size category.',
+ 'Median interval (%)':'Subsequent meal interval expressed as a percentage of the recording median eligible interval, summarized within each relative meal-size category.',
+ 'Mean cumulative pellets':'Mean cumulative number of recorded pellet deliveries over elapsed recording time.',
+ 'Normalized consumption (%)':'Pellet consumption at each food price, expressed relative to consumption at the lowest observed price (100%).',
+ 'Right-choice probability':'Observed fraction of right-port choices or model-predicted probability of a right-port choice in each trial bin.',
+ 'Pellets':'Number of recorded pellet deliveries or cumulative pellet count, as plotted.',
+ 'Pellets / block':'Recorded pellet count within a block.',
+ 'Motor turns':'Number of motor turns recorded during pellet dispensing; unusually high values may indicate a jam.',
+ 'Poke counters':'Recorded cumulative left or right poke counter values.',
+ 'Trial':'Sequential choice number in the recording.',
+ 'Accuracy':'Fraction of choices at the higher-probability or active port; 0.5 is chance for a two-port task.'
+};
+function axisHelpKey(label){
+ const s=String(label||'').replace(/<br\\s*\\/?>/gi,' ').replace(/<[^>]*>/g,'').trim();
+ if(axisHelpText[s])return s;
+ const keys=metricDefinitions.flatMap(([,rows])=>rows.map(r=>r[0]));
+ return keys.find(k=>k===s||axisLabel(k)===s)||s;
+}
 function bindPlotMetricHelp(el,m,xMetric='',context=''){
- const attach=()=>{for(const [axis,key] of [['y',m],['x',xMetric]]){if(!key)continue;const label=el.querySelector('.g-'+axis+'title .'+axis+'title, .'+axis+'title');if(!label)continue;label.classList.add('metric-help-axis');label.setAttribute('tabindex','0');label.setAttribute('role','button');label.setAttribute('aria-label','Explain '+axisLabel(key));label.setAttribute('aria-haspopup','dialog');label.style.pointerEvents='all';let t=label.querySelector('title');if(!t){t=document.createElementNS('http://www.w3.org/2000/svg','title');label.append(t)}t.textContent='Click for metric definition';label.onclick=e=>{e.stopPropagation();showPlotMetricHelp(key,context)};label.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showPlotMetricHelp(key,context)}}}};
+ const attach=()=>{for(const [axis,explicit] of [['y',m],['x',xMetric]]){const labels=el.querySelectorAll(axis==='y'?'text.ytitle, text[class^="y"][class$="title"]':'text.xtitle');for(const label of labels){const key=(label.classList.contains(axis+'title')&&explicit)|| (axis==='y'?axisHelpKey(label.textContent):'');if(!key)continue;label.classList.add('metric-help-axis');label.setAttribute('tabindex','0');label.setAttribute('role','button');label.setAttribute('aria-label','Explain '+axisLabel(key));label.setAttribute('aria-haspopup','dialog');label.style.pointerEvents='all';let t=label.querySelector('title');if(!t){t=document.createElementNS('http://www.w3.org/2000/svg','title');label.append(t)}t.textContent='Click for metric definition';label.onclick=e=>{e.stopPropagation();showPlotMetricHelp(key,context)};label.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showPlotMetricHelp(key,context)}}}}};
  attach();if(typeof el.on==='function'){if(el._metricHelpHandler&&typeof el.removeListener==='function')el.removeListener('plotly_afterplot',el._metricHelpHandler);el._metricHelpHandler=attach;el.on('plotly_afterplot',attach)}
 }
