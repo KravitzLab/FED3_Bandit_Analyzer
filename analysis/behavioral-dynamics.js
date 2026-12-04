@@ -176,3 +176,31 @@ function mealAnalysisWithMicrostructure(fs){mealAnalysis(fs);mealMicrostructure(
   $('rlCoverage').textContent=(fs.length-records.length)+' omitted · '+records.filter(r=>r.v.RL_boundary_fit).length+' fits near parameter bounds · '+dynamicsGroups(records).map(g=>g.name+': '+g.a.length).join(' · ');
  }
  function saveRLBetaMetrics(fs){save('FEDViz_RL_beta',fs.filter(isBandit).map(f=>({...summary(f),...(rlBetaFit(f.rows)||{}),RL_eligible:+!!rlBetaFit(f.rows)})))}
+
+ // BEAM circadian dashboard. Preserve native fractions internally; display percentages.
+ function beamHourly(f,key,rolled){
+  const bins=new Map(),start=profile(f).first;
+  for(const r of f.rows){const v=r[key];if(!finite(r.t)||!finite(v)||v<0||v>1)continue;const h=rolled?(new Date(r.t).getUTCHours()-circLightsOff+36)%24:Math.floor((r.t-start)/3600000);if(h<0||h>100000)continue;if(!bins.has(h))bins.set(h,[]);bins.get(h).push(100*v)}
+  return new Map([...bins].map(([h,a])=>[h,mean(a)]));
+ }
+ function beamDashboard(fs){
+  $('body').innerHTML='<h2>BEAM activity</h2><div class="actions">'+rangeControl('beamLights','Lights off (ZT12)',0,23,circLightsOff,1)+'<button id="beamHourlyCSV" type="button">Download hourly CSV</button></div>'+dynamicsGrid(['beamActivityZT','beamActivityElapsed','beamInactivityZT','beamInactivityElapsed'])+'<h2>Light and dark phases</h2>'+dynamicsGrid(['beamActivityLight','beamActivityDark','beamInactivityLight','beamInactivityDark'])+'<h2>BEAM recording metrics</h2>'+dynamicsGrid(picked.map((m,i)=>'beamMetric'+i))+'<details><summary>Methods</summary><p>Native activity and inactivity fractions are multiplied by 100 for these time-series and phase plots. Each recording contributes its mean observed samples per hour; group curves show means and 95% t confidence intervals across recordings. Missing hours are not zeros. ZT0 is lights on and ZT12 is lights off. Elapsed time is relative to each retained recording start. Phase means weight observed clock-hour means equally; incomplete phases may contribute. Summary metric bars retain source units. No WT normalization or cosinor fitting is applied here.</p></details>';
+  $('beamLights').oninput=e=>$('beamLightsValue').textContent=e.target.value;
+  $('beamLights').onchange=e=>{circLightsOff=+e.target.value;savePreferences();dashboard()};
+  const records=fs.map(f=>({f,v:{},hours:{}})),exportRows=[];
+  const shade=[{type:'rect',xref:'x',yref:'paper',x0:12,x1:24,y0:0,y1:1,fillcolor:'#888',opacity:.15,line:{width:0},layer:'below'}];
+  for(const [key,title] of [['activity','Activity'],['inactivity','Inactivity']]){
+   for(const r of records){
+    const z=beamHourly(r.f,key,true),elapsed=beamHourly(r.f,key,false);r.hours[key]={z,elapsed};
+    for(const [h,v] of elapsed)exportRows.push({Filename:r.f.name,Group:group(r.f,gx),Hue:group(r.f,gh),Metric:key,Time_basis:'Elapsed hour',Hour:h,Percent:v});
+    for(const [h,v] of z)exportRows.push({Filename:r.f.name,Group:group(r.f,gx),Hue:group(r.f,gh),Metric:key,Time_basis:'ZT hour',Hour:h,Percent:v});
+    for(const [phase,lo,hi] of [['Light',0,12],['Dark',12,24]])r.v['BEAM_'+key+'_'+phase]=mean([...z].filter(([h])=>h>=lo&&h<hi).map(([,v])=>v));
+   }
+   const prefix='beam'+title,zt=Array.from({length:24},(_,i)=>i),max=Math.max(0,...records.flatMap(r=>[...r.hours[key].elapsed.keys()])),elapsed=Array.from({length:Math.min(max+1,10001)},(_,i)=>i);
+   dynamicsCurve(prefix+'ZT',records,zt,(r,h)=>r.hours[key].z.get(h),'Zeitgeber time (h)',title+' (%)',{shadedCI:true,shapes:shade,xaxis:{title:'Zeitgeber time (h)',range:[0,24],dtick:6},yaxis:{title:title+' (%)',rangemode:'tozero'}});
+   dynamicsCurve(prefix+'Elapsed',records,elapsed,(r,h)=>r.hours[key].elapsed.get(h),'Hours from recording start',title+' (%)',{shadedCI:true});
+   for(const phase of ['Light','Dark'])dynamicsScalar(prefix+phase,records,'BEAM_'+key+'_'+phase,title+' — '+phase.toLowerCase()+' (%)');
+  }
+  picked.forEach((m,i)=>plotMetric('beamMetric'+i,m,fs));
+  $('beamHourlyCSV').onclick=()=>save('FEDViz_BEAM_hourly',exportRows);
+ }
