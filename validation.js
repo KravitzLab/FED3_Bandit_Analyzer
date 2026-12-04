@@ -136,6 +136,9 @@ function runScientificValidation(){
   test('Bandit schedules distinguished','Bandit 80/20',()=>banditSchedule(rec([row(0,'Left',{pl:80,pr:20}),row(1,'Right',{pl:20,pr:80})])));
   test('Bandit mixed schedule flagged',true,()=>banditSchedule(rec([row(0,'Left',{pl:80,pr:20}),row(1,'Right',{pl:0,pr:100})])).startsWith('Bandit mixed'));
   test('Pre-reversal accuracy excludes final choice',0,()=>behavior([...Array.from({length:10},(_,i)=>row(i/3600,'Right')) ,row(10/3600),...Array.from({length:11},(_,i)=>row((11+i)/3600,'Right',{rich:'Right'}))]).PeakAccuracy);
+  test('Mouse aggregation excludes conflicting groups and averages repeats',[3,7],()=>mouseStatsPoints([{mouse:'A',y:2,f:['x','']},{mouse:'A',y:4,f:['x','']},{mouse:'B',y:7,f:['y','']},{mouse:'C',y:1,f:['x','']},{mouse:'C',y:2,f:['y','']}]).map(p=>p.y));
+  test('FR1 side metrics are registered',true,()=>corePlotMetrics.has('Left_Poke')&&corePlotMetrics.has('Right_Poke'));
+  test('BEAM cosinor reference',[10,6,6],()=>{const f=beamCosFit(Array.from({length:24},(_,h)=>10+3*Math.cos((h-6)*Math.PI/12)));return [f.mesor,f.range,f.peak].map(x=>Math.round(x))});
   test('Welch reference equal sample variance',0.070483996910,()=>barTest([[1,2,3],[3,4,5]]).p,1e-7);
   test('One-way ANOVA reference F',12,()=>modelStats([1,2,3,3,4,5,5,6,7].map((y,i)=>({y,f:[String(Math.floor(i/3))]})),['Group'])[0].F,1e-7);
  }finally{Object.assign(slice,snapshot.slice);Object.assign(qc,snapshot.qc);mealGap=snapshot.gap;mealMinimum=snapshot.minimum;logs.splice(0,logs.length,...snapshot.logs)}
