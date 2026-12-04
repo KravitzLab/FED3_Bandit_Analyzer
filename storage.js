@@ -66,8 +66,16 @@ function updateDatasetButtons(){
 }
 function datasetNotice(message){const el=$('datasetCacheStatus');el.textContent=message;el.title=message;$('lastDatasetRow').hidden=!!files.length||(!datasetAvailable&&!message);}
 function describeLastDataset(state){const sources=state.sources?.length?state.sources:state.meta?.map(m=>m.name)||[];const names=sources.map(n=>String(n).split(/[\\/]/).pop());const name=names[0]||'Dataset';return name+(names.length>1?' + '+(names.length-1)+' more':'')+', '+state.count+' '+(state.count===1?'file':'files')+'.';}
+// Old session files did not distinguish inferred IDs from confirmed IDs.
+// Conservatively mark filename-derived legacy IDs as inferred unless supported by explicit metadata.
+function restoredGeneratedMouseID(r,m){
+ if(m&&Object.prototype.hasOwnProperty.call(m,'generatedMouseID'))return m.generatedMouseID??undefined;
+ const v=String(m?.meta?.Mouse_ID||'').trim(),explicit=String(m?.meta?.id||r.baseMeta?.Mouse_ID||'').trim();
+ if(!v||explicit===v)return undefined;
+ return v===inferredMouseID(r.name)||v===r.name.replace(/\.csv$/i,'')?v:undefined;
+}
 function metadataSnapshot(id){
- return {id,selectedProtocol,key:key.map(k=>({...k})),keyMsg,meta:files.map(f=>({name:f.name,meta:{...f.meta},status:f.status})),overrides:[...overrides],duplicateExclusions:[...duplicateReviewExclusions],sources:[...loadedSources],count:files.length};
+ return {id,selectedProtocol,key:key.map(k=>({...k})),keyMsg,meta:files.map(f=>({name:f.name,meta:{...f.meta},status:f.status,generatedMouseID:f.generatedMouseID??null})),overrides:[...overrides],duplicateExclusions:[...duplicateReviewExclusions],sources:[...loadedSources],count:files.length};
 }
 function enqueueDataset(action){
  const run=datasetQueue.then(action);datasetQueue=run.catch(()=>{});return run;
@@ -103,7 +111,7 @@ async function loadLastDataset(){
   if(!data||!state||data.id!==state.id||!Array.isArray(data.recordings)||!data.recordings.length)throw Error('No saved dataset');
   const byName=new Map(state.meta.map(m=>[m.name,m]));
   const restored=[];let lastPaint=0;
-  for(const r of data.recordings){if(performance.now()-lastPaint>80){await sessionLoadingStage('Restoring recordings ('+restored.length+'/'+data.recordings.length+')…');lastPaint=performance.now()}const m=byName.get(r.name);const f={...r,meta:{...(m?.meta||r.baseMeta)},status:m?.status||'No key'};calc(f);restored.push(f)}
+  for(const r of data.recordings){if(performance.now()-lastPaint>80){await sessionLoadingStage('Restoring recordings ('+restored.length+'/'+data.recordings.length+')…');lastPaint=performance.now()}const m=byName.get(r.name);const f={...r,meta:{...(m?.meta||r.baseMeta)},status:m?.status||'No key',generatedMouseID:restoredGeneratedMouseID(r,m)};calc(f);restored.push(f)}
   files=restored;key=state.key||[];keyMsg=state.keyMsg||'';loadedSources=state.sources||[];logs=[];uploadWarnings=[];demoMode=false;focusTask='';idx=0;
   overrides.clear();for(const [name,value] of state.overrides||[])overrides.set(name,value);
   duplicateReviewExclusions.clear();for(const name of state.duplicateExclusions||[])duplicateReviewExclusions.add(name);
@@ -154,7 +162,7 @@ async function saveVizSession(){
 function decodeVizSession(d){
  if(!d||d.format!==VIZ_FORMAT||d.schema!==VIZ_SCHEMA||!Array.isArray(d.recordings)||!d.recordings.length||!d.state||!Array.isArray(d.state.meta)||!d.preferences)throw Error('Not a supported FEDViz session file.');
  const names=new Set(),meta=new Map(d.state.meta.map(m=>[m.name,m]));
- const numericFields=['t','pr','pl','lc','rc','pc','bpc','rt','pt','mt'];
+ const numericFields=['t','pr','pl','lc','rc','pc','bpc','rt','pt','mt','activity','inactivity','battery','temperature','humidity','pressure','lux','reboot'];
  const restored=d.recordings.map(r=>{
   if(!r||typeof r.name!=='string'||names.has(r.name)||!Array.isArray(r.rows)||!r.rows.length||!r.baseMeta||typeof r.baseMeta!=='object')throw Error('Invalid recording in session.');
   names.add(r.name);
@@ -162,7 +170,7 @@ function decodeVizSession(d){
    if(!o||typeof o.e!=='string')throw Error('Invalid event row.');
    const row={...o};for(const k of numericFields)row[k]=finite(o[k])?o[k]:NaN;return row;
   });
-  const f={name:r.name,rows,baseMeta:{...r.baseMeta},meta:{...(m?.meta||r.baseMeta)},status:m?.status||'No key',sessionType:r.sessionType||'',secondsOK:r.secondsOK===true,contentFingerprint:r.contentFingerprint};calc(f);return f;
+  const f={name:r.name,rows,baseMeta:{...r.baseMeta},meta:{...(m?.meta||r.baseMeta)},status:m?.status||'No key',generatedMouseID:restoredGeneratedMouseID(r,m),sessionType:r.sessionType||'',secondsOK:r.secondsOK===true,contentFingerprint:r.contentFingerprint};calc(f);return f;
  });
  return restored;
 }
@@ -172,7 +180,7 @@ function endSessionLoading(){sessionLoadingActive=false;$('tabLoading').hidden=t
 async function decodeVizSessionWithProgress(d){
  if(!d||d.format!==VIZ_FORMAT||d.schema!==VIZ_SCHEMA||!Array.isArray(d.recordings)||!d.recordings.length||!d.state||!Array.isArray(d.state.meta)||!d.preferences)throw Error('Not a supported FEDViz session file.');
  const names=new Set(),meta=new Map(d.state.meta.map(m=>[m.name,m]));
- const numericFields=['t','pr','pl','lc','rc','pc','bpc','rt','pt','mt'];
+ const numericFields=['t','pr','pl','lc','rc','pc','bpc','rt','pt','mt','activity','inactivity','battery','temperature','humidity','pressure','lux','reboot'];
  const restored=[];let lastPaint=0;
  for(const r of d.recordings){if(performance.now()-lastPaint>80){await sessionLoadingStage('Restoring recordings ('+restored.length+'/'+d.recordings.length+')…');lastPaint=performance.now()}
   if(!r||typeof r.name!=='string'||names.has(r.name)||!Array.isArray(r.rows)||!r.rows.length||!r.baseMeta||typeof r.baseMeta!=='object')throw Error('Invalid recording in session.');
@@ -181,7 +189,7 @@ async function decodeVizSessionWithProgress(d){
    if(!o||typeof o.e!=='string')throw Error('Invalid event row.');
    const row={...o};for(const k of numericFields)row[k]=finite(o[k])?o[k]:NaN;return row;
   });
-  const f={name:r.name,rows,baseMeta:{...r.baseMeta},meta:{...(m?.meta||r.baseMeta)},status:m?.status||'No key',sessionType:r.sessionType||'',secondsOK:r.secondsOK===true,contentFingerprint:r.contentFingerprint};calc(f);restored.push(f);
+  const f={name:r.name,rows,baseMeta:{...r.baseMeta},meta:{...(m?.meta||r.baseMeta)},status:m?.status||'No key',generatedMouseID:restoredGeneratedMouseID(r,m),sessionType:r.sessionType||'',secondsOK:r.secondsOK===true,contentFingerprint:r.contentFingerprint};calc(f);restored.push(f);
  }
  return restored;
 }
