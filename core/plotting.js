@@ -149,7 +149,7 @@ function plotWithCode(id,data,layout,config={},exportData=null){
  if(groupPlotRefreshPending)groupPlotRefreshPending.push(Promise.resolve(result));
  Promise.resolve(result).then(()=>{
   if(!el.isConnected||plotCodeRequests.get(el)!==token)return;
-  if(el.dataset.helpMetric||el.dataset.helpXMetric)bindPlotMetricHelp(el,el.dataset.helpMetric,el.dataset.helpXMetric,el.dataset.helpContext);
+  
   const button=document.createElement('button');button.type='button';button.className='fed-plot-code';button.textContent='Export plot code';button.title='Download Python script with the plotted dataframe and code';
   button.onclick=()=>{const script=exportData?observationPlotCode(el.id,exportData,layout):pythonPlotCode(el.id,data,layout),blob=new Blob([script],{type:'text/x-python;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='FEDViz_'+String(el.id).replace(/[^a-z0-9_-]/gi,'_')+'_'+plotDownloadStamp()+'.py';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};
   el.append(button);
@@ -167,6 +167,6 @@ function plotWithCode(id,data,layout,config={},exportData=null){
  for(const method of ['newPlot','react']){
   const original=Plotly[method];
   Plotly[method]=function(el,data,layout,config){
-   const locked=syntheticPlotLayout(layout);locked.dragmode=false;for(const k of Object.keys(locked))if(/^[xy]axis\d*$/.test(k))locked[k]={...locked[k],fixedrange:true};for(const k of ['xaxis','yaxis'])locked[k]={...locked[k],fixedrange:true};return original.call(this,el,data,locked,{...config,scrollZoom:false,doubleClick:false});
+   const locked=syntheticPlotLayout(layout);locked.dragmode=false;for(const k of Object.keys(locked))if(/^[xy]axis\d*$/.test(k))locked[k]={...locked[k],fixedrange:true};for(const k of ['xaxis','yaxis'])locked[k]={...locked[k],fixedrange:true};const result=original.call(this,el,data,locked,{...config,scrollZoom:false,doubleClick:false});Promise.resolve(result).then(gd=>{const node=gd&&gd.nodeType===1?gd:typeof el==='string'?document.getElementById(el):el;if(node?.isConnected)bindPlotMetricHelp(node,node.dataset.helpMetric,node.dataset.helpXMetric,node.dataset.helpContext)}).catch(()=>{});return result;
   };
  }
