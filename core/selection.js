@@ -170,6 +170,45 @@ function showEmptyAnalysis(){
  if($('emptyQC'))bind('emptyQC',()=>{view='Quality Control';render()});
  if($('emptyUpload'))bind('emptyUpload',()=>switchTab(0));
 }
+// Visualize exact retained rows; gray traces retain the original recorded values.
+function selectionRawPreview(fs,eligible){
+ const el=$('selectionRawPlot');if(!el)return;
+ const beam=beamOnly(fs),endAligned=syncEnd()||(!syncActive()&&((modeTime()&&slice.timeEdge==='Last')||(!modeTime()&&modeTrials()&&slice.trialEdge==='Last')));
+ const traces=[],allowed=new Set(eligible),hour=3600000;
+ let xmin=Infinity,xmax=-Infinity;
+ for(const f of fs){
+  const p=profile(f),bounds=alignedBounds(f),anchor=syncActive()?(endAligned?bounds.end:bounds.start):(endAligned?p.last:p.first);
+  if(!finite(anchor))continue;
+  const retained=new Set(allowed.has(f)?sliceRows(f):[]),valid=f.rows.filter(r=>finite(r.t)),hasCounter=valid.some(r=>finite(r.pc)),x=[],y=[],rx=[],ry=[];
+  let count=0,prev=null,prevValue=NaN,prevKept=false;
+  for(const r of valid){
+   if(!hasCounter&&r.e==='Pellet')count++;
+   const value=beam?(finite(r.activity)&&r.activity>=0&&r.activity<=1?100*r.activity:NaN):(hasCounter?r.pc:count);
+   if(!finite(value))continue;
+   const t=(r.t-anchor)/hour,kept=retained.has(r),split=prev&&(r.concat!==prev.concat||r.t<prev.t||(beam&&r.t-prev.t>hour));
+   xmin=Math.min(xmin,t);xmax=Math.max(xmax,t);
+   if(split){x.push(null);y.push(null);rx.push(null);ry.push(null)}
+   // Keep transition boundaries even when a pellet counter is unchanged.
+   if(beam||!prev||split||value!==prevValue||kept!==prevKept||r===valid.at(-1)){
+    x.push(t);y.push(value);
+    rx.push(t);ry.push(kept?value:null);
+   }
+   prev=r;prevValue=value;prevKept=kept;
+  }
+  const line={width:1.2,...(beam?{}:{shape:'hv'})},name=esc(f.name);
+  traces.push({type:'scatter',mode:'lines',name,x,y,line:{...line,color:'#9ca3af'},opacity:.32,hoverinfo:'skip',connectgaps:false});
+  traces.push({type:'scatter',mode:'lines',name,x:rx,y:ry,line:{...line,color:color(group(f,gx))},opacity:.85,connectgaps:false,hovertemplate:'%{fullData.name}<br>Hours: %{x:.2f}<br>'+ (beam?'Activity: %{y:.2f}%':'Pellets: %{y}')+'<extra></extra>'});
+ }
+ if(!traces.length){if(el._fullLayout)Plotly.purge(el);el.textContent='No readable recording timestamps.';return}
+ const layout={height:320,margin:{l:64,r:18,t:14,b:48},showlegend:false,hovermode:'closest',xaxis:{title:endAligned?'Hours relative to recording end':'Hours relative to recording start',range:[Math.min(0,xmin)-.2,Math.max(0,xmax)+.2],showgrid:false,zeroline:true},yaxis:{title:beam?'Activity (%)':'Cumulative pellet count',rangemode:'tozero',showgrid:false},font:{size:11}};
+ const config={responsive:true,displayModeBar:false,displaylogo:false};
+ const direction=(syncActive()?'clock-':'raw-')+(endAligned?'end':'start'),animate=el._fullLayout&&el.dataset.direction!==direction&&el.data?.length===traces.length&&traces.length<=80;
+ el.dataset.direction=direction;
+ if(animate&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+  Plotly.animate(el,{data:traces,layout},{transition:{duration:350,easing:'cubic-in-out'},frame:{duration:350,redraw:true},mode:'immediate'}).catch(()=>Plotly.react(el,traces,layout,config));
+ }else Plotly.react(el,traces,layout,config);
+}
+
 function slicer(){
  const candidates=selectedFiles().filter(f=>!qc.excludeRTC||!rtcIssues(f).length),fs=candidates.filter(f=>!(overrides.get(f.name)??keyExcludes(f))),all=candidates.map(profile);
  const nt=maximum(all.map(p=>p.trials),1),hours=maximum(all.map(p=>p.minutes/60),0.01);
@@ -190,6 +229,7 @@ function slicer(){
  $('body').innerHTML=`
   <div class="selection-layout selection-flow selection-modern">
    <div class="selection-preview selection-result" role="status"><div><small>Selection preview</small><strong id="sliceCounts"></strong><span id="sliceAverage"></span></div><progress id="sliceRetention" max="1" value="0" aria-label="Fraction of recordings retained"></progress><div class="selection-buttons"><button type="button" id="selectionReset">Reset all filters</button></div></div>
+   <section class="selection-card selection-raw-preview"><div class="selection-plot-legend"><strong>Recording preview</strong><span><i style="background:var(--accent)"></i>Retained data <i style="background:#9ca3af"></i>Removed data</span></div><div id="selectionRawPlot"></div><small id="selectionRawRetention"></small></section>
    <fieldset class="selection-card">
     <legend>Clock alignment</legend>
     <div class="alignment-row">
@@ -260,6 +300,9 @@ function slicer(){
   if(limits.length&&shortCount)notes.push(shortCount+' '+(shortCount===1?'recording falls':'recordings fall')+' short of the requested window ('+limits.join(', ')+')');
   if(aligned&&noStart)notes.push(noStart+' '+(noStart===1?'file does':'files do')+' not cover the selected alignment time');
   $('shortCount').textContent=notes.length?notes.join(' · '):'';
+  selectionRawPreview(fs,eligible);
+  const totalMinutes=fs.reduce((s,f)=>s+(finite(profile(f).minutes)?profile(f).minutes:0),0),keptMinutes=durations.reduce((s,v)=>s+Math.max(0,v),0),totalTrials=fs.reduce((s,f)=>s+profile(f).trials,0),keptTrials=retained.reduce((s,p)=>s+p.trials,0);
+  $('selectionRawRetention').textContent=(totalMinutes>0?Math.min(100,100*keptMinutes/totalMinutes).toFixed(1)+'% of recording time retained':'')+(totalTrials>0?' · '+(100*keptTrials/totalTrials).toFixed(1)+'% of trials retained':'');
  }
  $('selectionReset').onclick=()=>{Object.assign(slice,sliceDefaults,{syncManual:true,syncMode:'None',syncMinute:1080,syncDay:null,mode:'All data',trialEdge:null,timeEdge:null,omitInitialBlock:false,omitFinalBlock:false,requireFull:false});savePreferences();slicer()};
 
