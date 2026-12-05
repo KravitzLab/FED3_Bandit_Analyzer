@@ -34,7 +34,7 @@ function resetPreferences(){
 }
 
 const DATASET_DB='fedviz-last-dataset-v1';
-let currentDatasetId=null,datasetAvailable=false,datasetBusy=false,datasetQueue=Promise.resolve(),datasetDB=null;
+let lastDatasetSessionName='',currentDatasetId=null,datasetAvailable=false,datasetBusy=false,datasetQueue=Promise.resolve(),datasetDB=null;
 function openDatasetDB(){
  if(!datasetDB)datasetDB=new Promise((resolve,reject)=>{
   if(!window.indexedDB){reject(Error('Browser storage unavailable'));return}
@@ -66,7 +66,7 @@ function updateDatasetButtons(){
  $('uploadActionsDivider').hidden=!files.length&&!datasetAvailable;
 }
 function datasetNotice(message){const el=$('datasetCacheStatus');el.textContent=message;el.title=message;$('lastDatasetRow').hidden=!!files.length||(!datasetAvailable&&!message);}
-function describeLastDataset(state){const sources=state.sources?.length?state.sources:state.meta?.map(m=>m.name)||[];const names=sources.map(n=>String(n).split(/[\\/]/).pop());const name=names[0]||'Dataset';return name+(names.length>1?' + '+(names.length-1)+' more':'')+', '+state.count+' '+(state.count===1?'file':'files')+'.';}
+function describeLastDataset(state){const sources=state.sources?.length?state.sources:state.meta?.map(m=>m.name)||[];const names=sources.map(n=>String(n).split(/[\\/]/).pop());const name=names[0]||'Dataset';return (state.sessionName?'Saved analysis: '+state.sessionName+' · ':'Unsaved: ')+name+(names.length>1?' + '+(names.length-1)+' more':'')+', '+state.count+' '+(state.count===1?'file':'files')+'.';}
 // Old session files did not distinguish inferred IDs from confirmed IDs.
 // Conservatively mark filename-derived legacy IDs as inferred unless supported by explicit metadata.
 function restoredGeneratedMouseID(r,m){
@@ -76,13 +76,14 @@ function restoredGeneratedMouseID(r,m){
  return v===inferredMouseID(r.name)||v===r.name.replace(/\.csv$/i,'')?v:undefined;
 }
 function metadataSnapshot(id){
- return {id,selectedProtocol,key:key.map(k=>({...k})),keyMsg,meta:files.map(f=>({name:f.name,meta:{...f.meta},status:f.status,generatedMouseID:f.generatedMouseID??null})),overrides:[...overrides],duplicateExclusions:[...duplicateReviewExclusions],sources:[...loadedSources],count:files.length};
+ return {id,sessionName:lastDatasetSessionName,selectedProtocol,key:key.map(k=>({...k})),keyMsg,meta:files.map(f=>({name:f.name,meta:{...f.meta},status:f.status,generatedMouseID:f.generatedMouseID??null})),overrides:[...overrides],duplicateExclusions:[...duplicateReviewExclusions],sources:[...loadedSources],count:files.length};
 }
 function enqueueDataset(action){
  const run=datasetQueue.then(action);datasetQueue=run.catch(()=>{});return run;
 }
-async function rememberDataset(){
+async function rememberDataset(sessionName=''){
  if(!files.length||demoMode)return;
+ lastDatasetSessionName=typeof sessionName==='string'?sessionName:'';
  const id=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
  const recordings=files.map(f=>({name:f.name,rows:f.rows,baseMeta:{...f.baseMeta},sessionType:f.sessionType,secondsOK:f.secondsOK,contentFingerprint:f.contentFingerprint}));
  currentDatasetId=id;
@@ -116,7 +117,7 @@ async function loadLastDataset(){
   files=restored;key=state.key||[];keyMsg=state.keyMsg||'';loadedSources=state.sources||[];logs=[];uploadWarnings=[];demoMode=false;focusTask='';idx=0;
   overrides.clear();for(const [name,value] of state.overrides||[])overrides.set(name,value);
   duplicateReviewExclusions.clear();for(const name of state.duplicateExclusions||[])duplicateReviewExclusions.add(name);
-  currentDatasetId=state.id;selectedProtocol=state.selectedProtocol||'';protocolSignature=[...protocolCounts().keys()].sort().join('|');applyProtocolPreferences();applyDefaultSynchronization();page=0;await sessionLoadingStage('Rendering dataset…');render();datasetNotice(describeLastDataset(state));
+  lastDatasetSessionName=typeof state.sessionName==='string'?state.sessionName:'';currentDatasetId=state.id;selectedProtocol=state.selectedProtocol||'';protocolSignature=[...protocolCounts().keys()].sort().join('|');applyProtocolPreferences();applyDefaultSynchronization();page=0;await sessionLoadingStage('Rendering dataset…');render();datasetNotice(describeLastDataset(state));
  }catch(e){datasetNotice('Could not restore saved dataset. Please choose the original files.')}
  finally{datasetBusy=false;$('fileInput').disabled=false;$('keyInput').disabled=false;$('loadSampleData').disabled=!!files.length;updateDatasetButtons();$('saveSession').disabled=!files.length;endSessionLoading()}
 }
@@ -194,7 +195,7 @@ async function decodeVizSessionWithProgress(d){
  }
  return restored;
 }
-async function loadVizSession(file,row=null){
+async function loadVizSession(file,row=null,sessionName=file?.name||''){
  if(!file||datasetBusy)return;
  if(files.length&&!confirm('Replace current recordings and settings with this saved session?'))return;
  sessionLoadingRow=row;datasetBusy=true;updateDatasetButtons();
@@ -216,7 +217,7 @@ async function loadVizSession(file,row=null){
   if(Array.isArray(d.picked))picked=d.picked.filter(m=>typeof m==='string'&&allNames().includes(m));
   view=['Data Slicer','Data Selection','Quality Control','Analysis','Circadian','Daily Analysis','Meal analysis','Correlational analyses','PCA','Behavioral Variability','Learning','Stats'].includes(d.view)?(d.view==='Data Slicer'?'Data Selection':d.view):'Data Selection';page=d.page===2?2:d.page===1?1:0;
   if(['light','dark'].includes(d.theme)&&document.documentElement.dataset.theme!==d.theme)$('themeToggle').click();
-  savePreferences();await sessionLoadingStage('Rendering session…');render();await sessionLoadingStage('Saving local cache…');await rememberDataset();return true;
+  savePreferences();await sessionLoadingStage('Rendering session…');render();await sessionLoadingStage('Saving local cache…');await rememberDataset(sessionName);return true;
  }catch(e){alert('Could not load session: '+e.message);return false}finally{datasetBusy=false;updateDatasetButtons();$('saveSession').disabled=!files.length;endSessionLoading()}
 }
 
@@ -265,7 +266,7 @@ async function loadVizSession(file,row=null){
     const name=document.createElement('strong');name.textContent=e.name;
     const detail=document.createElement('span');detail.className='session-open-detail';detail.textContent=new Date(e.modified).toLocaleString()+' · '+(e.size/1048576).toFixed(2)+' MB';
     info.append(name,detail);
-    info.onclick=async()=>{try{if(await loadVizSession(e.handle?await e.handle.getFile():e.blob,block)){await recordSessionAccess(e);await refreshRecentSessions()}}catch(err){sessionStatus('Could not open session: '+err.message)}};
+    info.onclick=async()=>{try{if(await loadVizSession(e.handle?await e.handle.getFile():e.blob,block,e.name)){await recordSessionAccess(e);await refreshRecentSessions()}}catch(err){sessionStatus('Could not open session: '+err.message)}};
     const del=document.createElement('button');del.type='button';del.textContent='Delete';del.onclick=async()=>{
      if(!confirm('Delete '+e.name+' from '+(e.handle?'the selected folder':'this browser')+'? Currently loaded data will remain open.'))return;
      try{
@@ -282,7 +283,7 @@ async function loadVizSession(file,row=null){
   const answer=prompt('Save session as:',suggested);if(answer===null||!answer.trim())return;
   const name=answer.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').replace(/\.(viz|json)$/i,'')+'.json';
   if(sessionFolder){if(!await folderPermission(true))throw Error('Folder access denied. Reconnect the folder or choose browser storage.');let exists=false;try{await sessionFolder.getFileHandle(name);exists=true}catch(e){if(e.name!=='NotFoundError')throw e}if(exists&&!confirm('Replace existing session '+name+'?'))return;await writeSessionFile(sessionFolder,name,blob)}else{const entries=await sessionCacheEntries();if(entries.some(e=>e.name===name)&&!confirm('Replace existing session '+name+'?'))return;await datasetTransaction('readwrite',store=>store.put({name,blob,modified:Date.now(),size:blob.size},sessionPrefix+name))}
-  sessionStatus('');await refreshRecentSessions();
+  await rememberDataset(name);sessionStatus('');await refreshRecentSessions();
  }
  function initRecentSessions(){
   if(!$('recentSessions'))return;
