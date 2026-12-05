@@ -99,6 +99,7 @@ function runScientificValidation(){
   test('Bandit terminal block is not assumed complete',0,()=>{const a=[row(0,'Left',{bpc:0}),row(1,'Left',{bpc:20})];return trimIncompleteBlocks(rec(a),a,true,true).length});
   test('Metadata literal regex punctuation matches',1,()=>keyMatches({name:'mouse.A+1.csv',meta:{}},[{Mouse_ID:'A+1'}],[]).length);
   test('Incomplete block controls can both be disabled',true,()=>trimIncompleteBlocks(rec(prRows),prRows,false,false)===prRows);
+  test('PR analysis label follows session type',['PRExp','PR1','PR'],()=>{const make=s=>({...rec(prRows),meta:{Session_type:s},sessionType:s});return [analysisProtocolLabel('PR1',[make('PRexp')]),analysisProtocolLabel('PR1',[make('PR1')]),analysisProtocolLabel('PR1',[make('PRexp'),make('PR1')])]});
   test('PR session aliases route to PR1',true,()=>['PRexp','PR1','PR','ProgRev',' preXP '].every(s=>{const f={...rec(prRows),meta:{Session_type:s},sessionType:s};return isPR1(f)&&recordingProtocol(f)==='PR1'&&minimumSwitches(f)===0}));
   test('PR session aliases do not match unrelated tasks',false,()=>['FR1','Bandit100','PR2'].some(isPRSession));
   test('PR1 excludes unfinished final run',2,()=>prMetrics(prRows).MaxBreakPoint);
