@@ -37,17 +37,28 @@
  function clearRoyal(m){
   for(const el of m.sparkles||[])el.remove();m.sparkles=[];m.royalStage=null;m.el.classList.remove('royal-vanish','royal-appear');
  }
+ function positionCrown(m){
+  const {max,y}=limits();m.dropX=clamp(m.dropX,0,max);m.dropped.style.left=(m.dropX+33)+'px';m.dropped.style.top=(Math.max(0,y-m.lane)+24)+'px';
+ }
+ function dropCrown(m){
+  if(m.dropped)return;
+  const el=document.createElementNS('http://www.w3.org/2000/svg','svg');el.setAttribute('viewBox','44 0 20 17');el.setAttribute('class','mouse-dropped-crown');el.setAttribute('aria-hidden','true');
+  const c=m.crown.cloneNode(true);c.removeAttribute('transform');c.removeAttribute('class');el.append(c);header.append(el);m.dropped=el;m.dropX=m.x;positionCrown(m);m.crown.style.display='none';
+ }
+ function restoreCrown(m){
+  if(!m.dropped)return;m.dropped.remove();m.dropped=null;m.crown.style.display='';
+ }
  function sparkle(m){
   const {y}=limits(),burst=document.createElement('span');burst.className='mouse-teleport-burst';burst.setAttribute('aria-hidden','true');burst.style.left=(m.x+33)+'px';burst.style.top=(Math.max(0,y-m.lane)+19)+'px';
-  for(let i=0;i<7;i++){const p=document.createElement('i'),a=i*2*Math.PI/7;p.style.setProperty('--dx',Math.round(Math.cos(a)*(14+Math.random()*12))+'px');p.style.setProperty('--dy',Math.round(Math.sin(a)*(12+Math.random()*10))+'px');burst.append(p)}
+  for(let i=0;i<24;i++){const p=document.createElement('i'),a=i*2*Math.PI/24,d=22+Math.random()*35;p.style.setProperty('--dx',Math.round(Math.cos(a)*d)+'px');p.style.setProperty('--dy',Math.round(Math.sin(a)*d*.8)+'px');p.style.setProperty('--size',(5+Math.random()*8).toFixed(1)+'px');p.style.setProperty('--delay',(Math.random()*.12).toFixed(2)+'s');burst.append(p)}
   header.append(burst);(m.sparkles||=[]).push(burst);
  }
  function teleport(m,hit){
   if(m.teleportCooldown>0)return;
   const {max}=limits(),dir=hit<m.x+33?1:-1,dist=100+Math.random()*80;
   m.target=clamp(m.x+dir*dist,0,max);if(Math.abs(m.target-m.x)<Math.min(75,max/2))m.target=clamp(m.x-dir*dist,0,max);
-  m.royalStage='vanish';m.royalPause=.25;m.wait=0;m.flee=0;m.cooldown=5;m.teleportCooldown=2;
-  m.el.classList.remove('walking','sniffing','fleeing');m.el.classList.add('royal-vanish');sparkle(m);
+  m.royalStage='vanish';m.royalPause=.35;m.wait=0;m.flee=0;m.cooldown=5;m.teleportCooldown=2;
+  m.el.classList.remove('walking','sniffing','fleeing');m.el.classList.add('royal-vanish');dropCrown(m);sparkle(m);
  }
  function flee(m,e){
   if(!enabled||reduced.matches||m.royalStage)return;
@@ -73,15 +84,17 @@
    if(m.royalStage){
     m.royalPause-=dt;
     if(m.royalPause<=0){
-     if(m.royalStage==='vanish'){m.x=m.target;draw(m);sparkle(m);m.royalStage='appear';m.royalPause=.55;m.el.classList.remove('royal-vanish');m.el.classList.add('royal-appear')}
+     if(m.royalStage==='vanish'){m.x=m.target;draw(m);sparkle(m);m.royalStage='appear';m.royalPause=.95;m.el.classList.remove('royal-vanish');m.el.classList.add('royal-appear')}
      else{clearRoyal(m);m.wait=.3;next(m)}
     }
     draw(m);continue;
    }
+   const before=m.x;
    if(m.social){draw(m);continue}
    if(m.wait>0){m.wait-=dt;m.el.classList.remove('walking');m.el.classList.add('sniffing');if(m.wait<=0){m.el.classList.remove('sniffing');next(m)}}
    else{const distance=m.target-m.x;if(Math.abs(distance)<2){m.wait=.8+Math.random()*2;m.el.classList.remove('walking');m.el.classList.add('sniffing')}
     else{m.dir=distance>0?1:-1;m.x+=m.dir*Math.min(Math.abs(distance),m.speed*(m.flee>0?5:1)*dt);m.el.classList.add('walking')}}
+   if(m.dropped&&Math.abs(m.x-before)>0&&m.dropX>=Math.min(before,m.x)-12&&m.dropX<=Math.max(before,m.x)+12){restoreCrown(m)}
    draw(m);
   }
   raf=requestAnimationFrame(tick);
@@ -89,7 +102,7 @@
  function stop(){cancelAnimationFrame(raf);raf=0;last=0;for(const m of mice)m.el.classList.remove('walking','sniffing')}
  function resume(){stop();for(const m of mice)if(m.social)m.el.classList.add('sniffing');if(enabled&&!document.hidden&&!reduced.matches)raf=requestAnimationFrame(tick)}
  function set(on){
-  stop();for(const m of mice){clearRoyal(m);m.el.remove()}mice=[];encounters=[];enabled=on;
+  stop();for(const m of mice){clearRoyal(m);restoreCrown(m);m.el.remove()}mice=[];encounters=[];enabled=on;
   button.setAttribute('aria-pressed',String(on));button.title=on?'Turn off mouse mode':'Turn on mouse mode';button.setAttribute('aria-label',button.title);
   if(on){
    const count=1+Math.floor(Math.random()*4),{max}=limits();
@@ -132,5 +145,5 @@
  button.addEventListener('click',()=>set(!enabled));
  document.addEventListener('visibilitychange',resume);
  reduced.addEventListener('change',()=>{if(reduced.matches)for(const m of mice)clearRoyal(m);resume()});
- window.addEventListener('resize',()=>{if(enabled)for(const m of mice){m.target=clamp(m.target,0,limits().max);draw(m)}});
+ window.addEventListener('resize',()=>{if(enabled)for(const m of mice){m.target=clamp(m.target,0,limits().max);if(m.dropped)positionCrown(m);draw(m)}});
 })();
