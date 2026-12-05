@@ -2,7 +2,7 @@
 (()=>{
  const button=document.getElementById('mouseModeToggle'),template=document.getElementById('mousePatrol'),header=template.parentElement,logo=header.querySelector('.fedviz-logo');
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
- let enabled=false,raf=0,last=0,mice=[],encounters=[];
+ let enabled=false,raf=0,last=0,mice=[],encounters=[],groundCrown=null;
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
  const limits=()=>({max:Math.max(0,header.clientWidth-66),y:Math.max(0,header.clientHeight-38)});
  function next(m){
@@ -37,16 +37,52 @@
  function clearRoyal(m){
   for(const el of m.sparkles||[])el.remove();m.sparkles=[];m.royalStage=null;m.el.classList.remove('royal-vanish','royal-appear');
  }
- function positionCrown(m){
-  const {max,y}=limits();m.dropX=clamp(m.dropX,0,max);m.dropped.style.left=(m.dropX+33)+'px';m.dropped.style.top=(Math.max(0,y-m.lane)+24)+'px';
+ function grantRoyal(m){
+     const coat=['#c4afe8','#9980c4','#dfd0f5'];
+     const body=m.svg.querySelector('.mouse-body');
+     m.normalBody=body.cloneNode(true);m.normalFilter=m.svg.style.filter;
+     for(const node of body.querySelectorAll('[fill="#8d98a4"],[fill="#929da8"]'))node.setAttribute('fill',coat[0]);
+     for(const node of body.querySelectorAll('[fill="#aab4be"]'))node.setAttribute('fill',coat[2]);
+     for(const node of body.querySelectorAll('[stroke="#667482"]'))node.setAttribute('stroke',coat[1]);
+     const crown=document.createElementNS('http://www.w3.org/2000/svg','g');
+     crown.setAttribute('class','mouse-crown');
+     crown.innerHTML='<path d="M46 5 L50 8 L54 2 L58 8 L62 5 L60 15 L48 15 Z" fill="#f6cc58" stroke="#a77820" stroke-width="1" stroke-linejoin="round"/><path d="M48 12 H60 V15 H48 Z" fill="#e6a937"/><circle cx="54" cy="10" r="1.5" fill="#b64d72"/>';
+     // Draw the ear over the lower edge of the crown, keeping the points visible.
+     crown.setAttribute('transform','translate(46 15.5) rotate(5) scale(1.05) translate(-54 -15)');
+     const ear=body.querySelector('circle[cx="45"][cy="14"][r="7"]');
+     body.insertBefore(crown,ear);m.crown=crown;
+     // Keep the ear in front, but reveal more of the royal crown.
+     ear.setAttribute('r','5.5');
+     const innerEar=body.querySelector('circle[cx="45"][cy="14"][r="4.2"]');
+     if(innerEar)innerEar.setAttribute('r','3.3');
+     const necklace=document.createElementNS('http://www.w3.org/2000/svg','g');
+     necklace.setAttribute('class','mouse-necklace');
+     necklace.innerHTML='<path d="M39 17 Q35 24 40 30 Q42 32 45 31" fill="none" stroke="#a77820" stroke-width="2" stroke-linecap="round"/><path d="M39 17 Q35 24 40 30 Q42 32 45 31" fill="none" stroke="#f6cc58" stroke-width="1.2" stroke-linecap="round"/><circle cx="42" cy="31" r="2.1" fill="#f6cc58" stroke="#a77820" stroke-width=".6"/><circle cx="42" cy="31" r="1.1" fill="#b64d72"/>';
+     const frontFoot=body.querySelector('.mouse-foot-b');
+     body.insertBefore(necklace,frontFoot);
+     m.svg.style.filter='none';
+ }
+ function revokeRoyal(m){
+  if(!m.crown)return;
+  m.svg.querySelector('.mouse-body').replaceWith(m.normalBody);
+  m.svg.style.filter=m.normalFilter;m.crown=null;m.normalBody=null;
+ }
+ function positionCrown(){
+  if(!groundCrown)return;
+  const {max,y}=limits(),g=groundCrown;g.x=clamp(g.x,0,max);
+  g.el.style.left=(g.x+33)+'px';g.el.style.top=(Math.max(0,y-g.lane)+24)+'px';
  }
  function dropCrown(m){
-  if(m.dropped)return;
+  if(groundCrown||!m.crown)return;
   const el=document.createElementNS('http://www.w3.org/2000/svg','svg');el.setAttribute('viewBox','44 0 20 17');el.setAttribute('class','mouse-dropped-crown');el.setAttribute('aria-hidden','true');
-  const c=m.crown.cloneNode(true);c.removeAttribute('transform');c.removeAttribute('class');el.append(c);header.append(el);m.dropped=el;m.dropX=m.x;positionCrown(m);m.crown.style.display='none';
+  const c=m.crown.cloneNode(true);c.removeAttribute('transform');c.removeAttribute('class');el.append(c);header.append(el);
+  groundCrown={el,x:m.x,lane:m.lane,former:m,cooldown:1.5};positionCrown();revokeRoyal(m);
  }
- function restoreCrown(m){
-  if(!m.dropped)return;m.dropped.remove();m.dropped=null;m.crown.style.display='';
+ function pickupCrown(m,before){
+  const g=groundCrown;
+  if(!g||m.crown||m.royalStage||(g.former===m&&g.cooldown>0)||m.x===before)return;
+  if(g.x<Math.min(before,m.x)-12||g.x>Math.max(before,m.x)+12)return;
+  g.el.remove();groundCrown=null;grantRoyal(m);m.teleportCooldown=0;
  }
  function sparkle(m){
   const {y}=limits(),burst=document.createElement('span');burst.className='mouse-teleport-burst';burst.setAttribute('aria-hidden','true');burst.style.left=(m.x+33)+'px';burst.style.top=(Math.max(0,y-m.lane)+19)+'px';
@@ -77,6 +113,7 @@
  function tick(now){
   if(!enabled||document.hidden||reduced.matches)return;
   const dt=last?Math.min(.05,(now-last)/1000):0;last=now;
+  if(groundCrown)groundCrown.cooldown=Math.max(0,groundCrown.cooldown-dt);
   social(dt);
   for(const m of mice){
    m.flee=Math.max(0,(m.flee||0)-dt);m.el.classList.toggle('fleeing',m.flee>0);
@@ -94,7 +131,7 @@
    if(m.wait>0){m.wait-=dt;m.el.classList.remove('walking');m.el.classList.add('sniffing');if(m.wait<=0){m.el.classList.remove('sniffing');next(m)}}
    else{const distance=m.target-m.x;if(Math.abs(distance)<2){m.wait=.8+Math.random()*2;m.el.classList.remove('walking');m.el.classList.add('sniffing')}
     else{m.dir=distance>0?1:-1;m.x+=m.dir*Math.min(Math.abs(distance),m.speed*(m.flee>0?5:1)*dt);m.el.classList.add('walking')}}
-   if(m.dropped&&Math.abs(m.x-before)>0&&m.dropX>=Math.min(before,m.x)-12&&m.dropX<=Math.max(before,m.x)+12){restoreCrown(m)}
+   pickupCrown(m,before);
    draw(m);
   }
   raf=requestAnimationFrame(tick);
@@ -102,7 +139,7 @@
  function stop(){cancelAnimationFrame(raf);raf=0;last=0;for(const m of mice)m.el.classList.remove('walking','sniffing')}
  function resume(){stop();for(const m of mice)if(m.social)m.el.classList.add('sniffing');if(enabled&&!document.hidden&&!reduced.matches)raf=requestAnimationFrame(tick)}
  function set(on){
-  stop();for(const m of mice){clearRoyal(m);restoreCrown(m);m.el.remove()}mice=[];encounters=[];enabled=on;
+  stop();if(groundCrown){groundCrown.el.remove();groundCrown=null}for(const m of mice){clearRoyal(m);m.el.remove()}mice=[];encounters=[];enabled=on;
   button.setAttribute('aria-pressed',String(on));button.title=on?'Turn off mouse mode':'Turn on mouse mode';button.setAttribute('aria-label',button.title);
   if(on){
    const count=1+Math.floor(Math.random()*4),{max}=limits();
@@ -112,30 +149,7 @@
     const m={el,svg:el.querySelector('svg'),x:max*(i+.5)/count,target:0,wait:Math.random()*1.5,dir:1,speed:28+Math.random()*24,lane:i%2*9,social:false,cooldown:0};
     m.svg.style.filter=['none','brightness(1.18)','brightness(.83)','sepia(.18)'][i];
     // At most one royal mouse per activation, with a light purple coat.
-    if(i===royalIndex){
-     const coat=['#c4afe8','#9980c4','#dfd0f5'];
-     const body=m.svg.querySelector('.mouse-body');
-     for(const node of body.querySelectorAll('[fill="#8d98a4"],[fill="#929da8"]'))node.setAttribute('fill',coat[0]);
-     for(const node of body.querySelectorAll('[fill="#aab4be"]'))node.setAttribute('fill',coat[2]);
-     for(const node of body.querySelectorAll('[stroke="#667482"]'))node.setAttribute('stroke',coat[1]);
-     const crown=document.createElementNS('http://www.w3.org/2000/svg','g');
-     crown.setAttribute('class','mouse-crown');
-     crown.innerHTML='<path d="M46 5 L50 8 L54 2 L58 8 L62 5 L60 15 L48 15 Z" fill="#f6cc58" stroke="#a77820" stroke-width="1" stroke-linejoin="round"/><path d="M48 12 H60 V15 H48 Z" fill="#e6a937"/><circle cx="54" cy="10" r="1.5" fill="#b64d72"/>';
-     // Draw the ear over the lower edge of the crown, keeping the points visible.
-     crown.setAttribute('transform','translate(46 15.5) rotate(5) scale(1.05) translate(-54 -15)');
-     const ear=body.querySelector('circle[cx="45"][cy="14"][r="7"]');
-     body.insertBefore(crown,ear);m.crown=crown;
-     // Keep the ear in front, but reveal more of the royal crown.
-     ear.setAttribute('r','5.5');
-     const innerEar=body.querySelector('circle[cx="45"][cy="14"][r="4.2"]');
-     if(innerEar)innerEar.setAttribute('r','3.3');
-     const necklace=document.createElementNS('http://www.w3.org/2000/svg','g');
-     necklace.setAttribute('class','mouse-necklace');
-     necklace.innerHTML='<path d="M39 17 Q35 24 40 30 Q42 32 45 31" fill="none" stroke="#a77820" stroke-width="2" stroke-linecap="round"/><path d="M39 17 Q35 24 40 30 Q42 32 45 31" fill="none" stroke="#f6cc58" stroke-width="1.2" stroke-linecap="round"/><circle cx="42" cy="31" r="2.1" fill="#f6cc58" stroke="#a77820" stroke-width=".6"/><circle cx="42" cy="31" r="1.1" fill="#b64d72"/>';
-     const frontFoot=body.querySelector('.mouse-foot-b');
-     body.insertBefore(necklace,frontFoot);
-     m.svg.style.filter='none';
-    }
+    if(i===royalIndex)grantRoyal(m);
     el.addEventListener('pointerdown',e=>{if(e.button!==0)return;flee(m,e)});
     mice.push(m);next(m);draw(m);
    }
@@ -145,5 +159,5 @@
  button.addEventListener('click',()=>set(!enabled));
  document.addEventListener('visibilitychange',resume);
  reduced.addEventListener('change',()=>{if(reduced.matches)for(const m of mice)clearRoyal(m);resume()});
- window.addEventListener('resize',()=>{if(enabled)for(const m of mice){m.target=clamp(m.target,0,limits().max);if(m.dropped)positionCrown(m);draw(m)}});
+ window.addEventListener('resize',()=>{if(enabled)for(const m of mice){m.target=clamp(m.target,0,limits().max);draw(m);positionCrown()}});
 })();
