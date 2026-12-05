@@ -34,15 +34,29 @@
    encounters.push({a,b,time:1.1+Math.random()*1.6});
   }
  }
+ function flee(m,e){
+  if(!enabled||reduced.matches)return;
+  const {max}=limits(),base=header.getBoundingClientRect(),hit=e.clientX-base.left;
+  for(const encounter of encounters.filter(o=>o.a===m||o.b===m)){
+   for(const other of [encounter.a,encounter.b]){other.social=false;other.wait=0;other.cooldown=5;other.el.classList.remove('sniffing');next(other)}
+  }
+  encounters=encounters.filter(o=>o.a!==m&&o.b!==m);
+  m.wait=0;m.cooldown=5;m.flee=1.2;
+  const dir=hit<m.x+33?1:-1,dist=110+Math.random()*100;
+  m.target=clamp(m.x+dir*dist,0,max);
+  if(Math.abs(m.target-m.x)<45)m.target=clamp(m.x-dir*dist,0,max);
+  m.el.classList.remove('sniffing');m.el.classList.add('walking','fleeing');
+ }
  function tick(now){
   if(!enabled||document.hidden||reduced.matches)return;
   const dt=last?Math.min(.05,(now-last)/1000):0;last=now;
   social(dt);
   for(const m of mice){
+   m.flee=Math.max(0,(m.flee||0)-dt);m.el.classList.toggle('fleeing',m.flee>0);
    if(m.social){draw(m);continue}
    if(m.wait>0){m.wait-=dt;m.el.classList.remove('walking');m.el.classList.add('sniffing');if(m.wait<=0){m.el.classList.remove('sniffing');next(m)}}
    else{const distance=m.target-m.x;if(Math.abs(distance)<2){m.wait=.8+Math.random()*2;m.el.classList.remove('walking');m.el.classList.add('sniffing')}
-    else{m.dir=distance>0?1:-1;m.x+=m.dir*Math.min(Math.abs(distance),m.speed*dt);m.el.classList.add('walking')}}
+    else{m.dir=distance>0?1:-1;m.x+=m.dir*Math.min(Math.abs(distance),m.speed*(m.flee>0?5:1)*dt);m.el.classList.add('walking')}}
    draw(m);
   }
   raf=requestAnimationFrame(tick);
@@ -84,6 +98,7 @@
      body.insertBefore(necklace,frontFoot);
      m.svg.style.filter='none';
     }
+    el.addEventListener('pointerdown',e=>{if(e.button!==0)return;flee(m,e)});
     mice.push(m);next(m);draw(m);
    }
    resume();
