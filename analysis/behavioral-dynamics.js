@@ -114,84 +114,95 @@ function taskLearningRecords(fs){
 
 // Trial-aligned secondary learning curves; retain the original metric definitions.
 const secondaryLearningSpecs=[
- {id:'learnPre',key:'Learning_pre_reversal_pp_per_reversal',label:'Pre-reversal accuracy',units:'Percentage points / reversal',scale:100,chance:.5},
- {id:'learnRetrieval',key:'Learning_retrieval_s_per_100_trials',label:'Median retrieval time (s)',units:'Seconds / 100 trials',scale:1}
+ {metric:'PeakAccuracy',id:'learnPre',key:'Learning_pre_reversal_pp_per_reversal',label:'Pre-reversal accuracy',units:'Percentage points / reversal',scale:100,chance:.5},
+ {metric:'RetrievalTime',id:'learnRetrieval',key:'Learning_retrieval_s_per_100_trials',label:'Median retrieval time (s)',units:'Seconds / 100 trials',scale:1},
+ {metric:'PokeTime',id:'learnPokeTime',key:'Learning_poke_time_s_per_100_trials',label:'Median poke time (s)',units:'Seconds / 100 trials',scale:1},
+ {metric:'Win-stay',id:'learnStay',key:'Learning_win_stay_pp_per_100_trials',label:'Win-stay probability',units:'Percentage points / 100 trials',scale:100,chance:.5},
+ {metric:'Lose-shift',id:'learnShift',key:'Learning_lose_shift_pp_per_100_trials',label:'Lose-shift probability',units:'Percentage points / 100 trials',scale:100,chance:.5},
+ {metric:'Total_pellets',id:'learnPellets',key:'Learning_pellets_per_bin_change_per_100_trials',label:'Pellets per bin',units:'Pellets / 100 trials',scale:1},
+ {metric:'PokesPerPellet',id:'learnEffort',key:'Learning_pokes_per_pellet_change_per_100_trials',label:'Pokes per pellet',units:'Pokes/pellet / 100 trials',scale:1},
+ {metric:'Left_Poke',id:'learnLeft',key:'Learning_left_pp_per_100_trials',label:'Left choice proportion',units:'Percentage points / 100 trials',scale:100,chance:.5},
+ {metric:'Right_Poke',id:'learnRight',key:'Learning_right_pp_per_100_trials',label:'Right choice proportion',units:'Percentage points / 100 trials',scale:100,chance:.5}
 ];
+const learningAccuracySpec={metric:'Accuracy',id:'learnAccuracy',key:'Learning_index_pp_per_100_trials',label:'Accuracy',units:'Percentage points / 100 trials',scale:100,chance:.5};
+function learningMetricSpecs(mode){return [learningAccuracySpec,...secondaryLearningSpecs.filter(s=>mode==='Bandit'||!['PeakAccuracy','Win-stay','Lose-shift'].includes(s.metric))]}
 function secondaryLearningRecords(fs,spec,bin=learningBinTrials){
- const pre=spec.id==='learnPre';
+ const pre=spec.metric==='PeakAccuracy';
  if(pre)bin=1;
- const records=fs.filter(isBandit).map(f=>{
-  const a=trials(f.rows),valid=r=>finite(r.t)&&['Left','Right'].includes(r.rich)&&['Left','Right'].includes(r.e)&&!r.probConflict;
-  let n=0;const indices=a.map(r=>valid(r)?++n:null),buckets=Array.from({length:Math.floor(n/bin)},()=>[]);
-  const add=(index,value)=>{if(index!==null&&index>0&&finite(value)&&buckets[Math.floor((index-1)/bin)])buckets[Math.floor((index-1)/bin)].push(value)};
+ const records=fs.map(f=>{
+  const a=trials(f.rows),valid=r=>finite(r.t)&&['Left','Right'].includes(r.e),target=r=>valid(r)&&['Left','Right'].includes(r.rich)&&!r.probConflict;
   if(pre){
-   const values=[];
-   const w=11;
+   const values=[],w=11;
    for(let j=w;j<a.length;j++){
-    if(!a[j]||!valid(a[j])||!valid(a[j-1])||a[j].rich===a[j-1].rich)continue;
+    if(!target(a[j])||!target(a[j-1])||a[j].rich===a[j-1].rich)continue;
     const v=a.slice(j-w,j);
-    if(a[j].concat===a[j-1].concat&&v.every(r=>valid(r)&&r.concat===a[j].concat&&r.rich===a[j-1].rich))values.push(mean(v.slice(0,10).map(r=>+(r.e===r.rich))));
+    if(a[j].concat===a[j-1].concat&&v.every(r=>target(r)&&r.concat===a[j].concat&&r.rich===a[j-1].rich))values.push(mean(v.slice(0,10).map(r=>+(r.e===r.rich))));
    }
    return {f,progress:{values},v:{}};
-  }else{
+  }
+  let n=0;const indices=a.map(r=>(spec.metric==='Accuracy'?target(r):valid(r))?++n:null),buckets=Array.from({length:Math.floor(n/bin)},()=>[]),counts=Array(buckets.length).fill(0);
+  const add=(index,value)=>{if(index!=null&&index>0&&finite(value)&&buckets[Math.floor((index-1)/bin)])buckets[Math.floor((index-1)/bin)].push(value)};
+  if(['RetrievalTime','PokeTime'].includes(spec.metric)){
    let index=null,previous=null,k=0;
    for(const r of f.rows){
     if(previous&&(r.concat!==previous.concat||r.e==='Startup'||(finite(r.t)&&finite(previous.t)&&r.t<previous.t)))index=null;
     if(choice(r))index=indices[k++];
-    if(finite(r.rt)&&r.rt>=0&&r.rt<10)add(index,r.rt);
+    const v=spec.metric==='RetrievalTime'?r.rt:r.pt;
+    if(finite(v)&&(spec.metric==='RetrievalTime'?v>=0&&v<10:v>0&&v<1))add(index,v);
     previous=r;
    }
+  }else if(['Total_pellets','PokesPerPellet'].includes(spec.metric)){
+   let index=null,k=0,previous=null;
+   for(const r of f.rows){
+    if(previous&&(r.concat!==previous.concat||r.e==='Startup'||(finite(r.t)&&finite(previous.t)&&r.t<previous.t)))index=null;
+    if(choice(r))index=indices[k++];
+    if(r.e==='Pellet'&&index!=null&&Math.floor((index-1)/bin)<counts.length)counts[Math.floor((index-1)/bin)]++;
+    previous=r;
+   }
+  }else for(let j=0;j<a.length;j++){
+   const r=a[j],q=a[j+1],index=indices[j];
+   if(spec.metric==='Accuracy'&&target(r))add(index,+(r.e===r.rich));
+   if(spec.metric==='Left_Poke'||spec.metric==='Right_Poke')add(index,+(r.e===(spec.metric==='Left_Poke'?'Left':'Right')));
+   if(q&&eligibleChoicePair(r,q)){
+    if(spec.metric==='Win-stay'&&r.reward)add(index,+(r.e===q.e));
+    if(spec.metric==='Lose-shift'&&!r.reward)add(index,+(r.e!==q.e));
+   }
   }
-  const values=buckets.map(b=>b.length?median(b):NaN);
+  const values=buckets.map((b,i)=>spec.metric==='Total_pellets'?counts[i]:spec.metric==='PokesPerPellet'?(counts[i]?bin/counts[i]:NaN):b.length?(['RetrievalTime','PokeTime'].includes(spec.metric)?median(b):mean(b)):NaN);
   return {f,progress:{values},v:{}};
  });
  const groups=dynamicsGroups(records),max=Math.max(0,...records.map(r=>r.progress.values.length));let cutoff=0;
  const complete=(r,n)=>r.progress.values.length>=n&&r.progress.values.slice(0,n).every(finite);
- for(let n=pre?2:2;n<=max;n++){
-  if(!groups.some(g=>g.a.some(r=>complete(r,2)))||!groups.filter(g=>g.a.some(r=>complete(r,2))).every(g=>g.a.filter(r=>complete(r,n)).length>=Math.max(1,Math.ceil(g.a.filter(r=>complete(r,2)).length*.5))))break;
-  cutoff=n;
- }
+ const eligibleGroups=groups.map(g=>({...g,a:g.a.filter(r=>complete(r,2))})).filter(g=>g.a.length);
+ for(let n=2;n<=max;n++){if(!eligibleGroups.length||!eligibleGroups.every(g=>g.a.filter(r=>complete(r,n)).length>=Math.max(1,Math.ceil(g.a.length*.5))))break;cutoff=n}
  for(const r of records){const n=cutoff,a=r.progress.values,ok=n>=2&&complete(r,n),mid=(n-1)/2,den=n*(n*n-1)/12;r.v[spec.key]=ok?spec.scale*(pre?1:100)/bin*a.slice(0,n).reduce((s,v,i)=>s+(i-mid)*v,0)/den:NaN;r.v[spec.key+(pre?'_common_reversals':'_common_trials')]=ok?n*bin:NaN;}
  return {records,cutoff,included:records.filter(r=>finite(r.v[spec.key]))};
 }
 function drawSecondaryLearning(fs,spec){
- const {records,cutoff,included}=secondaryLearningRecords(fs,spec),bin=spec.id==='learnPre'?1:learningBinTrials,curve=spec.id+'Curve',index=spec.id+'Index';
- const note=$(spec.id+'Coverage'),pre=spec.id==='learnPre',xTitle=pre?'Eligible reversal number':'Trials';
+ const {records,cutoff,included}=secondaryLearningRecords(fs,spec),bin=spec.metric==='PeakAccuracy'?1:learningBinTrials,curve=spec.id+'Curve',index=spec.id+'Index';
+ const note=$(spec.id+'Coverage'),pre=spec.metric==='PeakAccuracy',xTitle=pre?'Eligible reversal number':'Trials';
  if(!cutoff){for(const id of [curve,index]){const el=$(id);if(el._fullLayout)Plotly.purge(el);el.textContent='Insufficient eligible observations.'}note.textContent=pre?'At least two eligible reversals in a recording are needed.':'No common window at this bin size; try larger bins.';return}
  const labels=Array.from({length:cutoff},(_,i)=>(i+1)*bin),bounds=spec.chance===undefined?[]:[spec.chance];
  for(const g of dynamicsGroups(included))for(let j=0;j<cutoff;j++){const a=g.a.map(r=>r.progress.values[j]),m=mean(a),ci=a.length>1?jStat.studentt.inv(.975,a.length-1)*dynamicsSD(a)/Math.sqrt(a.length):0;bounds.push(m-ci,m+ci)}
  const fits=dynamicsGroups(included).map(g=>{const slope=mean(g.a.map(r=>r.v[spec.key]))/(spec.scale*(pre?1:100)),center=(cutoff+1)*bin/2,y=mean(g.a.map(r=>mean(r.progress.values.slice(0,cutoff)))),y0=y+slope*(bin-center),y1=y+slope*(cutoff*bin-center);bounds.push(y0,y1);return {type:'line',xref:'x',yref:'y',x0:bin,x1:cutoff*bin,y0,y1,line:{color:color(g.g),width:3.5},opacity:.8}});
  const zero={type:'line',xref:'paper',x0:0,x1:1,y0:0,y1:0,line:{color:'#999',dash:'dash'}},lo=Math.min(...bounds),hi=Math.max(...bounds),pad=Math.max(.005,(hi-lo)*.05);
- dynamicsCurve(curve,included,labels,(r,k,j)=>r.progress.values[j],xTitle,spec.label,{height:400,shadedCI:true,observedDash:'dash',xaxis:{title:xTitle,type:'linear',nticks:6,...(pre?{dtick:Math.max(1,Math.ceil(cutoff/10))}:{})},yaxis:{title:spec.label,range:[Math.max(0,lo-pad),spec.chance===undefined?hi+pad:Math.min(1,hi+pad)]},shapes:[...(spec.chance===undefined?[]:[{...zero,y0:spec.chance,y1:spec.chance}]),...fits]});
+ dynamicsCurve(curve,included,labels,(r,k,j)=>r.progress.values[j],xTitle,spec.label,{height:400,shadedCI:true,observedDash:'dash',xaxis:{title:xTitle,type:'linear',nticks:6,...(pre?{dtick:Math.max(1,Math.ceil(cutoff/10))}:{})},yaxis:{title:spec.label,range:[Math.max(0,lo-pad),spec.scale===100?Math.min(1,hi+pad):hi+pad]},shapes:[...(spec.chance===undefined?[]:[{...zero,y0:spec.chance,y1:spec.chance}]),...fits]});
  dynamicsScalar(index,included,spec.key,'Change index<br><span style="font-size:10px">'+spec.units+'</span>',{height:400,shapes:[zero]});
  note.textContent='Common window: '+cutoff*bin+(pre?' eligible reversals · ':' trials · ')+included.length+' of '+records.length+' recordings. '+dynamicsGroups(records).map(g=>g.name+': '+g.a.filter(r=>finite(r.v[spec.key])).length+'/'+g.a.length).join(' · ');
 }
 
 function learningView(fs){
- if(['FR1','PR1'].includes(protocolMode()))return instrumentalLearningView(fs,protocolMode());
- fs=fs.filter(isBandit);
- $('summary').textContent=fs.length+' bandit recordings';
- $('body').innerHTML='<h2>Learning</h2><div style="width:100%;max-width:480px;padding:0 12px 8px;box-sizing:border-box">'+rangeControl('learnBinTrials','Bin size (trials):',25,300,learningBinTrials,25)+'</div><div class="dashboard-grid learning-overview"><div class="mini-card">'+plotDiv('learnRolling')+'</div><div class="mini-card" style="display:flex;flex-direction:column;justify-content:flex-end">'+plotDiv('learnIndex')+'</div></div><div id="learnCoverage" class="stats-compact-note"></div>'+secondaryLearningSpecs.map(spec=>'<h2>'+spec.label+'</h2><div class="dashboard-grid learning-overview"><div class="mini-card">'+plotDiv(spec.id+'Curve')+'</div><div class="mini-card">'+plotDiv(spec.id+'Index')+'</div></div><div id="'+spec.id+'Coverage" class="stats-compact-note"></div>').join('')+'<details><summary>Methods</summary><p>Learning curve: consecutive complete bins of the selected number of choices; incomplete final bins are omitted. Learning Index = linear slope across the common window (percentage points per 100 choices), requiring at least two complete bins, with no fixed minimum number of trials. The common window retains at least half of the recordings with two eligible bins in each eligible group. Groups without eligible recordings are omitted. Only recordings completing that window contribute to either graph; dashed lines connect observed means; thicker solid lines show the mean individual linear fits. Sample size is constant across bins. Positive values indicate improvement. This measures improvement across the task, including reversals, not initial acquisition alone. Accuracy is choice of the higher-probability port, not reward receipt. Unknown or conflicting target labels are skipped. Means ± 95% t confidence intervals across recordings, no extrapolation. Pre-reversal accuracy uses ten choices before the final pre-switch choice, one observation per eligible reversal; no post-reversal window is required. At least two eligible reversals per recording are required; longer windows retain at least half of initially eligible recordings per eligible group. The index is percentage points per eligible reversal. Retrieval time uses the median of valid logged retrieval times (0–&lt;10 s, at least one per trial bin), assigned to the preceding valid choice; its index is seconds per 100 trials. Negative retrieval slopes indicate faster retrieval, not necessarily learning.</p></details>';
+ const mode=protocolMode(),specs=learningMetricSpecs(mode).filter(spec=>picked.includes(spec.metric));
+ $('summary').textContent=fs.length+' recordings';
+ $('body').innerHTML='<h2>Learning</h2><div style="width:100%;max-width:480px;padding:0 12px 8px;box-sizing:border-box">'+rangeControl('learnBinTrials','Bin size (trials):',25,300,learningBinTrials,25)+'</div>'+(specs.length?specs.map(spec=>'<h2>'+esc(spec.label)+'</h2><div class="dashboard-grid learning-overview"><div class="mini-card">'+plotDiv(spec.id+'Curve')+'</div><div class="mini-card">'+plotDiv(spec.id+'Index')+'</div></div><div id="'+spec.id+'Coverage" class="stats-compact-note"></div>').join(''):'<p>Select metrics to plot in the sidebar.</p>')+'<details><summary>Methods</summary><p>Consecutive complete choice bins; pre-reversal accuracy instead uses one observation per eligible reversal (ten choices before the final pre-switch choice). At least two populated bins or reversals per recording. Each metric has its own common window retaining at least half of initially eligible recordings per eligible group. Dashed lines connect recording means, shaded bands are 95% t confidence intervals, solid lines average individual linear fits. Indices are slopes per 100 trials or per eligible reversal. Retrieval and poke times are medians of valid logged values (0–&lt;10 s and &gt;0–&lt;1 s respectively). Win-stay and lose-shift use eligible successive choice pairs. Pellet counts are assigned to preceding choices; pokes per pellet is bin size divided by pellet count. Left/right choice metrics are proportions rather than counts. Changes may reflect motivation or satiety rather than learning alone.</p></details>';
  const slider=$('learnBinTrials');let pending=0;
- const redraw=()=>{pending=0;if(slider.isConnected&&view==='Learning')drawLearning()};
- slider.oninput=()=>{learningBinTrials=+slider.value;$('learnBinTrialsValue').textContent=slider.value;if(!pending)pending=requestAnimationFrame(redraw)};
- slider.onchange=()=>{learningBinTrials=+slider.value;$('learnBinTrialsValue').textContent=slider.value;if(pending)cancelAnimationFrame(pending);redraw();savePreferences()};
- function drawLearning(){
- const {records,cutoff,included}=learningCohortRecords(fs);
- if(!cutoff){for(const id of ['learnRolling','learnIndex']){const el=$(id);if(el._fullLayout)Plotly.purge(el);el.textContent='At least two complete bins are needed.'}$('learnCoverage').textContent='Reduce the bin size above (e.g. 25 trials for recordings with 50–99 valid trials). Other metrics are evaluated independently.';for(const spec of secondaryLearningSpecs)drawSecondaryLearning(fs,spec);return}
- const chance={type:'line',xref:'paper',x0:0,x1:1,y0:.5,y1:.5,line:{color:'#999',dash:'dash'}};
- const bin=learningBinTrials,labels=Array.from({length:cutoff},(_,i)=>(i+1)*bin);
- const bounds=[.5];for(const g of dynamicsGroups(included))for(let j=0;j<labels.length;j++){const a=g.a.map(r=>r.progress.values[j]).filter(finite);if(!a.length)continue;const m=mean(a),ci=a.length>1?jStat.studentt.inv(.975,a.length-1)*dynamicsSD(a)/Math.sqrt(a.length):0;bounds.push(m-ci,m+ci)}
- const fits=dynamicsGroups(included).map(g=>{const slope=mean(g.a.map(r=>r.v.Learning_index_pp_per_100_trials))/10000,center=(cutoff+1)*bin/2,y=mean(g.a.map(r=>mean(r.progress.values.slice(0,cutoff))));const y0=y+slope*(bin-center),y1=y+slope*(cutoff*bin-center);bounds.push(y0,y1);return {type:'line',xref:'x',yref:'y',x0:bin,x1:cutoff*bin,y0,y1,line:{color:color(g.g),dash:'solid',width:3.5},opacity:.8}});
- const lo=Math.min(...bounds),hi=Math.max(...bounds),pad=Math.max(.005,(hi-lo)*.035),learningRange=[Math.max(0,lo-pad),Math.min(1,hi+pad)];
- dynamicsCurve('learnRolling',included,labels,(r,k,j)=>r.progress.values[j],'Trials','Accuracy',{height:400,shadedCI:true,observedDash:'dash',xaxis:{title:'Trials',type:'linear',tickmode:'auto',nticks:6},yaxis:{title:'Accuracy',range:learningRange},shapes:[chance,...fits]});
- dynamicsScalar('learnIndex',included,'Learning_index_pp_per_100_trials','Learning Index<br><span style="font-size:10px">Percentage points / 100 trials</span>',{height:400,shapes:[{...chance,y0:0,y1:0}]});
- $('learnCoverage').textContent=(cutoff?'Common window: '+cutoff*bin+' trials · ':'No eligible common window at this bin size; try a smaller bin size. · ')+included.length+' of '+records.length+' recordings. '+dynamicsGroups(records).map(g=>g.name+': '+g.a.filter(r=>finite(r.v.Learning_index_pp_per_100_trials)).length+'/'+g.a.length).join(' · ');
- for(const spec of secondaryLearningSpecs)drawSecondaryLearning(fs,spec);
- }
- drawLearning();
+ const draw=()=>{pending=0;if(slider.isConnected)for(const spec of specs)drawSecondaryLearning(fs,spec)};
+ slider.oninput=()=>{learningBinTrials=+slider.value;$('learnBinTrialsValue').textContent=slider.value;if(!pending)pending=requestAnimationFrame(draw)};
+ slider.onchange=()=>{learningBinTrials=+slider.value;$('learnBinTrialsValue').textContent=slider.value;if(pending)cancelAnimationFrame(pending);draw();savePreferences()};
+ draw();
 }
-function saveLearningMetrics(fs){const {records}=taskLearningRecords(fs);const extra=new Map();if(fs.some(isBandit))for(const spec of secondaryLearningSpecs)for(const r of secondaryLearningRecords(fs,spec).records)extra.set(r.f,{...extra.get(r.f),...r.v});save('FEDViz_learning',records.map(r=>({...summary(r.f),...r.v,...extra.get(r.f)})))}
+function selectedLearningMetricRows(fs){const out=new Map();for(const spec of learningMetricSpecs(protocolMode()).filter(s=>picked.includes(s.metric)))for(const r of secondaryLearningRecords(fs,spec).records)out.set(r.f,{...out.get(r.f),...r.v});return out}
+function saveLearningMetrics(fs){const extra=selectedLearningMetricRows(fs);save('FEDViz_learning',fs.map(f=>({...summary(f),...extra.get(f)})))}
 // Within-recording OLS: subsequent interval (min) versus meal size (pellets).
 function mealSatietyFit(pairs){
  const m=Math.max(2,mealMinimum),valid=pairs.filter(p=>finite(p.gap)&&p.gap>0&&finite(p.size));
