@@ -97,8 +97,8 @@ function mealInitiationSlope(bins,lo,hi){
  return den>0?x.reduce((s,v,i)=>s+(v-mx)*(y[i]-my),0)/den:NaN;
 }
 // Fixed-horizon Kaplan–Meier survival and restricted mean, conditional on reaching 1 min.
-function mealInitiationSurvival(intervals,tau,minRisk=5){
- const start=mealInitiationGap/60,a=intervals.filter(o=>finite(o.duration)&&o.duration>=start).sort((a,b)=>a.duration-b.duration);
+function mealInitiationSurvival(intervals,tau,minRisk=5,start=mealInitiationGap/60){
+ const a=intervals.filter(o=>finite(o.duration)&&o.duration>=start).sort((a,b)=>a.duration-b.duration);
  if(a.length<minRisk||tau<start)return {survival:NaN,rmst:NaN};
  let risk=a.length,s=1,area=0,last=start,j=0;
  while(j<a.length&&a[j].duration<tau){
@@ -140,7 +140,7 @@ function mealInitiationView(fs){
  $('summary').textContent=good.length+' of '+fs.length+' recordings have seconds-resolution timestamps';
  $('body').innerHTML='<h2>Meal initiation probability · Beta</h2><p class="stats-compact-note">Meals: ≥2 pellets, separated by ≥1 min. Probability bins: 10 min (first: 1–10). Fixed 90-min horizon.</p><div id="initCoverage" class="stats-compact-note" role="status"></div><div class="actions"><button id="initCSV">Download curve CSV</button><button id="initMetricsCSV">Download summary metrics CSV</button></div><div class="bandit-overview">'+plotDiv('initOverall')+plotDiv('initRMST')+'</div><div class="dashboard-grid bandit-metrics">'+['initEarly','initMealFree','initSize'].map(id=>'<div class="mini-card">'+plotDiv(id)+'</div>').join('')+'</div><p class="stats-compact-note">Each point is one recording. Later curve bins may include fewer recordings; hover for support. Group comparisons are exploratory; p-values are uncorrected.</p><details><summary>Exploratory group slopes</summary><p class="stats-compact-note">Fixed windows: 10–60 and 60–90 min. Pooled interval-weighted conditional Kaplan–Meier slopes; 95% delete-one-recording jackknife t intervals. Not individual metrics.</p><div class="grid2">'+plotDiv('initSuppression')+plotDiv('initRecovery')+'</div></details><details><summary>Methods and interpretation</summary><p>Uses PelletTaken where available. Only meals with observed starts are used; the next qualifying meal is the event, and segment ending minus the meal gap is right-censoring. Histories do not cross restarts, concatenation boundaries, backwards timestamps or gaps over eight hours. Isolated pellets are not meals.</p><p>Curve bins require five meals at risk and estimable follow-up per recording. Curves average contributing recordings equally; pointwise 95% t intervals are descriptive. Early initiation averages the two conditional bins from 10–30 min. Meal-free probability at 60 min is Kaplan–Meier survival immediately before 60 min conditional on reaching 1 min. Restricted mean time to next meal estimates the waiting time beyond the initial 1-minute gap, capped at 90 minutes after meal end (0–89 min); higher values mean longer pauses. It integrates survival from 1 to 90 min; both survival metrics require five initial intervals and observed support through the horizon or survival reaching zero. Mean meal size refers to meals contributing post-meal intervals. Unobserved downtime may bias estimates. These behavioral measures do not establish physiological satiety.</p></details>';
  const x=edges.slice(0,-1).map((lo,i)=>(lo+edges[i+1])/2),exported=[],traces=[];
- for(const o of records)for(const b of o.bins)exported.push({filename:o.f.name,...o.f.meta,Window_start_min:b.lo,Window_end_min:b.hi,Meals_at_risk:b.risk,Meal_initiations:b.events,Censored:b.censored,Initiation_probability_pct:b.probability,Meal_gap_min:2,Minimum_meal_pellets:2});
+ for(const o of records)for(const b of o.bins)exported.push({filename:o.f.name,...o.f.meta,Window_start_min:b.lo,Window_end_min:b.hi,Meals_at_risk:b.risk,Meal_initiations:b.events,Censored:b.censored,Initiation_probability_pct:b.probability,Meal_gap_min:1,Minimum_meal_pellets:2});
  for(const g of dynamicsGroups(records)){
   const supported=x.map((_,i)=>g.a.filter(o=>finite(o.bins[i].probability))),samples=supported.map((a,i)=>a.map(o=>o.bins[i].probability)),n=samples.map(a=>a.length);
   if(!n.some(Boolean))continue;
@@ -166,5 +166,75 @@ function mealInitiationView(fs){
  }
  $('initCoverage').textContent=records.filter(o=>o.bins.some(b=>finite(b.probability))).length+' of '+good.length+' recordings contribute to the curve · '+records.reduce((n,o)=>n+o.intervals.length,0)+' post-meal intervals · RMST: '+records.filter(o=>finite(o.v.Meal_init_rmst_90_min)).length+'/'+good.length+' recordings';
  $('initCSV').disabled=!records.length;$('initCSV').onclick=()=>save('FEDViz_meal_initiation',exported);
- $('initMetricsCSV').disabled=!records.length;$('initMetricsCSV').onclick=()=>save('FEDViz_meal_initiation_metrics',records.map(o=>({filename:o.f.name,...o.f.meta,...o.v,Meal_gap_min:2,Minimum_meal_pellets:2})));
+ $('initMetricsCSV').disabled=!records.length;$('initMetricsCSV').onclick=()=>save('FEDViz_meal_initiation_metrics',records.map(o=>({filename:o.f.name,...o.f.meta,...o.v,Meal_gap_min:1,Minimum_meal_pellets:2})));
+ feedingBurstView(fs);
+}
+
+// Exploratory feeding bursts: merge qualifying meals by end-to-next-start gap.
+// A burst end is only known after the gap has elapsed; condition on that gap.
+let feedingBurstGap=10;
+function mergeFeedingBursts(meals,gapMin){
+ const bursts=[];
+ for(const meal of meals){
+  if(!meal.length)continue;
+  const last=bursts.at(-1);
+  if(last&&meal[0]-last.end<gapMin*60000){last.end=meal.at(-1);last.pellets+=meal.length;last.meals++}
+  else bursts.push({start:meal[0],end:meal.at(-1),pellets:meal.length,meals:1});
+ }
+ return bursts;
+}
+function feedingBurstRecord(f,gapMin){
+ const intervals=[],observed=[],gap=gapMin*60000,mealGapMs=mealInitiationGap*1000;
+ let observedMs=0;
+ if(!secondsOK(f)||isBeam(f))return {f,intervals,observed,v:{}};
+ for(const rows of dynamicsSegments(f.rows)){
+  if(!rows.length)continue;
+  const start=rows[0].t,end=rows.at(-1).t-mealGapMs;
+  // The last minute is reserved to establish the next qualifying meal.
+  if(end<=start)continue;
+  observedMs+=Math.max(0,end-start-gap);
+  const meals=mealData({...f,rows},mealInitiationGap,mealInitiationMinimum).meals||[];
+  const bursts=mergeFeedingBursts(meals,gapMin);
+  for(let i=0;i<bursts.length;i++){
+   const b=bursts[i],next=bursts[i+1]?.start;
+   if(b.start-start<gap||b.end+gap>end)continue;
+   observed.push(b);
+   const event=finite(next)&&next<=end;
+   const stop=event?next:end;
+   if(stop<b.end+gap)continue;
+   intervals.push({duration:(stop-b.end)/60000,event,size:b.pellets,meals:b.meals});
+  }
+ }
+ const rmst=mealInitiationSurvival(intervals,90,5,gapMin).rmst;
+ return {f,intervals,observed,v:{Burst_rmst_90_min:rmst,Burst_count:observed.length,Burst_per_day:observedMs>0?observed.length/(observedMs/86400000):NaN,Burst_mean_pellets:observed.length?mean(observed.map(b=>b.pellets)):NaN,Burst_mean_meals:observed.length?mean(observed.map(b=>b.meals)):NaN,Burst_intervals:intervals.length}};
+}
+function feedingBurstSizeFit(intervals,gap){
+ // Descriptive association using completed interburst waits, restricted to 90 min.
+ // Group means of per-recording medians; do not treat censored intervals as events.
+ const bins=[[],[],[],[]];
+ for(const o of intervals)if(o.event&&o.duration<=90)bins[Math.min(3,Math.max(0,Math.floor((o.size-2)/2)))].push(o.duration-gap);
+ return bins.map(b=>b.length?median(b):NaN);
+}
+function feedingBurstView(fs){
+ const root=document.createElement('section');root.id='feedingBurstSection';
+ root.innerHTML='<h2>Feeding burst analysis · Beta</h2><p class="stats-compact-note">Merge qualifying meals separated by less than the selected gap. Risk begins only after that gap; fixed 90-min horizon from burst end.</p><div class="actions"><label>Burst gap <select id="burstGap"><option value="5">5 min</option><option value="10">10 min</option><option value="20">20 min</option></select></label><button id="burstCSV" type="button">Download burst metrics CSV</button><button id="burstCurveCSV" type="button">Download burst curve CSV</button></div><div id="burstCoverage" class="stats-compact-note"></div><div class="bandit-overview">'+plotDiv('burstCurve')+plotDiv('burstRMST')+'</div><div class="dashboard-grid bandit-metrics">'+['burstRate','burstMeals','burstSize'].map(id=>'<div class="mini-card">'+plotDiv(id)+'</div>').join('')+'</div><h3>Burst size and subsequent interval</h3>'+plotDiv('burstSizeWait')+'<p class="stats-compact-note">Size plot: completed intervals within 90 minutes only; descriptive, potentially selected by censoring. Each recording contributes its median in each size category.</p><details><summary>Methods and interpretation</summary><p>Meals contain at least two pellets, separated by at least one minute. Consecutive qualifying meals are joined when the gap between the last and next first pellet is shorter than the selected threshold. Isolated pellets do not define bursts. Bursts require an observed preceding gap and sufficient follow-up to establish their end; segment boundaries and gaps over eight hours are not crossed. Subsequent burst onset is the event; segment end minus one minute is right-censoring. Kaplan–Meier probabilities require five intervals at risk per recording and bin. Restricted mean integrates survival from the selected gap to 90 minutes after burst end; it is extra waiting time beyond the gap, not the full interburst interval. Compare groups at the same gap only. Burst rate counts confirmed bursts per observed day after segment-start trimming. Group curves average recordings equally; 95% t intervals are descriptive. Lower initiation may reflect reduced feeding engagement, not physiological satiety.</p></details>';
+ $('body').append(root);
+ const select=$('burstGap');select.value=String(feedingBurstGap);
+ function draw(){
+  const gap=feedingBurstGap,edges=[gap,...Array.from({length:Math.floor((90-gap)/10)},(_,i)=>gap+10*(i+1))];
+  if(edges.at(-1)<90)edges.push(90);
+  const records=fs.filter(f=>!isBeam(f)&&secondsOK(f)).map(f=>feedingBurstRecord(f,gap)),x=edges.slice(0,-1).map((lo,i)=>(lo+edges[i+1])/2),exported=[];
+  for(const r of records){
+   r.bins=mealInitiationHazard(r.intervals,edges);r.sizeWait=feedingBurstSizeFit(r.intervals,gap);
+   for(const b of r.bins)exported.push({filename:r.f.name,...r.f.meta,Burst_gap_min:gap,Window_start_min:b.lo,Window_end_min:b.hi,Bursts_at_risk:b.risk,Initiations:b.events,Censored:b.censored,Initiation_probability_pct:b.probability});
+  }
+  const clear=id=>{const el=$(id);if(el._fullLayout)Plotly.purge(el);el.textContent='Insufficient eligible observations.'};
+  if(records.some(r=>r.bins.some(b=>finite(b.probability))))dynamicsCurve('burstCurve',records,x,(r,k,j)=>r.bins[j].probability,'Minutes since burst ended','Burst initiation probability (%)',{height:360,shadedCI:true,yaxis:{title:'Burst initiation probability (%)',autorange:true,rangemode:'normal'},xaxis:{title:'Minutes since burst ended',range:[gap,90]}});else clear('burstCurve');
+  for(const [id,key,label] of [['burstRMST','Burst_rmst_90_min','Restricted mean extra wait (min)'],['burstRate','Burst_per_day','Confirmed bursts / day'],['burstMeals','Burst_mean_meals','Meals per burst'],['burstSize','Burst_mean_pellets','Pellets per burst']])if(records.some(r=>finite(r.v[key])))dynamicsScalar(id,records,key,label,id==='burstRMST'?{height:360}:{});else clear(id);
+  if(records.some(r=>r.sizeWait.some(finite)))dynamicsCurve('burstSizeWait',records,['2–3','4–5','6–7','≥8'],(r,k,j)=>r.sizeWait[j],'Burst size (pellets)','Median extra wait (min)',{shadedCI:true,yaxis:{title:'Median extra wait (min)',autorange:true,rangemode:'normal'}});else clear('burstSizeWait');
+  $('burstCoverage').textContent=records.filter(r=>r.bins.some(b=>finite(b.probability))).length+'/'+records.length+' recordings contribute to the curve · '+records.reduce((n,r)=>n+r.intervals.length,0)+' confirmed intervals · RMST: '+records.filter(r=>finite(r.v.Burst_rmst_90_min)).length+'/'+records.length+' recordings';
+  $('burstCSV').onclick=()=>save('FEDViz_burst_metrics',records.map(r=>({filename:r.f.name,...r.f.meta,Burst_gap_min:gap,...r.v})));
+  $('burstCurveCSV').onclick=()=>save('FEDViz_burst_curve',exported);
+ }
+ select.onchange=()=>{feedingBurstGap=+select.value;draw()};draw();
 }
