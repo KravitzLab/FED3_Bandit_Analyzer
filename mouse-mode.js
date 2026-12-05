@@ -27,20 +27,34 @@
   encounters=encounters.filter(e=>e.time>0);
   for(let i=0;i<mice.length;i++)for(let j=i+1;j<mice.length;j++){
    let a=mice[i],b=mice[j];if(a.x>b.x)[a,b]=[b,a];
-   if(a.social||b.social||a.cooldown||b.cooldown||b.x-a.x>51)continue;
+   if(a.royalStage||b.royalStage||a.social||b.social||a.cooldown||b.cooldown||b.x-a.x>51)continue;
    const center=clamp((a.x+b.x)/2,22,Math.max(22,max-22));
    a.x=clamp(center-22,0,max);b.x=clamp(center+22,0,max);a.dir=1;b.dir=-1;
    for(const m of [a,b]){m.social=true;m.el.classList.remove('walking');m.el.classList.add('sniffing')}
    encounters.push({a,b,time:1.1+Math.random()*1.6});
   }
  }
+ function clearRoyal(m){
+  m.dropped?.remove();m.bubble?.remove();m.dropped=null;m.bubble=null;m.royalStage=null;if(m.crown)m.crown.style.display='';
+ }
+ function dropCrown(m){
+  const {max,y}=limits();
+  m.dropX=clamp(m.x,0,max);m.royalStage='escape';
+  const dropped=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  dropped.setAttribute('viewBox','44 0 20 17');dropped.setAttribute('class','mouse-dropped-crown');dropped.setAttribute('aria-hidden','true');
+  const crown=m.crown.cloneNode(true);crown.removeAttribute('transform');crown.removeAttribute('class');dropped.append(crown);
+  dropped.style.left=clamp(m.dropX+(m.dir===1?37:12),0,Math.max(0,header.clientWidth-20))+'px';dropped.style.top=Math.max(0,y-m.lane+23)+'px';
+  header.append(dropped);m.dropped=dropped;m.crown.style.display='none';
+  const bubble=document.createElement('span');bubble.className='mouse-royal-bubble';bubble.textContent=['Shit!','Damn it!','Bloody hell!'][Math.floor(Math.random()*3)];bubble.setAttribute('aria-hidden','true');m.el.append(bubble);m.bubble=bubble;m.bubbleTime=1.6;
+ }
  function flee(m,e){
-  if(!enabled||reduced.matches)return;
+  if(!enabled||reduced.matches||m.royalStage)return;
   const {max}=limits(),base=header.getBoundingClientRect(),hit=e.clientX-base.left;
   for(const encounter of encounters.filter(o=>o.a===m||o.b===m)){
    for(const other of [encounter.a,encounter.b]){other.social=false;other.wait=0;other.cooldown=5;other.el.classList.remove('sniffing');next(other)}
   }
   encounters=encounters.filter(o=>o.a!==m&&o.b!==m);
+  if(m.crown)dropCrown(m);
   m.wait=0;m.cooldown=5;m.flee=1.2;
   const dir=hit<m.x+33?1:-1,dist=110+Math.random()*100;
   m.target=clamp(m.x+dir*dist,0,max);
@@ -53,6 +67,16 @@
   social(dt);
   for(const m of mice){
    m.flee=Math.max(0,(m.flee||0)-dt);m.el.classList.toggle('fleeing',m.flee>0);
+   if(m.bubble){m.bubbleTime-=dt;if(m.bubbleTime<=0){m.bubble.remove();m.bubble=null}}
+   if(m.royalStage){
+    const distance=m.target-m.x;
+    if(Math.abs(distance)<2){
+     if(m.royalStage==='escape'){m.royalStage='pause';m.royalPause=.55;m.el.classList.remove('walking','fleeing')}
+     else if(m.royalStage==='pause'){m.royalPause-=dt;if(m.royalPause<=0){m.royalStage='retrieve';m.target=clamp(m.dropX,0,limits().max);m.flee=0}}
+     else{clearRoyal(m);m.wait=.5;m.cooldown=4;m.el.classList.remove('walking','fleeing');next(m)}
+    }else{m.dir=distance>0?1:-1;m.x+=m.dir*Math.min(Math.abs(distance),m.speed*(m.royalStage==='escape'?5:2.5)*dt);m.el.classList.add('walking')}
+    draw(m);continue;
+   }
    if(m.social){draw(m);continue}
    if(m.wait>0){m.wait-=dt;m.el.classList.remove('walking');m.el.classList.add('sniffing');if(m.wait<=0){m.el.classList.remove('sniffing');next(m)}}
    else{const distance=m.target-m.x;if(Math.abs(distance)<2){m.wait=.8+Math.random()*2;m.el.classList.remove('walking');m.el.classList.add('sniffing')}
@@ -64,7 +88,7 @@
  function stop(){cancelAnimationFrame(raf);raf=0;last=0;for(const m of mice)m.el.classList.remove('walking','sniffing')}
  function resume(){stop();for(const m of mice)if(m.social)m.el.classList.add('sniffing');if(enabled&&!document.hidden&&!reduced.matches)raf=requestAnimationFrame(tick)}
  function set(on){
-  stop();for(const m of mice)m.el.remove();mice=[];encounters=[];enabled=on;
+  stop();for(const m of mice){clearRoyal(m);m.el.remove()}mice=[];encounters=[];enabled=on;
   button.setAttribute('aria-pressed',String(on));button.title=on?'Turn off mouse mode':'Turn on mouse mode';button.setAttribute('aria-label',button.title);
   if(on){
    const count=1+Math.floor(Math.random()*4),{max}=limits();
@@ -86,7 +110,7 @@
      // Draw the ear over the lower edge of the crown, keeping the points visible.
      crown.setAttribute('transform','translate(46 15.5) rotate(5) scale(1.05) translate(-54 -15)');
      const ear=body.querySelector('circle[cx="45"][cy="14"][r="7"]');
-     body.insertBefore(crown,ear);
+     body.insertBefore(crown,ear);m.crown=crown;
      // Keep the ear in front, but reveal more of the royal crown.
      ear.setAttribute('r','5.5');
      const innerEar=body.querySelector('circle[cx="45"][cy="14"][r="4.2"]');
@@ -106,6 +130,6 @@
  }
  button.addEventListener('click',()=>set(!enabled));
  document.addEventListener('visibilitychange',resume);
- reduced.addEventListener('change',resume);
- window.addEventListener('resize',()=>{if(enabled)for(const m of mice){m.target=clamp(m.target,0,limits().max);draw(m)}});
+ reduced.addEventListener('change',()=>{if(reduced.matches)for(const m of mice)clearRoyal(m);resume()});
+ window.addEventListener('resize',()=>{if(enabled)for(const m of mice){m.target=clamp(m.target,0,limits().max);if(m.dropped){m.dropX=clamp(m.dropX,0,limits().max);m.dropped.style.left=clamp(m.dropX+24,0,Math.max(0,header.clientWidth-20))+'px';m.dropped.style.top=Math.max(0,limits().y-m.lane+23)+'px'}draw(m)}});
 })();
