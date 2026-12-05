@@ -49,7 +49,7 @@ function mealAnalysis(fs,live=false){
 
 
 // Experimental conditional meal-initiation probability, one curve per recording.
-const mealInitiationBin=10,mealInitiationHorizon=90,mealInitiationGap=120,mealInitiationMinimum=2;
+const mealInitiationBin=10,mealInitiationHorizon=90,mealInitiationGap=60,mealInitiationMinimum=2;
 function mealInitiationIntervals(f){
  if(!secondsOK(f))return [];
  const out=[],gap=mealInitiationGap*1000;
@@ -96,11 +96,11 @@ function mealInitiationSlope(bins,lo,hi){
  const den=x.reduce((s,v)=>s+(v-mx)**2,0);
  return den>0?x.reduce((s,v,i)=>s+(v-mx)*(y[i]-my),0)/den:NaN;
 }
-// Fixed-horizon Kaplan–Meier survival and restricted mean, conditional on reaching 2 min.
+// Fixed-horizon Kaplan–Meier survival and restricted mean, conditional on reaching 1 min.
 function mealInitiationSurvival(intervals,tau,minRisk=5){
- const a=intervals.filter(o=>finite(o.duration)&&o.duration>=2).sort((a,b)=>a.duration-b.duration);
- if(a.length<minRisk||tau<2)return {survival:NaN,rmst:NaN};
- let risk=a.length,s=1,area=0,last=2,j=0;
+ const start=mealInitiationGap/60,a=intervals.filter(o=>finite(o.duration)&&o.duration>=start).sort((a,b)=>a.duration-b.duration);
+ if(a.length<minRisk||tau<start)return {survival:NaN,rmst:NaN};
+ let risk=a.length,s=1,area=0,last=start,j=0;
  while(j<a.length&&a[j].duration<tau){
   const time=a[j].duration;area+=s*(time-last);last=time;
   let d=0,c=0;while(j<a.length&&a[j].duration===time){if(a[j++].event)d++;else c++}
@@ -115,7 +115,7 @@ function mealInitiationMetrics(intervals){
 }
 const mealInitiationIntervalCache=new WeakMap();
 function mealInitiationCohort(fs){
- const edges=[2,10,20,30,40,50,60,70,80,90];
+ const edges=[mealInitiationGap/60,10,20,30,40,50,60,70,80,90];
  const records=fs.filter(f=>!isBeam(f)&&secondsOK(f)).map(f=>{
   let intervals=mealInitiationIntervalCache.get(f.rows);
   if(!intervals){intervals=mealInitiationIntervals(f);mealInitiationIntervalCache.set(f.rows,intervals)}
@@ -138,7 +138,7 @@ function mealInitiationGroupSlope(records,lo,hi){
 function mealInitiationView(fs){
  const {records,edges}=mealInitiationCohort(fs),good=fs.filter(f=>!isBeam(f)&&secondsOK(f));
  $('summary').textContent=good.length+' of '+fs.length+' recordings have seconds-resolution timestamps';
- $('body').innerHTML='<h2>Meal initiation probability · Beta</h2><p class="stats-compact-note">Meals: ≥2 pellets, separated by ≥2 min. Probability bins: 10 min (first: 2–10). Fixed 90-min horizon.</p><div id="initCoverage" class="stats-compact-note" role="status"></div><div class="actions"><button id="initCSV">Download curve CSV</button><button id="initMetricsCSV">Download summary metrics CSV</button></div><div class="bandit-overview">'+plotDiv('initOverall')+plotDiv('initRMST')+'</div><div class="dashboard-grid bandit-metrics">'+['initEarly','initMealFree','initSize'].map(id=>'<div class="mini-card">'+plotDiv(id)+'</div>').join('')+'</div><p class="stats-compact-note">Each point is one recording. Later curve bins may include fewer recordings; hover for support. Group comparisons are exploratory; p-values are uncorrected.</p><details><summary>Exploratory group slopes</summary><p class="stats-compact-note">Fixed windows: 10–60 and 60–90 min. Pooled interval-weighted conditional Kaplan–Meier slopes; 95% delete-one-recording jackknife t intervals. Not individual metrics.</p><div class="grid2">'+plotDiv('initSuppression')+plotDiv('initRecovery')+'</div></details><details><summary>Methods and interpretation</summary><p>Uses PelletTaken where available. Only meals with observed starts are used; the next qualifying meal is the event, and segment ending minus the meal gap is right-censoring. Histories do not cross restarts, concatenation boundaries, backwards timestamps or gaps over eight hours. Isolated pellets are not meals.</p><p>Curve bins require five meals at risk and estimable follow-up per recording. Curves average contributing recordings equally; pointwise 95% t intervals are descriptive. Early initiation averages the two conditional bins from 10–30 min. Meal-free probability at 60 min is Kaplan–Meier survival immediately before 60 min conditional on reaching 2 min. Restricted mean time to next meal estimates the waiting time beyond the initial 2-minute gap, capped at 90 minutes after meal end (0–88 min); higher values mean longer pauses. It integrates survival from 2 to 90 min; both survival metrics require five initial intervals and observed support through the horizon or survival reaching zero. Mean meal size refers to meals contributing post-meal intervals. Unobserved downtime may bias estimates. These behavioral measures do not establish physiological satiety.</p></details>';
+ $('body').innerHTML='<h2>Meal initiation probability · Beta</h2><p class="stats-compact-note">Meals: ≥2 pellets, separated by ≥1 min. Probability bins: 10 min (first: 1–10). Fixed 90-min horizon.</p><div id="initCoverage" class="stats-compact-note" role="status"></div><div class="actions"><button id="initCSV">Download curve CSV</button><button id="initMetricsCSV">Download summary metrics CSV</button></div><div class="bandit-overview">'+plotDiv('initOverall')+plotDiv('initRMST')+'</div><div class="dashboard-grid bandit-metrics">'+['initEarly','initMealFree','initSize'].map(id=>'<div class="mini-card">'+plotDiv(id)+'</div>').join('')+'</div><p class="stats-compact-note">Each point is one recording. Later curve bins may include fewer recordings; hover for support. Group comparisons are exploratory; p-values are uncorrected.</p><details><summary>Exploratory group slopes</summary><p class="stats-compact-note">Fixed windows: 10–60 and 60–90 min. Pooled interval-weighted conditional Kaplan–Meier slopes; 95% delete-one-recording jackknife t intervals. Not individual metrics.</p><div class="grid2">'+plotDiv('initSuppression')+plotDiv('initRecovery')+'</div></details><details><summary>Methods and interpretation</summary><p>Uses PelletTaken where available. Only meals with observed starts are used; the next qualifying meal is the event, and segment ending minus the meal gap is right-censoring. Histories do not cross restarts, concatenation boundaries, backwards timestamps or gaps over eight hours. Isolated pellets are not meals.</p><p>Curve bins require five meals at risk and estimable follow-up per recording. Curves average contributing recordings equally; pointwise 95% t intervals are descriptive. Early initiation averages the two conditional bins from 10–30 min. Meal-free probability at 60 min is Kaplan–Meier survival immediately before 60 min conditional on reaching 1 min. Restricted mean time to next meal estimates the waiting time beyond the initial 1-minute gap, capped at 90 minutes after meal end (0–89 min); higher values mean longer pauses. It integrates survival from 1 to 90 min; both survival metrics require five initial intervals and observed support through the horizon or survival reaching zero. Mean meal size refers to meals contributing post-meal intervals. Unobserved downtime may bias estimates. These behavioral measures do not establish physiological satiety.</p></details>';
  const x=edges.slice(0,-1).map((lo,i)=>(lo+edges[i+1])/2),exported=[],traces=[];
  for(const o of records)for(const b of o.bins)exported.push({filename:o.f.name,...o.f.meta,Window_start_min:b.lo,Window_end_min:b.hi,Meals_at_risk:b.risk,Meal_initiations:b.events,Censored:b.censored,Initiation_probability_pct:b.probability,Meal_gap_min:2,Minimum_meal_pellets:2});
  for(const g of dynamicsGroups(records)){
