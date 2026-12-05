@@ -51,7 +51,7 @@ function reconcileProtocols(){
  if(counts.size>1&&!selectedProtocol)page=0;
 }
 
-function protocolDefaults(mode){return mode==='BEAM'?['BEAM_activity_mean','BEAM_inactivity_mean','BEAM_temperature_C','BEAM_humidity_pct','BEAM_lux','BEAM_battery_V']:mode==='FREE_FEED'?['Total_pellets','Meal_count','Meal_mean_size','Meal_pct_outside']:mode==='PR1'?['Total_pokes','Total_pellets','Demand_alpha_FR','MedianBreakPoint']:defaultMetrics.filter(m=>mode!=='FR1'||m!=='PeakAccuracy')}
+function protocolDefaults(mode){return mode==='BEAM'?['BEAM_activity_mean','BEAM_inactivity_mean','BEAM_temperature_C','BEAM_humidity_pct','BEAM_lux','BEAM_battery_V']:mode==='FREE_FEED'?['Total_pellets','Meal_count','Meal_mean_size','Meal_pct_outside']:mode==='PR1'?['Total_pokes','Total_pellets','Demand_alpha_FR','MedianBreakPoint','Accuracy','RetrievalTime','Meal_pct_outside']:(mode==='FR1'?['Left_Poke','Right_Poke','Accuracy','Total_pellets','RetrievalTime','Meal_pct_outside']:uniq([...defaultMetrics,'RetrievalTime','Meal_pct_outside']))}
 function applyProtocolPreferences(){const mode=protocolMode();picked=Array.isArray(metricPrefs[mode])?[...metricPrefs[mode]]:protocolDefaults(mode);qc.switches=selectedSwitchMinimum()}
 
 // Remove the light exterior background while retaining the yellow indicator.
