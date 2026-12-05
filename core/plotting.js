@@ -173,10 +173,13 @@ function plotWithCode(id,data,layout,config={},exportData=null){
   if(!node?.on)return;
   if(node._fedQuietHover&&node.removeListener){node.removeListener('plotly_hover',node._fedQuietHover);node.removeListener('plotly_unhover',node._fedQuietUnhover)}
   let note=node._fedHoverNote;
-  if(!note?.isConnected){note=document.createElement('div');note.className='fed-hover-note';note.setAttribute('aria-live','off');node.insertAdjacentElement('beforebegin',note);node._fedHoverNote=note}
+  if(!note?.isConnected){note=document.createElement('div');note.className='fed-hover-note';note.setAttribute('aria-live','off');node.append(note);node._fedHoverNote=note}
   const layout=node._fullLayout,stats=(layout?.annotations||[]).some(a=>a.xref==='paper'&&a.yref==='paper'&&a.y===1&&/Welch|ANOVA|p\s*[=<]/i.test(String(a.text||'')));
   // Reserve the readout below the statistical line, above the data rectangle.
-  if(stats&&layout._size?.t>=24){node.append(note);note.classList.add('fed-hover-inplot');note.style.top=(layout._size.t-17)+'px';note.style.left=layout._size.l+'px';note.style.width=layout._size.w+'px';}else{node.insertAdjacentElement('beforebegin',note);note.classList.remove('fed-hover-inplot');note.style.top=note.style.left=note.style.width='';}
+  const inPlot=stats&&layout._size?.t>=24;
+  // Keep the readout inside its plot: sibling notes become unintended grid cells.
+  node.append(note);note.classList.add('fed-hover-inplot');node.classList.toggle('fed-hover-above',!inPlot);
+  note.style.top=inPlot?(layout._size.t-17)+'px':'-18px';note.style.left=inPlot?layout._size.l+'px':'0';note.style.width=inPlot?layout._size.w+'px':'100%';
   const fmt=v=>typeof v==='number'&&finite(v)?Number(v.toPrecision(4)).toString():String(v??'');
   node._fedQuietHover=ev=>{
    const p=ev.points?.[0];if(!p)return;
