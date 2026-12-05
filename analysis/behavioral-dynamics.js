@@ -33,20 +33,21 @@ function dynamicsGroups(records){
  }return groups;
 }
 function dynamicsScalar(id,records,key,label,extra={}){
+ $(id).dataset.helpMetric=key;
  const gs=dynamicsGroups(records),data=[],ticks=[],names=[];
  for(const [i,o] of gs.entries()){const a=o.a.filter(r=>finite(r.v[key]));if(!a.length)continue;ticks.push(i);names.push(esc(o.name)+'<br>n='+a.length);
   data.push({type:'bar',x:[i],y:[mean(a.map(r=>r.v[key]))],marker:{color:color(o.g)},opacity:.4,showlegend:false});
-  data.push({type:'scatter',mode:'markers',x:a.map((_,j)=>i+((j*.61803399)%1-.5)*.25),y:a.map(r=>r.v[key]),text:a.map(r=>esc(r.f.name)),marker:{color:color(o.g),size:8,opacity:.75},showlegend:false,hovertemplate:'%{text}<br>%{y:.3g}<extra></extra>'});
+  data.push({type:'scatter',mode:'markers',x:a.map((_,j)=>i+((j*.61803399)%1-.5)*.25),y:a.map(r=>r.v[key]),text:a.map(r=>esc(r.f.name)),customdata:a.map(r=>({fedRecording:r.f.name})),marker:{color:color(o.g),size:8,opacity:.75},showlegend:false,hovertemplate:'%{text}<br>%{y:.3g}<extra></extra>'});
  }
  const test=recordingGroupTest(records.map(r=>({y:r.v[key],f:[group(r.f,gx),group(r.f,gh)]})));plot(id,data,'',label,{height:300,margin:{l:65,r:15,t:test?48:20,b:65},xaxis:{tickmode:'array',tickvals:ticks,ticktext:names,showgrid:false,automargin:true},...extra,annotations:barTestAnnotations(test,false)});
 }
 function dynamicsCurve(id,records,x,get,labelX,labelY,extra={}){
- const {shadedCI=false,...layout}=extra,traces=[];
+ const {shadedCI=false,observedDash,...layout}=extra,traces=[];
  for(const [i,o] of dynamicsGroups(records).entries()){
   const samples=x.map((v,j)=>o.a.map(r=>get(r,v,j)).filter(finite)),n=samples.map(a=>a.length);
   if(!n.some(Boolean))continue;
   if(shadedCI){const ci=samples.map(a=>a.length>1?jStat.studentt.inv(.975,a.length-1)*dynamicsSD(a)/Math.sqrt(a.length):NaN),rgb=color(o.g).match(/^#([0-9a-f]{6})$/i),fill=rgb?'rgba('+[0,2,4].map(i=>parseInt(rgb[1].slice(i,i+2),16)).join(',')+',0.18)':'rgba(128,128,128,.18)';for(const sign of [-1,1])traces.push({type:'scatter',mode:'lines',x,y:samples.map((a,i)=>finite(ci[i])?mean(a)+sign*ci[i]:null),line:{width:0},showlegend:false,hoverinfo:'skip',connectgaps:false,...(sign===1?{fill:'tonexty',fillcolor:fill}:{})})}
-  traces.push({type:'scatter',mode:'lines+markers',x,y:samples.map(a=>a.length?mean(a):null),customdata:n,name:o.name+' (n≤'+Math.max(...n)+')',line:{color:color(o.g),dash:['solid','dash','dot','dashdot'][gh?uniqueGroups(records.map(r=>r.f),gh).indexOf(o.h)%4:0]},marker:{size:4},connectgaps:false,error_y:{type:'data',array:samples.map(a=>a.length>1?dynamicsSD(a)/Math.sqrt(a.length):null),visible:!shadedCI},hovertemplate:'%{x}<br>%{y:.3g}<br>n=%{customdata}<extra>%{fullData.name}</extra>'});
+  traces.push({type:'scatter',mode:'lines+markers',x,y:samples.map(a=>a.length?mean(a):null),customdata:n,name:o.name+' (n≤'+Math.max(...n)+')',line:{color:color(o.g),dash:observedDash||['solid','dash','dot','dashdot'][gh?uniqueGroups(records.map(r=>r.f),gh).indexOf(o.h)%4:0],...(observedDash?{width:2}: {})},marker:{size:4},connectgaps:false,error_y:{type:'data',array:samples.map(a=>a.length>1?dynamicsSD(a)/Math.sqrt(a.length):null),visible:!shadedCI},hovertemplate:'%{x}<br>%{y:.3g}<br>n=%{customdata}<extra>%{fullData.name}</extra>'});
  }
  plot(id,traces,labelX,labelY,{height:330,margin:{l:65,r:20,t:40,b:65},legend:{orientation:'h',x:.5,xanchor:'center',y:1.04,yanchor:'bottom'},...layout});
 }
@@ -58,7 +59,7 @@ function rollingPreReversalAccuracy(rows,window=dynamicsPeakWindow){
  for(let i=0;i<values.length;i++){sum+=values[i];if(i>=window)sum-=values[i-window];rolling.push(i+1>=window?sum/window:null)}
  return {values,rolling};
 }
-let learningBinTrials=100;
+let learningBinTrials=50;
 function learningProgress(values,bin=learningBinTrials){
  const bins=Array.from({length:Math.floor(values.length/bin)},(_,i)=>mean(values.slice(i*bin,(i+1)*bin)));
  const n=bins.length,mid=(n-1)/2,den=n*(n*n-1)/12;
@@ -71,38 +72,147 @@ function learningRecord(f){
 }
 function learningCohort(records){
  const groups=dynamicsGroups(records),max=Math.max(0,...records.map(r=>r.progress.values.length));let cutoff=0;
- for(let n=2;n<=max;n++){if(!groups.length||!groups.every(g=>g.a.filter(r=>r.progress.values.length>=n).length>=Math.max(2,Math.ceil(g.a.length*.5))))break;cutoff=n}
- for(const r of records){const a=r.progress.values,n=cutoff,eligible=n>=2&&a.length>=n,mid=(n-1)/2,den=n*(n*n-1)/12;r.v.Learning_index_pp_per_100_trials=eligible?10000/learningBinTrials*a.slice(0,n).reduce((s,v,i)=>s+(i-mid)*v,0)/den:NaN;r.v.Learning_progress_bins=eligible?n:0;r.v.Learning_progress_early_accuracy=eligible?a[0]:NaN;r.v.Learning_progress_late_accuracy=eligible?a[n-1]:NaN;r.v.Learning_common_trials=n*learningBinTrials;}
+ for(let n=2;n<=max;n++){if(!groups.some(g=>g.a.some(r=>r.progress.values.length>=2))||!groups.filter(g=>g.a.some(r=>r.progress.values.length>=2)).every(g=>g.a.filter(r=>r.progress.values.length>=n).length>=Math.max(1,Math.ceil(g.a.filter(r=>r.progress.values.length>=2).length*.5))))break;cutoff=n}
+ for(const r of records){const a=r.progress.values,n=cutoff,eligible=n>=2&&a.length>=n,mid=(n-1)/2,den=n*(n*n-1)/12;r.v.Learning_index_pp_per_100_trials=eligible?10000/learningBinTrials*a.slice(0,n).reduce((s,v,i)=>s+(i-mid)*v,0)/den:NaN;r.v.Learning_progress_bins=eligible?n:0;r.v.Learning_progress_early_accuracy=eligible?a[0]:NaN;r.v.Learning_progress_late_accuracy=eligible?a[n-1]:NaN;r.v.Learning_common_trials=n*learningBinTrials;r.v.Learning_included=eligible;}
  return {cutoff,included:records.filter(r=>finite(r.v.Learning_index_pp_per_100_trials))};
 }
-function learningView(fs){
- fs=fs.filter(isBandit);
- const records=fs.map(f=>({f,...learningRecord(f)}));
- $('summary').textContent=fs.length+' bandit recordings';
- $('body').innerHTML='<h2>Learning</h2><div class="meal-controls">'+rangeControl('learnBinTrials','Bin size (trials):',25,300,learningBinTrials,25)+'</div>'+dynamicsGrid(['learnRolling','learnIndex'])+'<div id="learnCoverage" class="stats-compact-note"></div><details><summary>Methods</summary><p>Learning curve: consecutive complete bins of the selected number of choices; incomplete final bins are omitted. Learning Index = linear slope across the common window (percentage points per 100 choices), requiring at least two bins. The common window is the longest complete-bin window retaining at least half and at least two recordings in every group. Only recordings completing that window contribute to either graph; dotted lines show the mean individual linear fits. Sample size is constant across bins. Positive values indicate improvement. This measures improvement across the task, including reversals, not initial acquisition alone. Accuracy is choice of the higher-probability port, not reward receipt. Unknown or conflicting target labels are skipped. Means ± 95% t confidence intervals across recordings, no extrapolation.</p></details>';
- for(const [id,set] of [['learnBinTrials',v=>learningBinTrials=v]]){$(id).oninput=e=>$(id+'Value').textContent=e.target.value;$(id).onchange=e=>{set(+e.target.value);savePreferences();dashboard()}}
- const chance={type:'line',xref:'paper',x0:0,x1:1,y0:.5,y1:.5,line:{color:'#999',dash:'dash'}};
- const {cutoff,included}=learningCohort(records),bin=learningBinTrials,labels=Array.from({length:cutoff},(_,i)=>(i+1)*bin);
- const bounds=[.5];for(const g of dynamicsGroups(included))for(let j=0;j<labels.length;j++){const a=g.a.map(r=>r.progress.values[j]).filter(finite);if(!a.length)continue;const m=mean(a),ci=a.length>1?jStat.studentt.inv(.975,a.length-1)*dynamicsSD(a)/Math.sqrt(a.length):0;bounds.push(m-ci,m+ci)}
- const fits=dynamicsGroups(included).map(g=>{const slope=mean(g.a.map(r=>r.v.Learning_index_pp_per_100_trials))/10000,center=(cutoff+1)*bin/2,y=mean(g.a.map(r=>mean(r.progress.values.slice(0,cutoff))));const y0=y+slope*(bin-center),y1=y+slope*(cutoff*bin-center);bounds.push(y0,y1);return {type:'line',xref:'x',yref:'y',x0:bin,x1:cutoff*bin,y0,y1,line:{color:color(g.g),dash:'dot',width:2},opacity:.8}});
- const lo=Math.min(...bounds),hi=Math.max(...bounds),pad=Math.max(.005,(hi-lo)*.035),learningRange=[Math.max(0,lo-pad),Math.min(1,hi+pad)];
- dynamicsCurve('learnRolling',included,labels,(r,k,j)=>r.progress.values[j],'Trials','Accuracy',{shadedCI:true,xaxis:{title:'Trials',type:'linear',tickmode:'auto',nticks:6},yaxis:{title:'Accuracy',range:learningRange},shapes:[chance,...fits]});
- dynamicsScalar('learnIndex',included,'Learning_index_pp_per_100_trials','Learning Index<br><span style="font-size:10px">Percentage points / 100 trials</span>',{shapes:[{...chance,y0:0,y1:0}]});
- $('learnCoverage').textContent=(cutoff?'Common window: '+cutoff*bin+' trials · ':'No common window with sufficient data · ')+included.length+' of '+records.length+' recordings. '+dynamicsGroups(records).map(g=>g.name+': '+g.a.filter(r=>finite(r.v.Learning_index_pp_per_100_trials)).length+'/'+g.a.length).join(' · ');
-
+function learningCohortRecords(fs){const records=fs.filter(isBandit).map(f=>({f,...learningRecord(f)}));const cohort=learningCohort(records);return {...cohort,records}}
+// Task-specific learning measures, separate from Bandit accuracy.
+function instrumentalLearningRecords(fs,mode,bin){
+ const pr=mode==='PR1',key='Learning_index_pp_per_100_pokes';
+ const records=fs.filter(pr?isPR1:isFR1).map(f=>{
+  const valid=f.rows.filter(r=>finite(r.t)&&['Left','Right'].includes(r.e)&&['Left','Right'].includes(r.rich)&&!r.probConflict).map(r=>+(r.e===r.rich)*100);
+  const values=Array.from({length:Math.floor(valid.length/bin)},(_,i)=>mean(valid.slice(i*bin,(i+1)*bin)));
+  return {f,progress:{values},v:{Learning_valid_pokes:valid.length,Learning_omitted_pokes:f.rows.filter(r=>['Left','Right','Poke'].includes(r.e)).length-valid.length}};
+ });
+ const groups=dynamicsGroups(records),max=Math.max(0,...records.map(r=>r.progress.values.length)),min=2;let cutoff=0;
+ for(let n=min;n<=max;n++){if(!groups.some(g=>g.a.some(r=>r.progress.values.length>=2))||!groups.filter(g=>g.a.some(r=>r.progress.values.length>=2)).every(g=>g.a.filter(r=>r.progress.values.length>=n).length>=Math.max(1,Math.ceil(g.a.filter(r=>r.progress.values.length>=2).length*.5))))break;cutoff=n}
+ for(const r of records){const n=cutoff,a=r.progress.values,ok=n>=min&&a.length>=n,mid=(n-1)/2,den=n*(n*n-1)/12;r.v[key]=ok?a.slice(0,n).reduce((s,v,i)=>s+(i-mid)*v,0)/den*100/bin:NaN;r.v.Learning_included=ok;r.v.Learning_common_pokes=n*bin;r.v.Learning_progress_bins=ok?n:0;r.v.Learning_bin_pokes=bin;r.v.Learning_early_poke_accuracy_pct=ok?a[0]:NaN;r.v.Learning_late_poke_accuracy_pct=ok?a[n-1]:NaN}
+ return {records,cutoff,included:records.filter(r=>r.v.Learning_included),key};
 }
-function saveLearningMetrics(fs){const records=fs.filter(isBandit).map(f=>({f,...learningRecord(f)}));learningCohort(records);save('FEDViz_learning',records.map(r=>({...summary(r.f),...r.v})))}
+function instrumentalLearningView(fs,mode){
+ const unit='pokes',ylabel='Poke accuracy (%)',indexLabel='Percentage points / 100 pokes';
+ $('summary').textContent=fs.length+' '+mode+' recordings';
+ $('body').innerHTML='<h2>Learning</h2><div style="width:100%;max-width:480px;padding:0 12px 8px;box-sizing:border-box">'+rangeControl('learnBinTrials','Bin size (pokes):',25,300,learningBinTrials,25)+'</div><div class="dashboard-grid learning-overview"><div class="mini-card">'+plotDiv('learnRolling')+'</div><div class="mini-card" style="display:flex;flex-direction:column;justify-content:flex-end">'+plotDiv('learnIndex')+'</div></div><div id="learnCoverage" class="stats-compact-note"></div><details><summary>Methods</summary><p>'+'Accuracy = 100 × active pokes / total eligible left and right pokes in consecutive complete bins. Pokes with unknown or conflicting active-port labels are omitted. At least two complete bins are required.'+' The longest common window retains at least half of the recordings with two eligible bins in each eligible group. Groups without eligible recordings are omitted. Dashed lines connect observed means; thicker solid lines show mean individual linear fits. Index is the individual linear slope across that window. Positive values indicate increasing performance, which may also reflect motivation, satiety, or other changes rather than learning alone. Means ± 95% t confidence intervals.</p></details>';
+ function draw(){
+  const {records,cutoff,included,key}=instrumentalLearningRecords(fs,mode,learningBinTrials),step=learningBinTrials;
+  if(!cutoff){Plotly.purge('learnRolling');Plotly.purge('learnIndex');$('learnCoverage').textContent='At least two complete bins per recording are needed. Reduce the bin size above to include shorter recordings.';return}
+  const labels=Array.from({length:cutoff},(_,i)=>(i+1)*step);
+  const fits=dynamicsGroups(included).map(g=>{const slope=mean(g.a.map(r=>r.v[key]))/100,center=(cutoff+1)*step/2,y=mean(g.a.map(r=>mean(r.progress.values.slice(0,cutoff))));return {type:'line',xref:'x',yref:'y',x0:step,x1:cutoff*step,y0:y+slope*(step-center),y1:y+slope*(cutoff*step-center),line:{color:color(g.g),dash:'solid',width:3.5}}});
+  dynamicsCurve('learnRolling',included,labels,(r,k,j)=>r.progress.values[j],'Pokes',ylabel,{height:400,shadedCI:true,observedDash:'dash',xaxis:{title:'Pokes',type:'linear',nticks:6},yaxis:{title:ylabel,range:[0,100]},shapes:[{type:'line',xref:'paper',x0:0,x1:1,y0:50,y1:50,line:{color:'#999',dash:'dash'}},...fits]});
+  dynamicsScalar('learnIndex',included,key,'Learning Index<br><span style="font-size:10px">'+indexLabel+'</span>',{height:400,shapes:[{type:'line',xref:'paper',x0:0,x1:1,y0:0,y1:0,line:{color:'#999',dash:'dash'}}]});
+  $('learnCoverage').textContent='Common window: '+cutoff*step+' '+unit+' · '+included.length+' of '+records.length+' recordings. '+dynamicsGroups(records).map(g=>g.name+': '+g.a.filter(r=>r.v.Learning_included).length+'/'+g.a.length).join(' · ')+' · '+records.reduce((n,r)=>n+r.v.Learning_omitted_pokes,0)+' pokes omitted (unknown/conflicting port or timestamp).';
+ }
+ {const slider=$('learnBinTrials');let pending=0;slider.oninput=()=>{learningBinTrials=+slider.value;$('learnBinTrialsValue').textContent=slider.value;if(!pending)pending=requestAnimationFrame(()=>{pending=0;if(slider.isConnected)draw()})};slider.onchange=()=>{if(pending)cancelAnimationFrame(pending);pending=0;draw();savePreferences()}}
+ draw();
+}
+function taskLearningRecords(fs){
+ if(fs.some(isFR1)&&fs.every(isFR1))return instrumentalLearningRecords(fs,'FR1',learningBinTrials);
+ if(fs.some(isPR1)&&fs.every(isPR1))return instrumentalLearningRecords(fs,'PR1',learningBinTrials);
+ return learningCohortRecords(fs);
+}
+
+// Trial-aligned secondary learning curves; retain the original metric definitions.
+const secondaryLearningSpecs=[
+ {metric:'PeakAccuracy',id:'learnPre',key:'Learning_pre_reversal_pp_per_reversal',label:'Pre-reversal accuracy',units:'Percentage points / reversal',scale:100,chance:.5},
+ {metric:'RetrievalTime',id:'learnRetrieval',key:'Learning_retrieval_s_per_100_trials',label:'Median retrieval time (s)',units:'Seconds / 100 trials',scale:1},
+ {metric:'PokeTime',id:'learnPokeTime',key:'Learning_poke_time_s_per_100_trials',label:'Median poke time (s)',units:'Seconds / 100 trials',scale:1},
+ {metric:'Win-stay',id:'learnStay',key:'Learning_win_stay_pp_per_100_trials',label:'Win-stay probability',units:'Percentage points / 100 trials',scale:100,chance:.5},
+ {metric:'Lose-shift',id:'learnShift',key:'Learning_lose_shift_pp_per_100_trials',label:'Lose-shift probability',units:'Percentage points / 100 trials',scale:100,chance:.5},
+ {metric:'Total_pellets',id:'learnPellets',key:'Learning_pellets_per_bin_change_per_100_trials',label:'Pellets per bin',units:'Pellets / 100 trials',scale:1},
+ {metric:'PokesPerPellet',id:'learnEffort',key:'Learning_pokes_per_pellet_change_per_100_trials',label:'Pokes per pellet',units:'Pokes/pellet / 100 trials',scale:1},
+ {metric:'Left_Poke',id:'learnLeft',key:'Learning_left_pp_per_100_trials',label:'Left choice proportion',units:'Percentage points / 100 trials',scale:100,chance:.5},
+ {metric:'Right_Poke',id:'learnRight',key:'Learning_right_pp_per_100_trials',label:'Right choice proportion',units:'Percentage points / 100 trials',scale:100,chance:.5}
+];
+const learningAccuracySpec={metric:'Accuracy',id:'learnAccuracy',key:'Learning_index_pp_per_100_trials',label:'Accuracy',units:'Percentage points / 100 trials',scale:100,chance:.5};
+function learningMetricSpecs(mode){return [learningAccuracySpec,...secondaryLearningSpecs.filter(s=>mode==='Bandit'||!['PeakAccuracy','Win-stay','Lose-shift'].includes(s.metric))]}
+function secondaryLearningRecords(fs,spec,bin=learningBinTrials){
+ const pre=spec.metric==='PeakAccuracy';
+ if(pre)bin=1;
+ const records=fs.map(f=>{
+  const a=trials(f.rows),valid=r=>finite(r.t)&&['Left','Right'].includes(r.e),target=r=>valid(r)&&['Left','Right'].includes(r.rich)&&!r.probConflict;
+  if(pre){
+   const values=[],w=11;
+   for(let j=w;j<a.length;j++){
+    if(!target(a[j])||!target(a[j-1])||a[j].rich===a[j-1].rich)continue;
+    const v=a.slice(j-w,j);
+    if(a[j].concat===a[j-1].concat&&v.every(r=>target(r)&&r.concat===a[j].concat&&r.rich===a[j-1].rich))values.push(mean(v.slice(0,10).map(r=>+(r.e===r.rich))));
+   }
+   return {f,progress:{values},v:{}};
+  }
+  let n=0;const indices=a.map(r=>(spec.metric==='Accuracy'?target(r):valid(r))?++n:null),buckets=Array.from({length:Math.floor(n/bin)},()=>[]),counts=Array(buckets.length).fill(0);
+  const add=(index,value)=>{if(index!=null&&index>0&&finite(value)&&buckets[Math.floor((index-1)/bin)])buckets[Math.floor((index-1)/bin)].push(value)};
+  if(['RetrievalTime','PokeTime'].includes(spec.metric)){
+   let index=null,previous=null,k=0;
+   for(const r of f.rows){
+    if(previous&&(r.concat!==previous.concat||r.e==='Startup'||(finite(r.t)&&finite(previous.t)&&r.t<previous.t)))index=null;
+    if(choice(r))index=indices[k++];
+    const v=spec.metric==='RetrievalTime'?r.rt:r.pt;
+    if(finite(v)&&(spec.metric==='RetrievalTime'?v>=0&&v<10:v>0&&v<1))add(index,v);
+    previous=r;
+   }
+  }else if(['Total_pellets','PokesPerPellet'].includes(spec.metric)){
+   let index=null,k=0,previous=null;
+   for(const r of f.rows){
+    if(previous&&(r.concat!==previous.concat||r.e==='Startup'||(finite(r.t)&&finite(previous.t)&&r.t<previous.t)))index=null;
+    if(choice(r))index=indices[k++];
+    if(r.e==='Pellet'&&index!=null&&Math.floor((index-1)/bin)<counts.length)counts[Math.floor((index-1)/bin)]++;
+    previous=r;
+   }
+  }else for(let j=0;j<a.length;j++){
+   const r=a[j],q=a[j+1],index=indices[j];
+   if(spec.metric==='Accuracy'&&target(r))add(index,+(r.e===r.rich));
+   if(spec.metric==='Left_Poke'||spec.metric==='Right_Poke')add(index,+(r.e===(spec.metric==='Left_Poke'?'Left':'Right')));
+   if(q&&eligibleChoicePair(r,q)){
+    if(spec.metric==='Win-stay'&&r.reward)add(index,+(r.e===q.e));
+    if(spec.metric==='Lose-shift'&&!r.reward)add(index,+(r.e!==q.e));
+   }
+  }
+  const values=buckets.map((b,i)=>spec.metric==='Total_pellets'?counts[i]:spec.metric==='PokesPerPellet'?(counts[i]?bin/counts[i]:NaN):b.length?(['RetrievalTime','PokeTime'].includes(spec.metric)?median(b):mean(b)):NaN);
+  return {f,progress:{values},v:{}};
+ });
+ const groups=dynamicsGroups(records),max=Math.max(0,...records.map(r=>r.progress.values.length));let cutoff=0;
+ const complete=(r,n)=>r.progress.values.length>=n&&r.progress.values.slice(0,n).every(finite);
+ const eligibleGroups=groups.map(g=>({...g,a:g.a.filter(r=>complete(r,2))})).filter(g=>g.a.length);
+ for(let n=2;n<=max;n++){if(!eligibleGroups.length||!eligibleGroups.every(g=>g.a.filter(r=>complete(r,n)).length>=Math.max(1,Math.ceil(g.a.length*.5))))break;cutoff=n}
+ for(const r of records){const n=cutoff,a=r.progress.values,ok=n>=2&&complete(r,n),mid=(n-1)/2,den=n*(n*n-1)/12;r.v[spec.key]=ok?spec.scale*(pre?1:100)/bin*a.slice(0,n).reduce((s,v,i)=>s+(i-mid)*v,0)/den:NaN;r.v[spec.key+(pre?'_common_reversals':'_common_trials')]=ok?n*bin:NaN;}
+ return {records,cutoff,included:records.filter(r=>finite(r.v[spec.key]))};
+}
+function drawSecondaryLearning(fs,spec){
+ const {records,cutoff,included}=secondaryLearningRecords(fs,spec),bin=spec.metric==='PeakAccuracy'?1:learningBinTrials,curve=spec.id+'Curve',index=spec.id+'Index';
+ const note=$(spec.id+'Coverage'),pre=spec.metric==='PeakAccuracy',xTitle=pre?'Eligible reversal number':'Trials';
+ if(!cutoff){for(const id of [curve,index]){const el=$(id);if(el._fullLayout)Plotly.purge(el);el.textContent='Insufficient eligible observations.'}note.textContent=pre?'At least two eligible reversals in a recording are needed.':'No common window at this bin size; try larger bins.';return}
+ const labels=Array.from({length:cutoff},(_,i)=>(i+1)*bin),bounds=spec.chance===undefined?[]:[spec.chance];
+ for(const g of dynamicsGroups(included))for(let j=0;j<cutoff;j++){const a=g.a.map(r=>r.progress.values[j]),m=mean(a),ci=a.length>1?jStat.studentt.inv(.975,a.length-1)*dynamicsSD(a)/Math.sqrt(a.length):0;bounds.push(m-ci,m+ci)}
+ const fits=dynamicsGroups(included).map(g=>{const slope=mean(g.a.map(r=>r.v[spec.key]))/(spec.scale*(pre?1:100)),center=(cutoff+1)*bin/2,y=mean(g.a.map(r=>mean(r.progress.values.slice(0,cutoff)))),y0=y+slope*(bin-center),y1=y+slope*(cutoff*bin-center);bounds.push(y0,y1);return {type:'line',xref:'x',yref:'y',x0:bin,x1:cutoff*bin,y0,y1,line:{color:color(g.g),width:3.5},opacity:.8}});
+ const zero={type:'line',xref:'paper',x0:0,x1:1,y0:0,y1:0,line:{color:'#999',dash:'dash'}},lo=Math.min(...bounds),hi=Math.max(...bounds),pad=Math.max(.005,(hi-lo)*.05);
+ dynamicsCurve(curve,included,labels,(r,k,j)=>r.progress.values[j],xTitle,spec.label,{height:400,shadedCI:true,observedDash:'dash',xaxis:{title:xTitle,type:'linear',nticks:6,...(pre?{dtick:Math.max(1,Math.ceil(cutoff/10))}:{})},yaxis:{title:spec.label,range:[Math.max(0,lo-pad),spec.scale===100?Math.min(1,hi+pad):hi+pad]},shapes:[...(spec.chance===undefined?[]:[{...zero,y0:spec.chance,y1:spec.chance}]),...fits]});
+ dynamicsScalar(index,included,spec.key,'Change index<br><span style="font-size:10px">'+spec.units+'</span>',{height:400,shapes:[zero]});
+ note.textContent='Common window: '+cutoff*bin+(pre?' eligible reversals · ':' trials · ')+included.length+' of '+records.length+' recordings. '+dynamicsGroups(records).map(g=>g.name+': '+g.a.filter(r=>finite(r.v[spec.key])).length+'/'+g.a.length).join(' · ');
+}
+
+function learningView(fs){
+ const mode=protocolMode(),specs=learningMetricSpecs(mode).filter(spec=>picked.includes(spec.metric));
+ $('summary').textContent=fs.length+' recordings';
+ $('body').innerHTML='<h2>Learning</h2><div style="width:100%;max-width:480px;padding:0 12px 8px;box-sizing:border-box">'+rangeControl('learnBinTrials','Bin size (trials):',25,300,learningBinTrials,25)+'</div>'+(specs.length?specs.map(spec=>'<h2>'+esc(spec.label)+'</h2><div class="dashboard-grid learning-overview"><div class="mini-card">'+plotDiv(spec.id+'Curve')+'</div><div class="mini-card">'+plotDiv(spec.id+'Index')+'</div></div><div id="'+spec.id+'Coverage" class="stats-compact-note"></div>').join(''):'<p>Select metrics to plot in the sidebar.</p>')+'<details><summary>Methods</summary><p>Consecutive complete choice bins; pre-reversal accuracy instead uses one observation per eligible reversal (ten choices before the final pre-switch choice). At least two populated bins or reversals per recording. Each metric has its own common window retaining at least half of initially eligible recordings per eligible group. Dashed lines connect recording means, shaded bands are 95% t confidence intervals, solid lines average individual linear fits. Indices are slopes per 100 trials or per eligible reversal. Retrieval and poke times are medians of valid logged values (0–&lt;10 s and &gt;0–&lt;1 s respectively). Win-stay and lose-shift use eligible successive choice pairs. Pellet counts are assigned to preceding choices; pokes per pellet is bin size divided by pellet count. Left/right choice metrics are proportions rather than counts. Changes may reflect motivation or satiety rather than learning alone.</p></details>';
+ const slider=$('learnBinTrials');let pending=0;
+ const draw=()=>{pending=0;if(slider.isConnected)for(const spec of specs)drawSecondaryLearning(fs,spec)};
+ slider.oninput=()=>{learningBinTrials=+slider.value;$('learnBinTrialsValue').textContent=slider.value;if(!pending)pending=requestAnimationFrame(draw)};
+ slider.onchange=()=>{learningBinTrials=+slider.value;$('learnBinTrialsValue').textContent=slider.value;if(pending)cancelAnimationFrame(pending);draw();savePreferences()};
+ draw();
+}
+function selectedLearningMetricRows(fs){const out=new Map();for(const spec of learningMetricSpecs(protocolMode()).filter(s=>picked.includes(s.metric)))for(const r of secondaryLearningRecords(fs,spec).records)out.set(r.f,{...out.get(r.f),...r.v});return out}
+function saveLearningMetrics(fs){const extra=selectedLearningMetricRows(fs);save('FEDViz_learning',fs.map(f=>({...summary(f),...extra.get(f)})))}
 // Within-recording OLS: subsequent interval (min) versus meal size (pellets).
-let satietyMode='absolute';
-function mealSatietyFit(pairs,meals=[],mode=satietyMode){
- const m=Math.max(2,mealMinimum),valid=pairs.filter(p=>finite(p.gap)&&p.gap>0&&finite(p.size)),avg=mean(meals.map(a=>a.length)),typical=median(valid.map(p=>p.gap)),normalized=mode==='normalized';
- const bins=[[],[],[]];
- for(const p of valid){if(normalized){if(!(avg>0&&typical>0))continue;const ratio=p.size/avg;bins[ratio<.85?0:ratio<=1.15?1:2].push(100*p.gap/typical)}else bins[p.size===m?0:p.size===m+1?1:2].push(p.gap)}
+function mealSatietyFit(pairs){
+ const m=Math.max(2,mealMinimum),valid=pairs.filter(p=>finite(p.gap)&&p.gap>0&&finite(p.size));
+ const bins=Array.from({length:4},()=>[]);
+ for(const p of valid)bins[Math.min(3,Math.max(0,p.size-m))].push(p.gap);
  const counts=bins.map(a=>a.length),values=bins.map(a=>a.length>=3?median(a):NaN);
- // Equal spacing of ordered categories: OLS slope is (large-small)/2.
- // Require all three bins for normalized curves and index; never split tied sizes.
- const index=values.every(finite)?(values.at(-1)-values[0])/2:NaN;
- return {values,counts,index,avg,typical};
+ // OLS slope across equally spaced ordered categories; require every bin.
+ const center=(values.length-1)/2;
+ const index=values.every(finite)?values.reduce((s,v,i)=>s+(i-center)*v,0)/values.reduce((s,v,i)=>s+(i-center)**2,0):NaN;
+ return {values,counts,index};
 }
 function microstructureRecord(f){
  const seg=dynamicsSegments(f.rows),meals=[],pairs=[],within=[],satiationMeals=[];if(secondsOK(f))for(const rows of seg){
@@ -114,13 +224,13 @@ function microstructureRecord(f){
   for(let i=1;i<runs.length-1;i++){const a=runs[i],next=runs[i+1],gap=(next[0]-a.at(-1))/60000;if(gap>0)pairs.push({size:a.length,gap})}
  }
  const rates=meals.filter(a=>a.length>=2&&a.at(-1)>a[0]).map(a=>60*(a.length-1)/((a.at(-1)-a[0])/1000));
- const satiety=mealSatietyFit(pairs,meals),absolute=mealSatietyFit(pairs,meals,'absolute'),normalized=mealSatietyFit(pairs,meals,'normalized');
- return {f,meals,pairs,within,satiationMeals,satiety,v:{Meal_termination_at_minimum_pct:mealSatiationSummary({satiationMeals}),Meal_satiety_index_min_per_bin:absolute.index,Meal_satiety_small_interval_min:absolute.values[0],Meal_satiety_medium_interval_min:absolute.values[1],Meal_satiety_large_interval_min:absolute.values[2],Meal_satiety_small_n:absolute.counts[0],Meal_satiety_medium_n:absolute.counts[1],Meal_satiety_large_n:absolute.counts[2],Meal_satiety_normalized_index_pct_per_bin:normalized.index,Meal_satiety_normalized_small_pct:normalized.values[0],Meal_satiety_normalized_medium_pct:normalized.values[1],Meal_satiety_normalized_large_pct:normalized.values[2],Meal_satiety_normalized_small_n:normalized.counts[0],Meal_satiety_normalized_medium_n:normalized.counts[1],Meal_satiety_normalized_large_n:normalized.counts[2],Meal_mean_size_microstructure:mean(meals.map(a=>a.length)),Meal_size_CV:dynamicsCV(meals.map(a=>a.length)),Meal_within_rate_per_min:mean(rates),Meal_intermeal_interval_min:mean(pairs.map(p=>p.gap)),Meal_satiety_ratio_min_per_pellet:mean(pairs.map(p=>p.gap/p.size)),Meal_microstructure_meals:meals.length,Meal_intermeal_pairs:pairs.length}};
+ const satiety=mealSatietyFit(pairs),absolute=satiety;
+ return {f,meals,pairs,within,satiationMeals,satiety,v:{Meal_termination_at_minimum_pct:mealSatiationSummary({satiationMeals}),Meal_satiety_index_min_per_bin:absolute.index,Meal_satiety_small_interval_min:absolute.values[0],Meal_satiety_medium_interval_min:absolute.values[1],Meal_satiety_large_interval_min:absolute.values[2],Meal_satiety_extra_large_interval_min:absolute.values[3],Meal_satiety_small_n:absolute.counts[0],Meal_satiety_medium_n:absolute.counts[1],Meal_satiety_large_n:absolute.counts[2],Meal_satiety_extra_large_n:absolute.counts[3],Meal_mean_size_microstructure:mean(meals.map(a=>a.length)),Meal_size_CV:dynamicsCV(meals.map(a=>a.length)),Meal_within_rate_per_min:mean(rates),Meal_intermeal_interval_min:mean(pairs.map(p=>p.gap)),Meal_satiety_ratio_min_per_pellet:mean(pairs.map(p=>p.gap/p.size)),Meal_microstructure_meals:meals.length,Meal_intermeal_pairs:pairs.length}};
 }
 function mealSatiationSummary(r){const n=r.satiationMeals.length;return n>=5?100*r.satiationMeals.filter(k=>k===Math.max(2,mealMinimum)).length/n:NaN}
 function mealMicrostructure(fs){
  const records=fs.filter(secondsOK).map(microstructureRecord),container=document.createElement('section');container.id='mealMicrostructure';
- container.innerHTML='<h2>Meal microstructure</h2>'+dynamicsGrid(['mealSizeDist','mealWithinCurve'])+'<div class="actions" id="satietyControls"></div>'+dynamicsGrid(['mealSatietyScatter','mealSatietySlope'])+'<details><summary>Methods</summary><p>Uses the selected meal interval and minimum size. Microstructure excludes intervals across startup, concatenation, backward timestamps and gaps >8 h. Size distribution weights each recording equally and shows mean ± 95% t confidence intervals. Mean meal size is the average pellet count across qualifying meals within each recording. First and last meals in each segment are not index meals; the final meal may serve as the next onset. Absolute: minimum-sized, minimum + 1, and minimum + 2 or more pellets; index = slope of median subsequent intervals (min/bin). Normalized: meal size divided by the recording mean; small &lt;85%, medium 85–115%, large &gt;115%. Subsequent intervals are expressed as % of the recording median eligible interval. Index = slope across the three equally spaced ordered categories (percentage points/bin). All bins require ≥3 eligible pairs; tied sizes remain together. Both plots use the same eligible recordings. Curves show group means ± 95% t confidence intervals. Medians reduce the influence of unusually long gaps; no recordings are excluded based on the index value. This exploratory association is not a direct measure of physiological satiety and may reflect time of day, activity or grazing. </p></details>';
+ container.innerHTML='<h2>Meal microstructure</h2>'+dynamicsGrid(['mealSizeDist','mealWithinCurve'])+'<h2>Satiety analysis</h2>'+dynamicsGrid(['mealSatietyScatter','mealSatietySlope'])+'<details><summary>Methods</summary><p>Uses the selected meal interval and minimum size. Microstructure excludes intervals across startup, concatenation, backward timestamps and gaps >8 h. Size distribution weights each recording equally and shows mean ± 95% t confidence intervals. Mean meal size is the average pellet count across qualifying meals within each recording. First and last meals in each segment are not index meals; the final meal may serve as the next onset. Meal-size categories: minimum-sized, minimum + 1, minimum + 2, and minimum + 3 or more pellets; index = slope of median subsequent intervals (min/bin). All bins require ≥3 eligible pairs; tied sizes remain together. Both plots use the same eligible recordings. Curves show group means ± 95% t confidence intervals. Medians reduce the influence of unusually long gaps; no recordings are excluded based on the index value. This exploratory association is not a direct measure of physiological satiety and may reflect time of day, activity or grazing. </p></details>';
  $('body').append(container);
  const maxSize=Math.max(0,...records.map(r=>r.meals.reduce((m,a)=>Math.max(m,a.length),0))),cap=Math.min(maxSize,50),minimum=Math.max(2,mealMinimum),x=Array.from({length:Math.max(0,cap-minimum+1)},(_,i)=>i+minimum);
  const meanMarkers=dynamicsGroups(records).map((g,i)=>{const values=g.a.map(r=>r.v.Meal_mean_size_microstructure).filter(finite);return {g,i,m:mean(values)}}).filter(o=>finite(o.m));
@@ -128,14 +238,17 @@ function mealMicrostructure(fs){
  const meanNotes=meanMarkers.map(({g,i,m})=>({xref:'paper',yref:'paper',x:.98,y:.93-i*.055,xanchor:'right',yanchor:'top',showarrow:false,text:esc(g.name)+': mean '+m.toFixed(2)+' pellets',font:{size:11,color:color(g.g)},opacity:.8}));
  dynamicsCurve('mealSizeDist',records,x,(r,k)=>r.meals.length?100*r.meals.filter(a=>k===50?a.length>=50:a.length===k).length/r.meals.length:NaN,cap===50?'Meal size (pellets; 50 = ≥50)':'Meal size (pellets)','Meals (%)',{shadedCI:true,xaxis:{title:cap===50?'Meal size (pellets; 50 = ≥50)':'Meal size (pellets)',type:'log',range:[Math.log10(minimum-.15),Math.log10(Math.max(minimum+.5,cap+.5))],tickmode:'array',tickvals:[...new Set([minimum,3,4,5,6,8,10,15,20,30,40,50])].filter(k=>k>=minimum&&k<=Math.max(minimum,cap)).sort((a,b)=>a-b),showgrid:false},yaxis:{title:'Meals (%)',rangemode:'tozero',showgrid:false},shapes:meanShapes,annotations:meanNotes});
  dynamicsScalar('mealWithinCurve',records,'Meal_mean_size_microstructure','Mean meal size (pellets)',{yaxis:{title:'Mean meal size (pellets)',rangemode:'tozero',showgrid:false}});
- const normalized=satietyMode==='normalized',labels=normalized?['Small<br>(&lt;85%)','Medium<br>(85–115%)','Large<br>(&gt;115%)']:['Small<br>('+minimum+' pellets)','Medium<br>('+(minimum+1)+' pellets)','Large<br>(≥'+(minimum+2)+' pellets)'],satietyRecords=records.filter(r=>finite(r.satiety.index)),intervalLabel=normalized?'Median interval (%)':'Median subsequent interval (min)',indexLabel='Satiety Index';
- const controls=$('satietyControls');controls.innerHTML='<label>Satiety analysis <select id="satietyMode"><option value="absolute">Absolute</option><option value="normalized">Relative</option></select></label>';$('satietyMode').value=satietyMode;$('satietyMode').onchange=e=>{satietyMode=e.target.value;savePreferences();dashboard()};
- dynamicsCurve('mealSatietyScatter',satietyRecords,labels,(r,k,j)=>r.satiety.values[j],normalized?'Relative meal size (% of mean)':'Meal size (pellets)',intervalLabel,{shadedCI:true,xaxis:{title:normalized?'Relative meal size (% of mean)':'Meal size (pellets)',type:'category',categoryorder:'array',categoryarray:labels},yaxis:{title:intervalLabel,rangemode:'tozero'}});
- dynamicsScalar('mealSatietySlope',satietyRecords,normalized?'Meal_satiety_normalized_index_pct_per_bin':'Meal_satiety_index_min_per_bin',indexLabel,{shapes:[{type:'line',xref:'paper',x0:0,x1:1,yref:'y',y0:0,y1:0,line:{color:'#999',dash:'dash',width:1}}]});
+ const labels=['Small<br>('+minimum+' pellets)','Medium<br>('+(minimum+1)+' pellets)','Large<br>('+(minimum+2)+' pellets)','Extra large<br>(≥'+(minimum+3)+' pellets)'],satietyRecords=records.filter(r=>finite(r.satiety.index)),intervalLabel='Median subsequent interval (min)',indexLabel='Satiety Index';
+ dynamicsCurve('mealSatietyScatter',satietyRecords,labels,(r,k,j)=>r.satiety.values[j],'Meal size (pellets)',intervalLabel,{shadedCI:true,xaxis:{title:'Meal size (pellets)',type:'category',categoryorder:'array',categoryarray:labels},yaxis:{title:intervalLabel,autorange:true,rangemode:'normal'}});
+ dynamicsScalar('mealSatietySlope',satietyRecords,'Meal_satiety_index_min_per_bin',indexLabel,{shapes:[{type:'line',xref:'paper',x0:0,x1:1,yref:'y',y0:0,y1:0,line:{color:'#999',dash:'dash',width:1}}]});
  const coverage=document.createElement('p');coverage.style.cssText='font-size:11px;color:var(--mute);margin:4px 0';coverage.textContent=satietyRecords.length+' of '+records.length+' recordings eligible (≥3 meals per bin). '+dynamicsGroups(records).map(g=>g.name+': '+g.a.filter(r=>finite(r.satiety.index)).length+'/'+g.a.length).join(' · ');$('mealSatietySlope').after(coverage);
 
 }
-function mealAnalysisWithMicrostructure(fs){mealAnalysis(fs);mealMicrostructure(fs);for(const id of ['mealGap','mealMinimum']){const el=$(id);el.onchange=e=>{const v=+e.target.value;if(!finite(v)||v<=0)return;if(id==='mealGap')mealGap=Math.round(v*60);else mealMinimum=Math.round(v);dashboard()}}}
+function mealAnalysisWithMicrostructure(fs){
+ mealAnalysis(fs);mealMicrostructure(fs);let pending=0;const slider=$('mealGap');
+ const redraw=()=>{pending=0;if(!slider.isConnected||view!=='Meal analysis')return;mealAnalysis(fs,true);const old=$('mealMicrostructure');if(old){old.querySelectorAll('.js-plotly-plot').forEach(p=>Plotly.purge(p));old.remove()}mealMicrostructure(fs)};
+ for(const id of ['mealGap','mealMinimum']){const el=$(id);const apply=()=>{const v=+el.value;if(!finite(v)||v<=0)return;if(id==='mealGap')mealGap=Math.round(v*60);else mealMinimum=Math.round(v);$(id+'Value').textContent=el.value};el.oninput=()=>{apply();if(!pending)pending=requestAnimationFrame(redraw)};el.onchange=()=>{apply();if(pending)cancelAnimationFrame(pending);redraw();savePreferences()}}
+}
 
 
 
@@ -157,8 +270,20 @@ function mealAnalysisWithMicrostructure(fs){mealAnalysis(fs);mealMicrostructure(
   rlBetaPredictions.set(rows,predictions);
   const v={RL_alpha:alpha,RL_beta:beta,RL_lapse:lapse,RL_bias:bias,RL_test_logloss:loss,RL_test_gain:baseline-loss,RL_test_accuracy:mean(predictions.map(t=>t.predicted===.5?.5:+((t.predicted>.5)===Boolean(t.observed)))),RL_test_auc:historyAUC(predictions.map(t=>t.observed),predictions.map(t=>t.predicted)),RL_test_pseudo_R2:baseline>0?1-loss/baseline:NaN,RL_train_trials:cut,RL_test_trials:test.length,RL_boundary_fit:+full.p.some((q,i)=>Math.abs(q-lo[i])<.002*(hi[i]-lo[i])||Math.abs(q-hi[i])<.002*(hi[i]-lo[i]))};rlBetaCache.set(rows,v);return v;
  }
- function rlBetaView(fs){
-  fs=fs.filter(isBandit);const records=fs.map(f=>({f,v:rlBetaFit(f.rows)})).filter(r=>r.v),quality=[['RL_test_pseudo_R2','Held-out pseudo-R²'],['RL_test_auc','Held-out ROC AUC'],['RL_test_logloss','Held-out log loss'],['RL_test_gain','Held-out gain vs side bias']],metrics=[['RL_alpha','Learning rate (α)'],['RL_beta','Inverse temperature (β)'],['RL_lapse','Lapse rate'],['RL_bias','Right-port bias (log odds)']];
+ function rlBetaView(fs,tryAnyway=false){
+  fs=fs.filter(isBandit);
+  if(!tryAnyway){
+   const counts=fs.map(f=>({f,n:trials(f.rows).filter(r=>finite(r.t)&&['Left','Right'].includes(r.e)).length}));
+   const short=counts.filter(o=>o.n<1000),eligible=counts.filter(o=>o.n>=200);
+   if(!eligible.length||(short.length&&counts.some(o=>!rlBetaCache.has(o.f.rows)))){
+    $('summary').textContent=fs.length+' bandit recordings';
+    $('body').innerHTML='<h2>Reinforcement learning · Beta</h2><div class="rl-fit-review"><p class="circadian-duration-warning" role="alert"><strong>Warning:</strong> '+short.length+' of '+fs.length+' recordings have fewer than 1,000 trials. Model fitting is unlikely to be reliable with short recordings.</p><p>Recommended: at least 1,000 trials per recording. Minimum: 200 trials; '+eligible.length+' of '+fs.length+' recordings meet the minimum.</p>'+(eligible.length?'<button type="button" id="rlTryAnyway">Try anyway</button>':'<p>No recordings meet the minimum trial count.</p>')+'</div>';
+    const button=$('rlTryAnyway');
+    if(button)button.onclick=()=>{button.disabled=true;button.textContent='Fitting models…';setTimeout(()=>{if(button.isConnected&&view==='Reinforcement Learning')rlBetaView(fs,true)},50)};
+    return;
+   }
+  }
+  const records=fs.map(f=>({f,v:rlBetaFit(f.rows)})).filter(r=>r.v),quality=[['RL_test_pseudo_R2','Held-out pseudo-R²'],['RL_test_auc','Held-out ROC AUC'],['RL_test_logloss','Held-out log loss'],['RL_test_gain','Held-out gain vs side bias']],metrics=[['RL_alpha','Learning rate (α)'],['RL_beta','Inverse temperature (β)'],['RL_lapse','Lapse rate'],['RL_bias','Right-port bias (log odds)']];
   $('summary').textContent=records.length+' of '+fs.length+' recordings fitted';
   const beats=records.filter(r=>r.v.RL_test_gain>0),discriminates=records.filter(r=>r.v.RL_test_gain>0&&r.v.RL_test_auc>=.6),usable=discriminates.filter(r=>!r.v.RL_boundary_fit),boundary=records.filter(r=>r.v.RL_boundary_fit);
   const fitGroups=dynamicsGroups(fs.map(f=>({f,v:rlBetaFit(f.rows)}))),passes=r=>!!r.v&&r.v.RL_test_gain>0&&r.v.RL_test_auc>=.6&&!r.v.RL_boundary_fit;
@@ -173,3 +298,76 @@ function mealAnalysisWithMicrostructure(fs){mealAnalysis(fs);mealMicrostructure(
   $('rlCoverage').textContent=(fs.length-records.length)+' omitted · '+records.filter(r=>r.v.RL_boundary_fit).length+' fits near parameter bounds · '+dynamicsGroups(records).map(g=>g.name+': '+g.a.length).join(' · ');
  }
  function saveRLBetaMetrics(fs){save('FEDViz_RL_beta',fs.filter(isBandit).map(f=>({...summary(f),...(rlBetaFit(f.rows)||{}),RL_eligible:+!!rlBetaFit(f.rows)})))}
+
+ // BEAM circadian dashboard. Preserve native fractions internally; display percentages.
+ function beamHourly(f,key,rolled){
+  const bins=new Map(),start=profile(f).first,H=3600000;
+  const add=(h,v,w)=>{if(h<0||h>100000||w<=0)return;const a=bins.get(h)||{sum:0,weight:0};a.sum+=100*v*w;a.weight+=w;bins.set(h,a)};
+  for(const {r,lo,hi} of beamSampleSupport(f.rows)){const v=r[key];if(!finite(v)||v<0||v>1)continue;for(let a=lo;a<hi;){const origin=rolled?0:start,h=Math.floor((a-origin)/H),end=Math.min(hi,origin+(h+1)*H);if(end<=a)break;add(rolled?((h-circLightsOff+12)%24+24)%24:h,v,(end-a)/H);a=end}}
+  return new Map([...bins].filter(([,a])=>a.weight>=.5).map(([h,a])=>[h,a.sum/a.weight]));
+ }
+ function beamPhaseMean(m,lo,hi){const a=[...m].filter(([h,v])=>h>=lo&&h<hi&&finite(v)).map(([,v])=>v);return a.length>=9?mean(a):NaN}
+  function beamDashboard(fs){
+  const environment=new Set(['BEAM_temperature_C','BEAM_humidity_pct','BEAM_pressure_hPa','BEAM_lux','BEAM_battery_V']);
+  const metricRow=(title,items)=>items.length?'<h2>'+title+'</h2><div class="dashboard-grid beam-metric-row">'+items.map(m=>'<div class="mini-card">'+plotDiv('beamMetric'+picked.indexOf(m))+'</div>').join('')+'</div>':'';
+  const metricRows=metricRow('BEAM metrics',picked.filter(m=>!environment.has(m)))+metricRow('Environment',picked.filter(m=>environment.has(m)));
+  $('body').innerHTML='<div class="circadian-row"><div class="circ-slider"><label for="beamLights">Lights off (ZT12): <output id="beamLightsValue">'+String(circLightsOff).padStart(2,'0')+':00</output></label><input id="beamLights" type="range" min="6" max="30" step="1" value="'+(circLightsOff<6?circLightsOff+24:circLightsOff)+'"><div class="circ-ticks"><span>06:00</span><span>10:00</span><span>14:00</span><span>18:00</span><span>22:00</span><span>02:00</span><span>06:00</span></div></div></div>'+'<div class="circadian-row">'+plotDiv('beamActivityZT')+plotDiv('beamActivityPhase')+'</div><div class="circadian-row">'+plotDiv('beamInactivityZT')+plotDiv('beamInactivityPhase')+'</div><details><summary>Additional analyses</summary><h2>Multi-day activity</h2>'+dynamicsGrid(['beamActivityElapsed','beamInactivityElapsed'])+'<p id="beamNightNote" class="stats-compact-note"></p>'+'<h2>Actigram</h2><label>Recording <select id="beamActRecording"></select></label>'+plotDiv('beamActigram')+'<h2>24-hour cosinor rhythm</h2><div class="actions"><label><input type="checkbox" id="beamWT" '+(beamWTMode?'checked':'')+'> WT-referenced normalization</label><button id="beamRhythmCSV">Download rhythm metrics CSV</button></div><p id="beamWTNotice" class="stats-compact-note"></p>'+dynamicsGrid(['beamCosmesor','beamCosrange','beamCospeak_ZT','beamCosR2','beamRhythmlight','beamRhythmdark'])+'<label>Recording <select id="beamCosRecording"></select></label>'+plotDiv('beamCosFit')+'</details>'+metricRows+'<details><summary>Methods</summary><p>Native activity and inactivity fractions are multiplied by 100 for these time-series and phase plots. Each mouse contributes a time-weighted hourly mean (sample support capped at the nominal interval; at least 30 observed minutes per bin) after concatenation of eligible source files; group curves show means and 95% t confidence intervals across mice. Missing hours are not zeros. ZT0 is lights on and ZT12 is lights off. Elapsed time is relative to each retained recording start. Phase means require at least 9 of 12 eligible clock-hour bins and weight those bins equally. Summary metric bars retain source units. Cosinor fits a fixed 24-hour sinusoid to observed hourly means (at least 18 of 24 eligible hourly bins with nonconstant activity); peak-to-trough is twice the fitted amplitude. Optional WT normalization uses pooled valid WT samples within Gene, falling back to raw activity for all recordings if a reference is missing. Acrophase is circular and displayed descriptively without a linear group test.</p></details>';
+  const slider=$('beamLights');let pending=0;
+  slider.oninput=()=>{circLightsOff=+slider.value%24;$('beamLightsValue').textContent=String(circLightsOff).padStart(2,'0')+':00';if(!pending)pending=requestAnimationFrame(()=>{pending=0;if(slider.isConnected)drawBeamCircadian()})};
+  slider.onchange=()=>savePreferences();
+  $('circCSV').style.display='';$('circCSV').disabled=false;
+  function drawBeamCircadian(){
+  const records=fs.map(f=>({f,v:{},hours:{}})),exportRows=[];
+  const shade=[{type:'rect',xref:'x',yref:'paper',x0:12,x1:24,y0:0,y1:1,fillcolor:'#888',opacity:.15,line:{width:0},layer:'below'}];
+  for(const [key,title] of [['activity','Activity'],['inactivity','Inactivity']]){
+   for(const r of records){
+    const z=beamHourly(r.f,key,true),elapsed=beamHourly(r.f,key,false);r.hours[key]={z,elapsed};
+    for(const [h,v] of elapsed)exportRows.push({Filename:r.f.name,Group:group(r.f,gx),Hue:group(r.f,gh),Metric:key,Time_basis:'Elapsed hour',Hour:h,Percent:v});
+    for(const [h,v] of z)exportRows.push({Filename:r.f.name,Group:group(r.f,gx),Hue:group(r.f,gh),Metric:key,Time_basis:'ZT hour',Hour:h,Percent:v});
+    for(const [phase,lo,hi] of [['Light',0,12],['Dark',12,24]])r.v['BEAM_'+key+'_'+phase]=beamPhaseMean(z,lo,hi);
+   }
+   const prefix='beam'+title,zt=Array.from({length:25},(_,i)=>i+6),max=Math.max(0,...records.flatMap(r=>[...r.hours[key].elapsed.keys()])),elapsed=Array.from({length:Math.min(max+1,10001)},(_,i)=>i);
+   const clockProfiles=records.map(r=>({f:r.f,clock:Array.from({length:24},(_,h)=>{const value=r.hours[key].z.get((h-circLightsOff+36)%24);return {sums:{[key]:finite(value)?value:0},weights:{[key]:finite(value)?1:0}}})}));
+   const nightShapes=[circLightsOff-24,circLightsOff,circLightsOff+24].map(h=>[Math.max(6,h),Math.min(30,h+12)]).filter(([a,b])=>b>a).map(([x0,x1])=>({...shade[0],x0,x1}));
+   dynamicsCurve(prefix+'ZT',records,zt,(r,h)=>r.hours[key].z.get((h-circLightsOff+36)%24),'Clock time (hours)',title+' (%)',{shadedCI:true,height:370,shapes:nightShapes,xaxis:{title:'Clock time (hours)',range:[6,30],tickmode:'array',tickvals:[6,10,14,18,22,26,30],ticktext:['06:00','10:00','14:00','18:00','22:00','02:00','06:00']},yaxis:{title:title+' (%)',rangemode:'tozero'}});
+   circPhasePlot(prefix+'Phase',clockProfiles,key,title+' (%)');
+   dynamicsCurve(prefix+'Elapsed',records,elapsed,(r,h)=>r.hours[key].elapsed.get(h),'Elapsed hours',title+' (%)',{shadedCI:true,shapes:beamSharedNightShapes(records,elapsed.length),xaxis:{title:'Elapsed hours',range:[0,Math.max(1,elapsed.length)],dtick:24},yaxis:{title:title+' (%)',rangemode:'tozero'}});
+
+  }
+  const starts=records.map(r=>profile(r.f).first).filter(finite);$('beamNightNote').textContent=starts.length&&starts.some(t=>Math.abs(((t-starts[0])%86400000+86400000)%86400000)>60000&&Math.abs(((t-starts[0])%86400000+86400000)%86400000-86400000)>60000)?'Multi-day shading marks hours when all recordings are in darkness.':'';
+  beamRhythm(records);
+  $('circCSV').onclick=()=>save('FEDViz_BEAM_hourly',exportRows);
+  }
+  drawBeamCircadian();
+  $('body').querySelectorAll('details').forEach(d=>d.addEventListener('toggle',()=>{if(d.open)requestAnimationFrame(()=>d.querySelectorAll('.js-plotly-plot').forEach(p=>Plotly.Plots.resize(p)))}));
+  $('beamWT').onchange=e=>{beamWTMode=e.target.checked;drawBeamCircadian()};
+  picked.forEach((m,i)=>plotMetric('beamMetric'+i,m,fs));
+ }
+
+let beamWTMode=false;
+function beamCosFit(a){
+ const dat=a.map((y,h)=>({h,y})).filter(d=>finite(d.y));if(dat.length<18||!(dynamicsSD(dat.map(d=>d.y))>1e-12))return null;
+ const M=Array.from({length:3},()=>[0,0,0,0]);
+ for(const {h,y} of dat){const v=[1,Math.cos(h*Math.PI/12),Math.sin(h*Math.PI/12)];for(let i=0;i<3;i++){for(let j=0;j<3;j++)M[i][j]+=v[i]*v[j];M[i][3]+=v[i]*y}}
+ for(let i=0;i<3;i++){let p=i;for(let j=i+1;j<3;j++)if(Math.abs(M[j][i])>Math.abs(M[p][i]))p=j;[M[i],M[p]]=[M[p],M[i]];const d=M[i][i];if(Math.abs(d)<1e-12)return null;for(let j=i;j<4;j++)M[i][j]/=d;for(let j=0;j<3;j++)if(j!==i){const v=M[j][i];for(let k=i;k<4;k++)M[j][k]-=v*M[i][k]}}
+ const [mesor,B,C]=M.map(r=>r[3]),amp=Math.hypot(B,C),peak=(Math.atan2(C,B)*12/Math.PI+24)%24,predict=h=>mesor+B*Math.cos(h*Math.PI/12)+C*Math.sin(h*Math.PI/12),m=mean(dat.map(d=>d.y)),ss=dat.reduce((s,d)=>s+(d.y-m)**2,0);
+ return {mesor,range:2*amp,peak,r2:1-dat.reduce((s,d)=>s+(d.y-predict(d.h))**2,0)/ss,n:dat.length,predict};
+}
+function beamRhythm(records){
+ const refs=new Map(),gene=f=>String(f.meta.Gene||'').trim(),wt=f=>/^(wt|wildtype|wild[ -]type|control|ctrl|con)$/i.test(String(f.meta.Genotype||'').trim());
+ for(const {f} of records)if(wt(f)){const k=gene(f);if(!refs.has(k))refs.set(k,[]);for(const r of f.rows)if(finite(r.t)&&finite(r.activity)&&r.activity>=0&&r.activity<=1)refs.get(k).push(100*r.activity)}
+ const stats=new Map([...refs].map(([k,a])=>[k,{m:mean(a),sd:dynamicsSD(a)}]));
+ const useWT=beamWTMode&&records.length>0&&records.every(({f})=>stats.get(gene(f))?.sd>0),scale=useWT?'WT z-score':'%';
+ $('beamWTNotice').textContent=beamWTMode&&!useWT?'WT reference unavailable for one or more genes; using raw activity for all recordings.':'Rhythm scale: '+scale; $('beamWTNotice').textContent+=' · '+records.filter(r=>r.hours.activity.z.size<18).length+' of '+records.length+' mice have fewer than 18 eligible clock-hour bins.';
+ for(const r of records){const ref=stats.get(gene(r.f)),a=Array.from({length:24},(_,h)=>r.hours.activity.z.get(h)??NaN);r.rhythm=a.map(v=>useWT?(v-ref.m)/ref.sd:v);r.fit=beamCosFit(r.rhythm);const fit=r.fit;r.v.BEAM_cosinor_mesor=fit?.mesor??NaN;r.v.BEAM_cosinor_range=fit?.range??NaN;r.v.BEAM_cosinor_peak_ZT=fit?.peak??NaN;r.v.BEAM_cosinor_R2=fit?.r2??NaN;r.v.BEAM_cosinor_hours=fit?.n??a.filter(finite).length;r.v.BEAM_rhythm_light=beamPhaseMean(new Map(r.rhythm.map((v,h)=>[h,v])),0,12);r.v.BEAM_rhythm_dark=beamPhaseMean(new Map(r.rhythm.map((v,h)=>[h,v])),12,24)}
+ for(const [k,label] of [['mesor','Cosinor MESOR ('+scale+')'],['range','Cosinor peak-to-trough ('+scale+')'],['peak_ZT','Acrophase (ZT hours)'],['R2','Cosinor R²']]){if(k==='peak_ZT'){plot('beamCos'+k,dynamicsGroups(records).map(g=>({x:g.a.filter(r=>r.fit).map(()=>g.name),y:g.a.filter(r=>r.fit).map(r=>r.fit.peak),mode:'markers',type:'scatter',name:g.name,marker:{color:color(g.g),size:8}})),'Group',label,{yaxis:{title:label,range:[0,24],dtick:6}})}else dynamicsScalar('beamCos'+k,records,'BEAM_cosinor_'+k,label)}
+ for(const phase of ['light','dark'])dynamicsScalar('beamRhythm'+phase,records,'BEAM_rhythm_'+phase,'Rhythm '+phase+' ('+scale+')');
+ const sel=$('beamCosRecording');sel.innerHTML=records.map((r,i)=>'<option value="'+i+'">'+esc(subject(r.f))+'</option>').join('');
+ const draw=()=>{const r=records[+sel.value];if(!r)return;const x=Array.from({length:24},(_,i)=>i),t=[{x,y:r.rhythm,mode:'markers+lines',name:'Observed',connectgaps:false}];if(r.fit){const h=Array.from({length:241},(_,i)=>i/10);t.push({x:h,y:h.map(r.fit.predict),mode:'lines',name:'24 h fit'})}plot('beamCosFit',t,'ZT (h)','Activity ('+scale+')',{xaxis:{title:'ZT (h)',range:[0,24]},shapes:[{type:'rect',xref:'x',yref:'paper',x0:12,x1:24,y0:0,y1:1,fillcolor:'#888',opacity:.15,line:{width:0},layer:'below'}]})};sel.onchange=draw;draw();
+ $('beamRhythmCSV').onclick=()=>save('FEDViz_BEAM_rhythm',records.map(r=>({filename:r.f.name,...r.f.meta,Analysis_scale:scale,Lights_off:circLightsOff,...r.v})));
+ const act=$('beamActRecording');act.innerHTML=sel.innerHTML;const drawAct=()=>{const r=records[+act.value];if(!r)return;const bins=new Map(),origin=Math.floor((profile(r.f).first-(circLightsOff-12)*3600000)/86400000)*86400000+(circLightsOff-12)*3600000;
+ for(const row of r.f.rows){if(!finite(row.t)||!finite(row.activity)||row.activity<0||row.activity>1)continue;const h=Math.floor((row.t-origin)/3600000);if(!bins.has(h))bins.set(h,[]);bins.get(h).push(100*row.activity)}
+ const days=Math.min(366,Math.max(0,...[...bins.keys()].map(h=>Math.floor(h/24)))+1),x=Array.from({length:24},(_,i)=>i),y=Array.from({length:days},(_,i)=>i+1),z=y.map(d=>x.map(h=>bins.has((d-1)*24+h)?mean(bins.get((d-1)*24+h)):null));plot('beamActigram',[{type:'heatmap',x,y,z,colorscale:'Viridis',colorbar:{title:'Activity (%)'},hoverongaps:false}],'ZT (h)','Recording day',{height:Math.min(650,Math.max(260,days*20+100)),xaxis:{title:'ZT (h)',dtick:6},yaxis:{title:'Recording day',autorange:'reversed',dtick:1}})};act.onchange=drawAct;drawAct();
+}
+
+function beamSharedNightShapes(records,span){const H=3600000,starts=records.map(r=>profile(r.f).first).filter(finite);if(!starts.length)return [];const offsets=starts.map(t=>((t/H-circLightsOff)%24+24)%24),edges=[0,span];for(const o of new Set(offsets))for(let t=-o;t<span;t+=24){if(t>0)edges.push(t);if(t+12>0&&t+12<span)edges.push(t+12)}const sorted=[...new Set(edges)].sort((a,b)=>a-b),shapes=[];for(let i=1;i<sorted.length;i++){const a=sorted[i-1],b=sorted[i],mid=(a+b)/2;if(offsets.every(o=>(o+mid)%24<12)){const last=shapes.at(-1);if(last&&last.x1===a)last.x1=b;else shapes.push({type:'rect',xref:'x',yref:'paper',x0:a,x1:b,y0:0,y1:1,fillcolor:'#888',opacity:.15,line:{width:0},layer:'below'})}}return shapes}

@@ -1,0 +1,217 @@
+import { chromium, firefox } from 'playwright';
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+
+const base = process.env.FEDVIZ_TEST_URL || 'http://127.0.0.1:8000/';
+await mkdir('test-results', {recursive:true});
+const engine = process.env.FEDVIZ_TEST_BROWSER || 'chromium';
+assert.ok(['chromium','firefox'].includes(engine), `Unsupported browser: ${engine}`);
+const browser = await ({chromium, firefox})[engine].launch({headless:true});
+const failures=[], results=[];
+async function check(name, fn){
+ try { await fn(); results.push({name,status:'PASS'}); console.log('PASS',name); }
+ catch(e){failures.push(name);results.push({name,status:'FAIL',error:String(e.stack||e)});console.error('FAIL',name,e);}
+}
+async function fresh(width=1440,height=1000){
+ const context=await browser.newContext({viewport:{width,height},acceptDownloads:true});
+ await context.route('**/*', route=>new URL(route.request().url()).origin===new URL(base).origin?route.continue():route.abort());
+ const page=await context.newPage(),errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on('console',m=>{if(m.type()==='error'&&/Plot rendering failed/i.test(m.text()))errors.push(m.text())});
+ await page.goto(base,{waitUntil:'load'});
+ await page.waitForFunction(()=>typeof runScientificValidation==='function'&&typeof render==='function');
+ return {context,page,errors};
+}
+async function tab(page,name){
+ const button=page.locator('.top-nav button[data-tab="'+name+'"]');
+ await button.click();
+ await page.waitForFunction(name=>document.querySelector('.top-nav button[data-tab="'+name+'"]')?.getAttribute('aria-current')==='page'&&!document.querySelector('.top-nav').hasAttribute('aria-busy'),name);
+ await page.evaluate(async()=>{const plots=[...document.querySelectorAll('#body .js-plotly-plot')];await Promise.all(plots.map(p=>p._promises?Promise.all(p._promises):Promise.resolve()));});
+}
+try{
+ await check('Shared in-app scientific validation suite',async()=>{
+  const {page,context,errors}=await fresh();
+  try{
+   const suite=await page.evaluate(()=>runScientificValidation());
+   await writeFile('test-results/scientific-validation.json',JSON.stringify(suite,null,2));
+   assert.ok(suite.length>=125,'Validation suite unexpectedly empty or truncated');
+   assert.deepEqual(suite.filter(r=>r.Status!=='PASS'),[]);
+   assert.deepEqual(errors,[]);
+  }finally{await context.close()}
+ });
+ await check('Bandit demo: visible tabs and learning consistency',async()=>{
+  const {page,context,errors}=await fresh();
+  try{
+   await page.locator('#loadSampleData').click();
+   await page.waitForFunction(()=>files.length===40);
+   const duration=await page.evaluate(()=>files.map(f=>profile(f).minutes/60));
+   assert.ok(Math.max(...duration)-Math.min(...duration)>=20);
+   for(const name of ['Key','Data Selection','Quality Control','Analysis','Circadian','Meal analysis','Learning','Correlational analyses','PCA','Stats','Upload']){
+    await tab(page,name);
+    assert.deepEqual(errors,[],name);
+   }
+   await tab(page,'Learning');
+   const agreement=await page.evaluate(()=>{
+    const fs=analyzed(),cohort=taskLearningRecords(fs),other=correlationMetricRows(fs);
+    const key='Learning_index_pp_per_100_trials';
+    return {n:cohort.included.length,consistent:cohort.included.every(r=>other.find(o=>o.f.name===r.f.name)?.v[key]===r.v[key])};
+   });
+   assert.ok(agreement.n>0);assert.ok(agreement.consistent);
+   const download=page.waitForEvent('download');await page.evaluate(()=>saveMetricsExport());
+   const file=await download;await file.saveAs('test-results/learning-metrics.csv');
+   assert.deepEqual(errors,[]);
+  }catch(e){await page.screenshot({path:'test-results/bandit-failure.png',fullPage:true});throw e}
+  finally{await context.close()}
+ });
+ await check('Parsed FR1, PR1, free feeding, BEAM and session round trip',async()=>{
+  const {page,context,errors}=await fresh();
+  try{
+   const outcome=await page.evaluate(()=>{
+    const stamp=i=>new Date(Date.UTC(2025,0,1,18)+i*60000).toISOString().slice(0,19);
+    const fed=(mode,id)=>{
+     const lines=['DateTime,Event,Session_Type,Active_Poke,Prob_left,Prob_right,Pellet_Count,Left_Poke_Count,Right_Poke_Count,Block_Pellet_Count'];
+     let l=0,r=0,p=0;
+     for(let i=0;i<300;i++){const active=i%100<40+20*Math.floor(i/100);active?l++:r++;lines.push([stamp(i*2),active?'Left':'Right',mode,'Left',100,0,p,l,r,p%10].join(','));if(active){p++;lines.push([stamp(i*2+1),'Pellet',mode,'Left',100,0,p,l,r,p%10].join(','))}}
+     const f=parse(id+'.csv',lines.join('\n'));f.meta={...f.meta,Mouse_ID:id,Group:'Control'};return f;
+    };
+    const beam=(id)=>parse(id+'.csv',['DateTime,Activity_percent,Inactivity_percent,Mouse_ID',...Array.from({length:72},(_,i)=>[stamp(i*30),.2+(i%3)*.1,.8-(i%3)*.1,id].join(','))].join('\n'));
+    const fr=[fed('FR1','M1'),fed('FR1','M2')],pr=[fed('PR1','M1_PR'),fed('PR1','M2_PR')],ff=fed('Free Feed','M3'),b=beam('M4');
+    learningBinTrials=100;gx='Group';gh='';
+    const slopes=[instrumentalLearningRecords(fr,'FR1',100),instrumentalLearningRecords(pr,'PR1',100)].map(c=>c.records.map(r=>Math.round(r.v.Learning_index_pp_per_100_pokes)));
+    files=[...fr,...pr,ff,b];selectedProtocol='FR1';demoMode=true;render();
+    const snapshot=JSON.parse(JSON.stringify(sessionSnapshot())),restored=decodeVizSession(snapshot);
+    const result={types:files.map(recordingProtocol),slopes,beam:b.m.BEAM_activity_mean,roundTrip:restored.length===files.length&&restored.every((f,i)=>f.name===files[i].name&&f.rows.length===files[i].rows.length&&f.meta.Mouse_ID===files[i].meta.Mouse_ID)};
+    return result;
+   });
+   assert.deepEqual(outcome.types,['FR1','FR1','PR1','PR1','FREE_FEED','BEAM']);
+   assert.deepEqual(outcome.slopes,[[20,20],[20,20]]);
+   assert.ok(Math.abs(outcome.beam-.3)<1e-9);
+   assert.ok(outcome.roundTrip);
+   for(const mode of ['FR1','PR1','FREE_FEED','BEAM']){
+    await page.evaluate(mode=>{selectedProtocol=mode;applyProtocolPreferences();page=1;view=mode==='FREE_FEED'?'Circadian':'Analysis';render()},mode);
+    for(const name of ['Data Selection','Quality Control','Analysis','Learning','Circadian','Meal analysis','Correlational analyses','PCA','Stats']){
+     if(await page.locator('.top-nav button[data-tab="'+name+'"]').isVisible())await tab(page,name);
+     assert.deepEqual(errors,[],mode+' '+name);
+    }
+   }
+  }catch(e){await page.screenshot({path:'test-results/tasks-failure.png',fullPage:true});throw e}
+  finally{await context.close()}
+ });
+ await check('Partial block help opens on tap and keyboard',async()=>{
+  const {page,context,errors}=await fresh(390,844);
+  try{
+   await page.locator('#loadSampleData').click();await page.waitForFunction(()=>files.length===40);await tab(page,'Data Selection');
+   await page.waitForFunction(()=>document.getElementById('selectionDurationHistogram')?._fullLayout?.xaxis?.range?.[0]===0);
+   assert.ok(!(await page.locator('#blockTrimNote').textContent()).includes('Incomplete blocks are kept'));
+   const help=page.locator('.selection-block-options .meal-warning-help');await help.click();
+   assert.ok(await page.locator('#inlineHelpDialog').isVisible());assert.match(await page.locator('#inlineHelpBody').textContent(),/Leave both unchecked/);
+   await page.locator('#inlineHelpDialog button').click();await help.focus();await help.press('Enter');assert.ok(await page.locator('#inlineHelpDialog').isVisible());
+   assert.deepEqual(errors,[]);
+  }finally{await context.close()}
+ });
+ await check('Hover readout and click-to-open recording inspector',async()=>{
+  const {page,context,errors}=await fresh();
+  try{
+   await page.locator('#loadSampleData').click();await page.waitForFunction(()=>files.length===40);
+   await tab(page,'Analysis');
+   await page.waitForFunction(()=>document.getElementById('choiceHistory')?.data?.some(t=>t.fill==='tonexty'));
+   const ribbons=await page.evaluate(()=>{const data=document.getElementById('choiceHistory').data;return data.filter(t=>t.showlegend===true).every(t=>{const group=data.filter(a=>a.legendgroup===t.legendgroup),lo=group[0],hi=group[1];return group.length===3&&hi.fill==='tonexty'&&!t.error_y&&t.y.every((m,i)=>lo.y[i]===null||lo.y[i]<=m&&m<=hi.y[i])})});
+   assert.ok(ribbons,'Rewarded choice plot must display confidence ribbons instead of whiskers');
+   await page.waitForFunction(()=>{const p=document.getElementById('preRevAccuracy');return p?._fedQuietHover&&p?._fedInspectHandler&&p.data?.some(t=>t.customdata?.some(v=>v?.fedRecording))});
+   const result=await page.evaluate(()=>{
+    const p=document.getElementById('preRevAccuracy'),trace=p.data.find(t=>t.customdata?.some(v=>v?.fedRecording)),i=trace.customdata.findIndex(v=>v?.fedRecording),point={data:trace,customdata:trace.customdata[i],y:trace.y[i],x:trace.x[i]},f=files.find(f=>f.name===point.customdata.fedRecording);
+    const dialog=document.getElementById('recordingInspector'),id=String(f.meta.Mouse_ID||f.meta.id||f.name.split(/[\\/]/).pop().replace(/\.csv$/i,''));
+    p.emit('plotly_hover',{points:[point]});
+    const hover=p._fedHoverNote.textContent,closed=!dialog.open,above=p._fedHoverNote.parentElement===p&&p._fedHoverNote.classList.contains('fed-hover-inplot')&&parseFloat(p._fedHoverNote.style.top)<p._fullLayout._size.t;
+    p.emit('plotly_unhover',{});const cleared=p._fedHoverNote.textContent==='';
+    p.emit('plotly_click',{points:[point]});
+    return {hover,expected:id+' · '+Number(point.y.toPrecision(4)).toString(),closed,above,cleared,opened:dialog.open};
+   });
+   assert.equal(result.hover,result.expected);assert.ok(result.closed&&result.above&&result.cleared&&result.opened);
+   await page.waitForSelector('#recordingInspectorPlot .js-plotly-plot');
+   assert.deepEqual(errors,[]);
+  }finally{await context.close()}
+ });
+ await check('Touch exploration retains readout without opening inspector',async()=>{
+  const {page,context,errors}=await fresh(390,844);
+  try{
+   await page.locator('#loadSampleData').click();await page.waitForFunction(()=>files.length===40);await tab(page,'Analysis');
+   await page.waitForFunction(()=>document.getElementById('preRevAccuracy')?.classList.contains('fed-touch-explore'));
+   const result=await page.evaluate(()=>{
+    const p=document.getElementById('preRevAccuracy'),target=p.querySelector('.draglayer .nsewdrag'),rect=p.getBoundingClientRect(),layout=p._fullLayout,coords=[];
+    for(const [i,tr] of p._fullData.entries())for(const c of p.calcdata[i]||[]){const j=c.i??c.index;if(!tr.customdata?.[j]?.fedRecording)continue;const xa=layout.xaxis,ya=layout.yaxis,x=rect.left+xa._offset+xa.c2p(c.x),y=rect.top+ya._offset+ya.c2p(c.y);if(Number.isFinite(x)&&Number.isFinite(y)&&touchObservation(p,x,y,2))coords.push({x,y});}
+    const first=coords[0],second=coords.find(c=>Math.hypot(c.x-first.x,c.y-first.y)>12);
+    if(!target||!first||!second)throw Error('No separated touch targets');
+    const send=(type,c)=>{const e=new Event(type,{bubbles:true,cancelable:true}),touch={identifier:1,clientX:c.x,clientY:c.y};Object.defineProperties(e,{changedTouches:{value:[touch]},touches:{value:type==='touchend'?[]:[touch]}});target.dispatchEvent(e)};
+    const dialog=document.getElementById('recordingInspector');
+    send('touchstart',first);send('touchmove',second);send('touchend',second);
+    const note=p._fedHoverNote.textContent,closed=!dialog.open;p.emit('plotly_unhover',{});const retained=p._fedHoverNote.textContent===note;
+    send('touchstart',first);send('touchend',first);
+    return {note,closed,retained,opened:dialog.open};
+   });
+   assert.ok(result.note&&result.closed&&result.retained&&result.opened);
+   assert.deepEqual(errors,[]);
+  }finally{await context.close()}
+ });
+ await check('BEAM dated source files match a single undated key row',async()=>{
+  const {page,context}=await fresh();
+  try{
+   const result=await page.evaluate(()=>{
+    const mk=(name)=>({name,sessionType:'BEAM',meta:{Mouse_ID:''}});
+    const a=mk('BEAM_data.zip/C131_M1_BEAM001_2026101900.csv'),b=mk('BEAM_data.zip/C131_M1_BEAM001_2026102000.csv'),c=mk('BEAM_data.zip/C138_F2_BEAM001_2026102400.csv');
+    const entries=[{filename:'C131_M1_BEAM001.csv',Mouse_ID:'10'},{filename:'C138_F2_BEAM001.csv',Mouse_ID:'4'}],recordings=[a,b,c];
+    return {ids:recordings.map(f=>keyMatches(f,entries,recordings)?.map(k=>k.Mouse_ID)),ambiguous:keyMatches(a,[...entries,{...entries[0],Mouse_ID:'99'}],recordings)?.length,fed:keyMatches({...a,sessionType:'Bandit'},entries,recordings)?.length};
+   });
+   assert.deepEqual(result.ids,[['10'],['10'],['4']]);assert.equal(result.ambiguous,2);assert.equal(result.fed,0);
+  }finally{await context.close()}
+ });
+ await check('BEAM defaults to clock alignment',async()=>{
+  const {page,context}=await fresh();
+  try{assert.equal(await page.evaluate(()=>defaultSynchronization([{sessionType:'BEAM',rows:[],meta:{}}])),'ClockTime')}finally{await context.close()}
+ });
+ await check('BEAM sampling gaps are not counted as observed time',async()=>{
+  const {page,context}=await fresh();
+  try{const c=await page.evaluate(()=>beamCoverage([0,1,2,10,11].map(h=>({t:h*3600000,activity:.2}))));assert.equal(c.elapsed,11);assert.equal(c.observed,4);assert.equal(c.missing,7);assert.equal(c.gaps,1)}finally{await context.close()}
+ });
+ await check('BEAM weighting and coverage thresholds',async()=>{
+  const {page,context}=await fresh();try{
+   const x=await page.evaluate(()=>({mean:beamWeightedMean([0,1,2,10,11].map((h,i)=>({t:h*3600000,activity:[0,0,0,1,1][i]})),'activity'),phase8:beamPhaseMean(new Map(Array.from({length:8},(_,i)=>[i,10])),0,12),phase9:beamPhaseMean(new Map(Array.from({length:9},(_,i)=>[i,10])),0,12),short:beamCosFit(Array.from({length:17},(_,i)=>i)),long:!!beamCosFit(Array.from({length:18},(_,i)=>Math.cos(i*Math.PI/12)))}));
+   assert.ok(Math.abs(x.mean-.375)<1e-9);assert.equal(x.phase8,NaN);assert.equal(x.phase9,10);assert.equal(x.short,null);assert.equal(x.long,true);
+  }finally{await context.close()}
+ });
+ await check('Mobile page widths',async()=>{
+  for(const width of [360,390,430]){const {page,context}=await fresh(width,844);try{
+   const checkWidth=async()=>{const w=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth}));assert.ok(w.scroll<=w.client+2,JSON.stringify(w))};
+   await checkWidth();await page.locator('#loadSampleData').click();await page.waitForFunction(()=>files.length===40);await tab(page,'Data Selection');await checkWidth();await tab(page,'Analysis');await checkWidth();
+  }finally{await context.close()}}
+ });
+ await check('Meal initiation Beta conditional probability and censoring',async()=>{
+  const {page,context}=await fresh();
+  try{
+   const x=await page.evaluate(()=>mealInitiationHazard([{duration:5,event:true},{duration:7,event:false},{duration:15,event:true},{duration:20,event:false},{duration:25,event:true}],[0,10,20,30],1));
+   assert.ok(Math.abs(x[0].probability-20)<1e-9);assert.ok(Math.abs(x[1].probability-100/3)<1e-9);assert.equal(x[2].probability,100);
+   await page.locator('#loadSampleData').click();await page.waitForFunction(()=>files.length===40);
+   await page.locator('#betaTesting').click();await tab(page,'Meal Initiation');assert.ok(await page.locator('#initCoverage').isVisible());assert.equal(await page.locator('#initGap').count(),0);
+   for(const id of ['initOverall','initRMST'])assert.equal(await page.locator('#body .bandit-overview #'+id).count(),1);
+   for(const id of ['initEarly','initMealFree','initSize'])assert.equal(await page.locator('#body .bandit-metrics #'+id).count(),1);
+   const agreement=await page.evaluate(()=>{const fs=analyzed(),cohort=mealInitiationCohort(fs),other=correlationMetricRows(fs);return cohort.edges.at(-1)===90&&cohort.records.every(o=>Object.keys(correlationExtraLabels).filter(k=>k.startsWith('Meal_init_')).every(k=>Object.is(o.v[k],other.find(r=>r.f===o.f).v[k])))});assert.ok(agreement);
+   const checks=await page.evaluate(()=>{const all=(duration,event)=>Array.from({length:10},()=>({duration,event,size:3}));const a=mealInitiationMetrics(all(130,false)),b=mealInitiationMetrics(all(12,true)),c=mealInitiationMetrics(all(20,false));return [a.Meal_init_early_pct,a.Meal_init_rmst_90_min,a.Meal_init_meal_free_60_pct,b.Meal_init_rmst_90_min,b.Meal_init_meal_free_60_pct,Number.isNaN(c.Meal_init_rmst_90_min),Number.isNaN(mealInitiationSurvival(all(130,false).slice(0,4),90).rmst)]});assert.deepEqual(checks,[0,89,100,11,0,true,true]);
+  }finally{await context.close()}
+ });
+ await check('Mobile recording inspector',async()=>{
+  const {page,context,errors}=await fresh(390,844);
+  try{
+   await page.locator('#loadSampleData').click();await page.waitForFunction(()=>files.length===40);
+   await page.evaluate(()=>inspectRecordingPoint(files[0].name));
+   assert.ok(await page.locator('#recordingInspector').isVisible());
+   await page.waitForSelector('#recordingInspectorPlot .js-plotly-plot');
+   const bounds=await page.locator('#recordingInspector').boundingBox();assert.ok(bounds.width<=390);
+   await page.screenshot({path:'test-results/mobile-inspector.png'});
+   assert.deepEqual(errors,[]);
+  }finally{await context.close()}
+ });
+}finally{
+ await browser.close();
+ await writeFile('test-results/browser-summary.json',JSON.stringify(results,null,2));
+}
+if(failures.length)process.exitCode=1;

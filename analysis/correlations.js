@@ -13,7 +13,7 @@ function correlationMatrix(fs,preserveSelection=false){
  if(!preserveSelection)correlationSelectedPair=null;
  const rows=correlationMetricRows(fs).map(r=>({...r,g:group(r.f,gx),h:group(r.f,gh)})),available=new Set([...allNames(),...Object.keys(correlationExtraLabels)]),ms=picked.filter(m=>available.has(m)&&rows.some(r=>finite(r.v[m]))),groups=uniqueGroups(fs,gx),hues=uniqueGroups(fs,gh);
  $('summary').textContent=fs.length+' recordings retained';
- const body=$('body'),retainedPreview=body.querySelector('#corrPreview');if(retainedPreview)retainedPreview.remove();body.innerHTML='<div class="actions"><label><input type="radio" name="corrMode" value="pooled" '+(correlationMode==='pooled'?'checked':'')+'> Pooled</label> <label><input type="radio" name="corrMode" value="separate" '+(correlationMode==='separate'?'checked':'')+'> Separate groups</label></div><div id="corrContent"></div>';
+ const body=$('body'),retainedPreview=body.querySelector('#corrPreview');if(retainedPreview)retainedPreview.remove();body.innerHTML='<p class="stats-compact-note">Correlations assume independent recordings; p-values are uncorrected.'+(new Set(fs.map(f=>String(f.meta.Mouse_ID||f.meta.id||'').trim()).filter(Boolean)).size<fs.filter(f=>String(f.meta.Mouse_ID||f.meta.id||'').trim()).length?' Repeated Mouse_IDs detected.':'')+'</p><div class="actions"><label><input type="radio" name="corrMode" value="pooled" '+(correlationMode==='pooled'?'checked':'')+'> Pooled</label> <label><input type="radio" name="corrMode" value="separate" '+(correlationMode==='separate'?'checked':'')+'> Separate groups</label></div><div id="corrContent"></div>';
  body.querySelectorAll('[name="corrMode"]').forEach(el=>el.onchange=()=>{correlationMode=el.value;body.querySelectorAll('.js-plotly-plot').forEach(el=>{if(el.id!=='corrDetail')Plotly.purge(el)});correlationMatrix(fs,true)});
  const content=$('corrContent');if(ms.length<2){if(retainedPreview?.querySelector('#corrDetail')?._fullLayout)Plotly.purge(retainedPreview.querySelector('#corrDetail'));content.textContent='Select at least two metrics.';return}
  const separate=correlationMode==='separate',sets=separate?groups.map(g=>({name:g,rows:rows.filter(r=>r.g===g)})):[{name:'Pooled',rows}],pairs=new Map(),tests=[];
@@ -24,7 +24,7 @@ function correlationMatrix(fs,preserveSelection=false){
  const signed=o=>o.fit?Math.sign(o.fit.slope)*Math.sqrt(o.fit.r2):null;
  function preview(id,p,large=false){
   const {a,b,valid,fits}=p,traces=[];
-  for(const g of groups)for(const [k,h] of hues.entries()){const v=valid.filter(r=>r.g===g&&r.h===h);if(v.length)traces.push({type:'scatter',mode:'markers',x:v.map(r=>r.v[a]),y:v.map(r=>r.v[b]),text:v.map(r=>esc(r.f.name)),name:esc(g+(gh?' | '+h:'')),marker:{color:color(g),symbol:['circle','x','diamond','square'][k%4],size:7,opacity:.6},showlegend:large})}
+  for(const g of groups)for(const [k,h] of hues.entries()){const v=valid.filter(r=>r.g===g&&r.h===h);if(v.length)traces.push({type:'scatter',mode:'markers',x:v.map(r=>r.v[a]),y:v.map(r=>r.v[b]),text:v.map(r=>esc(r.f.name)),customdata:v.map(r=>({fedRecording:r.f.name})),name:esc(g+(gh?' | '+h:'')),marker:{color:color(g),symbol:['circle','x','diamond','square'][k%4],size:7,opacity:.6},showlegend:large})}
   for(const o of fits){if(!o.fit)continue;const lo=o.x.reduce((a,b)=>Math.min(a,b),Infinity),hi=o.x.reduce((a,b)=>Math.max(a,b),-Infinity);traces.push({type:'scatter',mode:'lines',x:[lo,hi],y:[lo,hi].map(x=>o.fit.intercept+o.fit.slope*x),line:{color:separate?color(o.name):'#454545',width:2},name:esc(o.name)+' fit',showlegend:false})}
   if(large){
    // Explicit bin counts: the bundled Plotly build supports bar traces.
@@ -58,7 +58,7 @@ function correlationMatrix(fs,preserveSelection=false){
  sets.forEach((s,k)=>{
   const el=$('corrHeat'+k),wrap=document.createElement('div');wrap.className='corr-heat-scroll';
   const table=document.createElement('table');table.className='corr-heat-table';table.setAttribute('aria-label',s.name+' Pearson correlation matrix');
-  const foot=table.createTFoot().insertRow();foot.append(document.createElement('th'));labels.forEach(label=>{const th=document.createElement('th');th.scope='col';th.textContent=label;foot.append(th)});
+  const foot=table.createTFoot().insertRow();foot.append(document.createElement('th'));labels.forEach(label=>{const th=document.createElement('th');th.scope='col';th.title=label;const span=document.createElement('span');span.textContent=label;th.append(span);foot.append(th)});
   const legend=document.createElement('div');legend.className='corr-heat-legend';legend.innerHTML='<span>−1</span><span class="corr-heat-gradient"></span><span>+1</span><span> Pearson r</span>';
   const tbody=table.createTBody();
   labels.forEach((label,i)=>{const tr=tbody.insertRow(),th=document.createElement('th');th.scope='row';th.textContent=label;tr.append(th);labels.forEach((_,j)=>{
@@ -67,7 +67,10 @@ function correlationMatrix(fs,preserveSelection=false){
    const o=pairs.get(Math.max(i,j)+','+Math.min(i,j)).fits[k],v=signed(o),b=document.createElement('button');b.type='button';b.className='corr-heat-cell'+(v===null?' corr-heat-missing':'');b.textContent=v===null?'NA':v.toFixed(2);if(v!==null){b.style.background=cellColor(v);b.style.color=Math.abs(v)>.68?'#fff':'#182333'}
    const detail=labels[i]+' / '+labels[j]+' · '+s.name+' · r='+(v===null?'NA':v.toFixed(3))+' · n='+o.n+' · p '+fmt(o.fit?.p);b.title=detail;b.setAttribute('aria-label',detail);b.setAttribute('aria-pressed','false');b.dataset.pair=Math.max(i,j)+','+Math.min(i,j);b.onclick=()=>openCell(i,j);td.append(b);
   })});
+  const cols=document.createElement('colgroup');for(let j=0;j<=ms.length;j++)cols.append(document.createElement('col'));table.prepend(cols);
   wrap.append(table);el.append(wrap);if(ms.length<3)el.append(legend);
+  const resize=()=>{const w=wrap.clientWidth;if(!w)return;const labelWidth=Math.min(170,Math.max(75,w*.24)),cell=Math.max(1,(w-labelWidth-2*(ms.length+2))/ms.length),height=Math.max(5,Math.min(36,cell,Math.floor(520/ms.length)));cols.firstChild.style.width=labelWidth+'px';table.style.setProperty('--corr-cell-height',height+'px');table.style.setProperty('--corr-label-font',Math.max(7,Math.min(11,height*.65))+'px');table.classList.toggle('corr-hide-values',cell<39||height<17);table.classList.toggle('corr-compact-labels',cell<55);};
+  resize();const observer=new ResizeObserver(()=>{if(!wrap.isConnected){observer.disconnect();return}resize()});observer.observe(wrap);
  });
  const selected=correlationSelectedPair?.map(m=>ms.indexOf(m));
  if(selected&&selected.every(i=>i>=0)&&selected[0]!==selected[1])openCell(...selected);

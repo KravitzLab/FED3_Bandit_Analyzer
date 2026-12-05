@@ -19,31 +19,16 @@ function computePCA(matrix){
  return {components,scores};
 }
 function pcaView(fs){
- const requested=uniq(picked.filter(m=>allNames().includes(m))),recordings=fs.map(f=>({id:f.name,mouseID:f.meta.Mouse_ID||f.meta.id||'',g:group(f,gx),h:group(f,gh),v:summary(f)}));
- const omitted=requested.filter(m=>{const v=recordings.map(o=>o.v[m]).filter(finite);return v.length<2||v.every(x=>x===v[0])});
- let ms=requested.filter(m=>!omitted.includes(m)),valid=[];
- // Remove constants introduced by complete-case filtering, then recompute eligibility.
- while(ms.length>=2){
-  valid=recordings.filter(o=>ms.every(m=>finite(o.v[m])));
-  if(valid.length<3)break;
-  const constant=ms.filter(m=>valid.every(o=>o.v[m]===valid[0].v[m]));
-  if(!constant.length)break;
-  omitted.push(...constant);ms=ms.filter(m=>!constant.includes(m));
- }
- const notes=[];
- if(omitted.length)notes.push('Omitted unavailable or constant metrics: '+omitted.map(axisLabel).join(', '));
- if(recordings.length>valid.length&&ms.length>=2)notes.push((recordings.length-valid.length)+' recordings omitted for missing selected metrics');
- $('summary').textContent='PCA · '+valid.length+' of '+recordings.length+' recordings · '+ms.length+' metrics';
- $('metricsCSV').style.display='none';
- const noteHtml=notes.length?'<p class="pca-warning">'+esc(notes.join(' · '))+'</p>':'';
- if(ms.length<2||valid.length<3){$('body').innerHTML='<p>PCA requires at least 3 recordings with complete data and 2 nonconstant selected metrics.</p>'+noteHtml;return}
- let result;
- try{result=computePCA(valid.map(o=>ms.map(m=>o.v[m])))}catch(e){$('body').innerHTML='<p>'+esc(e.message)+'</p>'+noteHtml;return}
+ const requested=uniq(picked.filter(m=>[...allNames(),...Object.keys(correlationExtraLabels)].includes(m))),recordings=correlationMetricRows(fs).map(({f,v})=>({id:f.name,mouseID:f.meta.Mouse_ID||f.meta.id||'',g:group(f,gx),h:group(f,gh),v}));
+ const {keys:ms,rows:valid,result,dropped}=crossPCASelection(recordings,requested);
+ const noteHtml=dropped.length?'<details class="pca-warning"><summary>'+dropped.length+' selected metrics omitted to enable complete-case PCA</summary><p>'+esc(dropped.map(axisLabel).join(', '))+'</p></details>':'';
+ $('summary').textContent='PCA · '+valid.length+' of '+recordings.length+' recordings · '+ms.length+' metrics';$('metricsCSV').style.display='none';
+ if(!result){$('body').innerHTML='<p>PCA requires at least three complete recordings and two independent, nonconstant metrics.</p>'+noteHtml;return}
  $('body').innerHTML='<p class="pca-method">Z-scored metrics; complete-case PCA.  Loadings ranked by combined PC1/PC2 squared coefficient.</p>'+noteHtml+'<div class="pca-grid"><div>'+plotDiv('pcaScores')+'</div><div>'+plotDiv('pcaLoadings')+'</div></div><div class="actions"><button id="pcaScoresCSV">Download PCA scores CSV</button><button id="pcaLoadingsCSV">Download PCA loadings CSV</button></div>';
  const {components,scores}=result,labels=components.map((c,i)=>'PC'+(i+1)+' ('+c.variance.toFixed(1)+'%)'),groups=uniq(valid.map(o=>o.g)),hues=uniq(valid.map(o=>o.h)),traces=[];
  for(const g of groups)for(const h of hues){
   const ids=valid.map((o,i)=>o.g===g&&o.h===h?i:-1).filter(i=>i>=0);if(!ids.length)continue;
-  traces.push({type:'scatter',mode:'markers',name:esc(g+(gh?' · '+h:''))+' (n='+ids.length+')',x:ids.map(i=>scores[i][0]),y:ids.map(i=>scores[i][1]),text:ids.map(i=>esc(valid[i].id)),marker:{color:color(g),symbol:['circle','x','diamond','square','triangle-up','cross'][hues.indexOf(h)%6],size:9,opacity:.75},hovertemplate:'%{text}<br>PC1: %{x:.3f}<br>PC2: %{y:.3f}<extra>%{fullData.name}</extra>'});
+  traces.push({type:'scatter',mode:'markers',name:esc(g+(gh?' · '+h:''))+' (n='+ids.length+')',x:ids.map(i=>scores[i][0]),y:ids.map(i=>scores[i][1]),text:ids.map(i=>esc(valid[i].id)),customdata:ids.map(i=>({fedRecording:valid[i].id})),marker:{color:color(g),symbol:['circle','x','diamond','square','triangle-up','cross'][hues.indexOf(h)%6],size:9,opacity:.75},hovertemplate:'%{text}<br>PC1: %{x:.3f}<br>PC2: %{y:.3f}<extra>%{fullData.name}</extra>'});
  }
  $('pcaScores').dataset.helpMetric='PCA_PC2';$('pcaScores').dataset.helpXMetric='PCA_PC1';
  plot('pcaScores',traces,labels[0],labels[1],{height:400,margin:{l:65,r:15,t:38,b:55},legend:{orientation:'h',x:0,y:1.08,yanchor:'bottom'},xaxis:{title:labels[0],showgrid:false,zeroline:true,automargin:true},yaxis:{title:labels[1],showgrid:false,zeroline:true,automargin:true}});

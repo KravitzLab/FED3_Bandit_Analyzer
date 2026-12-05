@@ -9,6 +9,13 @@ function runScientificValidation(){
  };
  try{
   Object.assign(slice,sliceDefaults,{syncMode:'None',omitInitialBlock:false,omitFinalBlock:false});Object.assign(qc,qcDefaults);mealGap=60;mealMinimum=2;
+  test('Default filters keep incomplete blocks',[false,false],()=>[sliceDefaults.omitInitialBlock,sliceDefaults.omitFinalBlock]);
+  test('Group-adjusted Discovery applies its minimum after dropping singleton groups',[0,4,true,20],()=>{
+   const rows=[...Array.from({length:20},(_,i)=>({group:i<4?'G'+(i>>1):'G'+i,v:{x:i,y:i}})),{group:'G4',v:{x:20}}];
+   const d={rows},metrics=['x','y'],run=(min,within)=>discoveryPairs(d,metrics,{min,within});
+   const p=run(4,true)[0];
+   return [run(20,true).length,p?.rows.length,p?.r===1,run(20,false)[0]?.rows.length];
+  });
   test('Timestamp parser',T,()=>time('01:01:2025 18:00:00'));
   test('Invalid calendar date rejected',true,()=>!finite(time('02:30:2025 18:00:00')));
   test('Folder import retains nested CSVs only',2,()=>folderRecordingFiles([{name:'a.csv',webkitRelativePath:'root/a.csv'},{name:'B.CSV',webkitRelativePath:'root/sub/B.CSV'},{name:'notes.txt',webkitRelativePath:'root/notes.txt'},{name:'hidden.csv',webkitRelativePath:'root/__MACOSX/hidden.csv'}]).length);
@@ -31,6 +38,18 @@ function runScientificValidation(){
   test('Circadian start alignment',24,()=> (alignedBounds(aligned).start-T)/H);
   slice.timeEdge='Last';test('Circadian end alignment',48,()=> (alignedBounds(aligned).end-T)/H);
   test('End-aligned 24h interval',[25],()=>sliceRows(aligned).filter(choice).map(r=>(r.t-T)/H));
+  test('Filtered metrics recalculate for every recording in either order',[[2,3],[3,2]],()=>{
+   const oldFiles=files,oldProtocol=selectedProtocol,oldSlice={...slice};
+   try{
+    Object.assign(slice,{mode:'Time',syncMode:'None',timeEdge:'First',timeN:12});
+    const make=(n,name)=>{const f={...rec([row(0,'Startup'),...Array.from({length:n},(_,i)=>row(i+1,'Pellet')),row(18,'Pellet'),row(24,'Status')],name),meta:{Session_type:'Free_feed'},sessionType:'Free_feed'};calc(f);return f};
+    files=[make(2,'FEDViz validation filter A.csv'),make(3,'FEDViz validation filter B.csv')];selectedProtocol='FREE_FEED';
+    const totals=()=>analyzed().map(f=>f.m.Total_pellets),first=totals();
+    // Use fresh records so a prior metrics cache cannot mask an order-dependent failure.
+    files=[make(3,'FEDViz validation filter B.csv'),make(2,'FEDViz validation filter A.csv')];
+    return [first,totals()];
+   }finally{files=oldFiles;selectedProtocol=oldProtocol;Object.assign(slice,oldSlice)}
+  });
   const dt=1/120,dailyRec=(rows)=>({...rec(rows),meta:{Session_type:'FR1'},sessionType:'FR1'});
   const dailyFixture=dailyRec([row(-dt,'Status'),...[dt,6,12,18,24-dt].map(h=>row(h,'Pellet')),row(24+dt,'Status')]);
   Object.assign(slice,{mode:'All data',syncMode:'ClockTime',syncMinute:1080});
@@ -80,6 +99,7 @@ function runScientificValidation(){
   test('Bandit terminal block is not assumed complete',0,()=>{const a=[row(0,'Left',{bpc:0}),row(1,'Left',{bpc:20})];return trimIncompleteBlocks(rec(a),a,true,true).length});
   test('Metadata literal regex punctuation matches',1,()=>keyMatches({name:'mouse.A+1.csv',meta:{}},[{Mouse_ID:'A+1'}],[]).length);
   test('Incomplete block controls can both be disabled',true,()=>trimIncompleteBlocks(rec(prRows),prRows,false,false)===prRows);
+  test('PR analysis label follows session type',['PRExp','PR1','PR'],()=>{const make=s=>({...rec(prRows),meta:{Session_type:s},sessionType:s});return [analysisProtocolLabel('PR1',[make('PRexp')]),analysisProtocolLabel('PR1',[make('PR1')]),analysisProtocolLabel('PR1',[make('PRexp'),make('PR1')])]});
   test('PR session aliases route to PR1',true,()=>['PRexp','PR1','PR','ProgRev',' preXP '].every(s=>{const f={...rec(prRows),meta:{Session_type:s},sessionType:s};return isPR1(f)&&recordingProtocol(f)==='PR1'&&minimumSwitches(f)===0}));
   test('PR session aliases do not match unrelated tasks',false,()=>['FR1','Bandit100','PR2'].some(isPRSession));
   test('PR1 excludes unfinished final run',2,()=>prMetrics(prRows).MaxBreakPoint);
@@ -105,6 +125,9 @@ function runScientificValidation(){
   test('PCA constant metric rejected',true,()=>{try{computePCA([[1,2],[1,3],[1,4]]);return false}catch{return true}});
   test('PCA collinear components rejected',true,()=>{try{computePCA([[1,2],[2,4],[3,6]]);return false}catch{return true}});
   test('Meal no pellets undefined fraction',true,()=>Number.isNaN(mealData(rec([row(0)])).metrics.Meal_pct_outside));
+  test('Absolute satiety four categories',[3,3,3,3],()=>{const pairs=[2,3,4,5].flatMap(size=>Array.from({length:3},()=>({size,gap:10})));return mealSatietyFit(pairs).counts});
+  test('Absolute satiety requires all four bins',true,()=>Number.isNaN(mealSatietyFit([{size:2,gap:10}]).index));
+  test('Meal initiation fixed one-minute gap',[60,1,89],()=>[mealInitiationGap,mealInitiationCohort([]).edges[0],mealInitiationSurvival(Array.from({length:5},()=>({duration:100,event:false})),90).rmst]);
   test('Meal cutoff separates events',[0,2],()=>{const m=mealData(rec([row(0,'Pellet'),row(60/3600,'Pellet')])).metrics;return [m.Meal_count,m.Meal_pellets_outside]});
   test('Meal segment boundary separates events',0,()=>mealData(rec([row(0,'Pellet',{concat:'a'}),row(1/3600,'Pellet',{concat:'b'})])).metrics.Meal_count);
   test('VIZ version matches displayed release',true,()=>sessionSnapshot().appVersion===document.querySelector('.app-version').textContent.trim().replace(/^v\.?/i,''));
@@ -136,7 +159,18 @@ function runScientificValidation(){
   test('Bandit schedules distinguished','Bandit 80/20',()=>banditSchedule(rec([row(0,'Left',{pl:80,pr:20}),row(1,'Right',{pl:20,pr:80})])));
   test('Bandit mixed schedule flagged',true,()=>banditSchedule(rec([row(0,'Left',{pl:80,pr:20}),row(1,'Right',{pl:0,pr:100})])).startsWith('Bandit mixed'));
   test('Pre-reversal accuracy excludes final choice',0,()=>behavior([...Array.from({length:10},(_,i)=>row(i/3600,'Right')) ,row(10/3600),...Array.from({length:11},(_,i)=>row((11+i)/3600,'Right',{rich:'Right'}))]).PeakAccuracy);
-  test('Welch reference equal sample variance','Welch t-test · p = 0.0705',()=>barTest([[1,2,3],[3,4,5]]).label);
+  test('Mouse aggregation excludes conflicting groups and averages repeats',[3,7],()=>mouseStatsPoints([{mouse:'A',y:2,f:['x','']},{mouse:'A',y:4,f:['x','']},{mouse:'B',y:7,f:['y','']},{mouse:'C',y:1,f:['x','']},{mouse:'C',y:2,f:['y','']}]).map(p=>p.y));
+  test('FR1 side metrics are registered',true,()=>corePlotMetrics.has('Left_Poke')&&corePlotMetrics.has('Right_Poke'));
+  test('BEAM cosinor reference',[10,6,6],()=>{const f=beamCosFit(Array.from({length:24},(_,h)=>10+3*Math.cos((h-6)*Math.PI/12)));return [f.mesor,f.range,f.peak].map(x=>Math.round(x))});
+  test('Learning common window with unequal recordings',[300,20,300,500,false],()=>{const old=learningBinTrials,oldG=gx,oldH=gh;try{learningBinTrials=100;gx='Group';gh='';const make=(acc,name)=>rec(acc.flatMap((p,i)=>Array.from({length:100},(_,j)=>row((i*100+j)/3600,j<p*100?'Left':'Right'))),name);const {records}=learningCohortRecords([make([.4,.6,.8,.6,.4],'long.csv'),make([.5,.6,.7],'medium.csv'),make([.5,.5],'short.csv')]);const v=records[0].v;return [v.Learning_common_trials,Math.round(v.Learning_index_pp_per_100_trials),v.Learning_progress_bins*100,v.Learning_valid_trials,records[2].v.Learning_included]}finally{learningBinTrials=old;gx=oldG;gh=oldH}});
+  test('FR1 and PR1 accuracy learning slope',[20,20],()=>{const old=learningBinTrials,oldG=gx,oldH=gh;try{learningBinTrials=100;gx='Group';gh='';return ['FR1','PR1'].map(mode=>{const fs=[0,1].map(i=>({...rec([.4,.6,.8].flatMap((p,b)=>Array.from({length:100},(_,j)=>({...row((b*100+j)/3600,j<p*100?'Left':'Right'),rich:'Left'}))),mode+i+'.csv'),sessionType:mode,meta:{Session_type:mode},baseMeta:{Session_type:mode}}));return Math.round(instrumentalLearningRecords(fs,mode,100).records[0].v.Learning_index_pp_per_100_pokes)})}finally{learningBinTrials=old;gx=oldG;gh=oldH}});
+  test('BEAM concatenation preserves gaps, provenance and mouse weighting', [1,3,4,2,0.433333],()=>{const make=(name,t,a)=>({name,sessionType:'BEAM',meta:{Mouse_ID:'M1',Group:'A'},rows:t.map((h,i)=>({t:T+h*H,e:'BEAM',activity:a[i]}))});const x=beamMouseCohort([make('b.csv',[4],[.6]),make('a.csv',[0,1],[.2,.4])],'Group','').recordings;return [x.length,x[0].rows.length,(x[0].rows.at(-1).t-x[0].rows[0].t)/H,x[0].beamSources.length,+x[0].m.BEAM_activity_mean.toFixed(6)]});
+  test('BEAM exact overlapping samples deduplicated, conflicting overlap rejected',[2,1,0,0],()=>{const make=(name,rows,Group='A')=>({name,sessionType:'BEAM',meta:{Mouse_ID:'M2',Group},rows:rows.map(([h,activity])=>({t:T+h*H,e:'BEAM',activity}))});const a=make('a',[[0,.2],[1,.3]]),b=make('b',[[1,.3]]),x=beamMouseCohort([a,b],'Group','').recordings[0];return [x.rows.length,x.beamDuplicateSamples,beamMouseCohort([a,make('c',[[1,.8]])],'Group','').recordings.length,beamMouseCohort([a,make('d',[[2,.4]],'B')],'Group','').recordings.length]});
+  test('BEAM inferred mouse ID is not merged',0,()=>beamMouseCohort([{name:'a',meta:{Mouse_ID:'guess'},generatedMouseID:'guess',rows:[{t:T,activity:.5}]}],'Group','').recordings.length);
+  test('Duration histogram always has at least two visible ticks',true,()=>[[2.1,3.7,2],[2.91,3.04,1],[0,.4,12],[30,100,24],[0,10,1]].every(([lo,hi,step])=>{const ticks=durationHistogramTicks(lo,hi,step);return ticks.length>=2&&ticks.every(t=>t>=lo-1e-9&&t<=hi+1e-9)}));
+  test('BEAM invalid activity fraction rejected',true,()=>!finite(beamFraction(101))&&beamFraction(.5)===.5);
+  test('Generated mouse ID provenance round trip','mouse1',()=>restoredGeneratedMouseID({name:'mouse1.csv',baseMeta:{}},{meta:{Mouse_ID:'mouse1'},generatedMouseID:'mouse1'}));
+  test('Welch reference equal sample variance',0.070483996910,()=>barTest([[1,2,3],[3,4,5]]).p,1e-7);
   test('One-way ANOVA reference F',12,()=>modelStats([1,2,3,3,4,5,5,6,7].map((y,i)=>({y,f:[String(Math.floor(i/3))]})),['Group'])[0].F,1e-7);
  }finally{Object.assign(slice,snapshot.slice);Object.assign(qc,snapshot.qc);mealGap=snapshot.gap;mealMinimum=snapshot.minimum;logs.splice(0,logs.length,...snapshot.logs)}
  return results;
