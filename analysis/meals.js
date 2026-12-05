@@ -96,55 +96,75 @@ function mealInitiationSlope(bins,lo,hi){
  const den=x.reduce((s,v)=>s+(v-mx)**2,0);
  return den>0?x.reduce((s,v,i)=>s+(v-mx)*(y[i]-my),0)/den:NaN;
 }
-function mealInitiationMetrics(intervals,commonLimit=90){
- const bins=mealInitiationMetricBins(intervals),end=Math.min(90,10*Math.floor(commonLimit/10));
- const window=(lo,hi)=>{const a=bins.filter(b=>b.lo>=lo&&b.hi<=hi);return a.length===(hi-lo)/10&&a.every(b=>finite(b.probability))?mean(a.map(b=>b.probability)):NaN};
- const early=window(10,30),middle=window(40,80),suppEnd=Math.min(60,end);
- return {Meal_init_early_pct:early,Meal_init_trough_pct:middle,Meal_init_suppression_slope_pp_per_10min:mealInitiationSlope(bins,10,suppEnd),Meal_init_recovery_slope_pp_per_10min:mealInitiationSlope(bins,60,end),Meal_init_suppression_fit_start_min:10,Meal_init_suppression_fit_end_min:suppEnd>=40?suppEnd:NaN,Meal_init_recovery_fit_start_min:60,Meal_init_recovery_fit_end_min:end>=90?end:NaN,Meal_init_intervals:intervals.length};
+// Fixed-horizon Kaplan–Meier survival and restricted mean, conditional on reaching 2 min.
+function mealInitiationSurvival(intervals,tau,minRisk=5){
+ const a=intervals.filter(o=>finite(o.duration)&&o.duration>=2).sort((a,b)=>a.duration-b.duration);
+ if(a.length<minRisk||tau<2)return {survival:NaN,rmst:NaN};
+ let risk=a.length,s=1,area=0,last=2,j=0;
+ while(j<a.length&&a[j].duration<tau){
+  const time=a[j].duration;area+=s*(time-last);last=time;
+  let d=0,c=0;while(j<a.length&&a[j].duration===time){if(a[j++].event)d++;else c++}
+  s*=1-d/risk;risk-=d+c;
+  if(!risk&&s>0)return {survival:NaN,rmst:NaN};
+ }
+ return {survival:s,rmst:area+s*(tau-last)};
 }
-// Retain only the contiguous prefix for which every seconds-eligible recording contributes.
-function mealInitiationFullCoverage(records){
- if(!records.length)return 0;
- const n=records[0].bins.length;
- let i=0;while(i<n&&records.every(o=>finite(o.bins[i]?.probability)))i++;
- return i;
+function mealInitiationMetrics(intervals){
+ const early=mealInitiationHazard(intervals,[10,20,30]),s60=mealInitiationSurvival(intervals,60),s90=mealInitiationSurvival(intervals,90);
+ return {Meal_init_early_pct:early.every(b=>finite(b.probability))?mean(early.map(b=>b.probability)):NaN,Meal_init_meal_free_60_pct:100*s60.survival,Meal_init_rmst_90_min:s90.rmst,Meal_init_mean_size:intervals.length?mean(intervals.map(o=>o.size).filter(finite)):NaN,Meal_init_intervals:intervals.length,Meal_init_risk_80:intervals.filter(o=>o.duration>=80).length};
 }
 const mealInitiationIntervalCache=new WeakMap();
 function mealInitiationCohort(fs){
- const edges=[mealInitiationGap/60,10,20,30,40,50,60,70,80,90];
+ const edges=[2,10,20,30,40,50,60,70,80,90];
  const records=fs.filter(f=>!isBeam(f)&&secondsOK(f)).map(f=>{
   let intervals=mealInitiationIntervalCache.get(f.rows);
   if(!intervals){intervals=mealInitiationIntervals(f);mealInitiationIntervalCache.set(f.rows,intervals)}
-  return {f,intervals,bins:mealInitiationHazard(intervals,edges)};
+  return {f,intervals,bins:mealInitiationHazard(intervals,edges),v:mealInitiationMetrics(intervals)};
  });
- const fullCount=mealInitiationFullCoverage(records),limit=edges[fullCount],fixed=records.map(o=>({bins:mealInitiationMetricBins(o.intervals)})),fixedCount=mealInitiationFullCoverage(fixed),metricLimit=Math.min(limit,10+10*fixedCount);
- for(const o of records)o.v=mealInitiationMetrics(o.intervals,metricLimit);
- return {records,edges,fullCount,limit};
+ return {records,edges};
+}
+// Pooled conditional KM slope with delete-one-recording jackknife uncertainty.
+// Estimates are interval-weighted; no per-recording slope is exported.
+function mealInitiationGroupSlope(records,lo,hi){
+ const a=records.filter(r=>r.intervals.length),n=a.length;
+ const estimate=rs=>mealInitiationSlope(mealInitiationMetricBins(rs.flatMap(r=>r.intervals)),lo,hi);
+ const value=estimate(a);
+ if(n<3||!finite(value))return {value:NaN,se:NaN,n};
+ const leave=a.map((_,i)=>estimate(a.filter((_,j)=>j!==i)));
+ if(!leave.every(finite))return {value,se:NaN,n};
+ const mu=mean(leave),se=Math.sqrt((n-1)/n*leave.reduce((s,v)=>s+(v-mu)**2,0));
+ return {value,se,n};
 }
 function mealInitiationView(fs){
- const good=fs.filter(secondsOK);
+ const {records,edges}=mealInitiationCohort(fs),good=fs.filter(f=>!isBeam(f)&&secondsOK(f));
  $('summary').textContent=good.length+' of '+fs.length+' recordings have seconds-resolution timestamps';
- $('body').innerHTML='<h2>Meal initiation probability · Beta</h2><p>After a meal, how likely is a mouse to start another meal during the next time window?</p><p class="stats-compact-note">Meals: ≥2 pellets, separated by ≥2 min. Probability bins: 10 min. Maximum: 90 min (shortened to 100% recording coverage).</p><div id="initCoverage" class="stats-compact-note" role="status"></div><div class="actions"><button id="initCSV">Download curve CSV</button><button id="initMetricsCSV">Download summary metrics CSV</button></div><div class="bandit-overview">'+plotDiv('initOverall')+plotDiv('initEarly')+'</div><div class="dashboard-grid bandit-metrics">'+['initTrough','initSuppression','initRecovery'].map(id=>'<div class="mini-card">'+plotDiv(id)+'</div>').join('')+'</div><p class="stats-compact-note">Each point is one recording. Slopes use a common fully supported window; p-values are uncorrected.</p>'+'<details><summary>Methods and interpretation</summary><p>Uses a fixed 2-minute meal separation and minimum 2 pellets, independent of the Meals tab. Uses PelletTaken where available. The initial bin spans 2–10 minutes; subsequent bins span 10 minutes. Only meals with observed starts are used. Risk begins after the minimum intermeal gap; the next qualifying meal is the event, and the segment ending is right-censoring (minus the meal gap). Histories do not cross restarts, concatenation boundaries, backwards timestamps or gaps over eight hours. Isolated pellets are not meals.</p><p>Conditional Kaplan–Meier probabilities require at least five meals at risk per recording and bin and estimable follow-up. Group curves average recordings equally; shading is pointwise 95% t confidence intervals clipped to 0–100%. The curve and its CSV stop before the first bin missing any seconds-eligible recording. Slopes also stop at this limit, or earlier if any fixed 10-minute fitting bin lacks full coverage. Early and trough probabilities retain their fixed windows and individual eligibility rules.</p><p>Early initiation is mean probability from 10–30 minutes; the mid-interval probability is mean from 40–80 minutes. Suppression slope fits 10–60 minutes and recovery slope fits 60–90 minutes by ordinary least squares on fixed 10-minute bin midpoints. Both are shortened to the common coverage limit if necessary and require at least three consecutive fully supported bins. Slopes are percentage points per 10 minutes; negative values indicate decreasing initiation probability. Every component bin must be estimable; otherwise the metric is missing. These fixed windows are exploratory, motivated by the observed U-shaped curve, and do not establish physiological satiety. Unobserved downtime shorter than the gap threshold may bias estimates.</p></details>';
- function draw(){
-  const {records,edges,fullCount,limit}=mealInitiationCohort(fs),first=mealInitiationGap/60,step=mealInitiationBin,x=edges.slice(0,fullCount).map((lo,i)=>(lo+edges[i+1])/2),shown=records.map(o=>({...o,bins:o.bins.slice(0,fullCount)}));
-  const eligible=records.filter(o=>o.bins.some(b=>finite(b.probability))).length,exported=[],traces=[];
-  for(const o of shown)for(const b of o.bins)exported.push({filename:o.f.name,...o.f.meta,Window_start_min:b.lo,Window_end_min:b.hi,Meals_at_risk:b.risk,Meal_initiations:b.events,Censored:b.censored,Initiation_probability_pct:b.probability,Meal_gap_min:mealInitiationGap/60,Minimum_meal_pellets:mealInitiationMinimum});
-  for(const [idx,g] of dynamicsGroups(shown).entries()){
-   const samples=x.map((_,i)=>g.a.map(o=>o.bins[i].probability).filter(finite)),n=samples.map(a=>a.length);
-   const c=color(g.g),dash=['solid','dash','dot','dashdot'][gh?uniqueGroups(records.map(o=>o.f),gh).indexOf(g.h)%4:0];
-   if(!n.some(Boolean))continue;
-   const y=samples.map(a=>a.length?mean(a):null),ci=samples.map(a=>a.length>1?jStat.studentt.inv(.975,a.length-1)*dynamicsSD(a)/Math.sqrt(a.length):null),rgb=c.match(/^#([0-9a-f]{6})$/i),fill=rgb?'rgba('+[0,2,4].map(i=>parseInt(rgb[1].slice(i,i+2),16)).join(',')+',0.18)':'rgba(128,128,128,.18)';
-   for(const sign of [-1,1])traces.push({type:'scatter',mode:'lines',x,y:y.map((v,i)=>ci[i]===null?null:Math.max(0,Math.min(100,v+sign*ci[i]))),line:{width:0},showlegend:false,hoverinfo:'skip',connectgaps:false,...(sign===1?{fill:'tonexty',fillcolor:fill}:{})});
-   traces.push({type:'scatter',mode:'lines+markers',x,y,customdata:n,name:g.name+' (n='+Math.max(...n)+')',line:{color:c,dash},marker:{size:5},connectgaps:false});
-  }
-  if(fullCount&&traces.length)plot('initOverall',traces,'Minutes since meal ended','Initiation probability (%)',{height:360,margin:{l:65,r:15,t:40,b:55},legend:{orientation:'h',y:1.05},yaxis:{title:'Initiation probability (%)',range:[0,100]},xaxis:{title:'Minutes since meal ended',range:[0,limit]}});
-  else $('initOverall').textContent='No time window has 100% recording coverage. At least five meals at risk per recording are required.';
-  const metrics=[['initEarly','Meal_init_early_pct','Early initiation (10–30 min, %)'],['initTrough','Meal_init_trough_pct','Mid-interval probability (40–80 min, %)'],['initSuppression','Meal_init_suppression_slope_pp_per_10min','Suppression slope (pp / 10 min)'],['initRecovery','Meal_init_recovery_slope_pp_per_10min','Recovery slope (pp / 10 min)']];
-  for(const [id,key,label] of metrics){if(records.some(o=>finite(o.v[key])))dynamicsScalar(id,records,key,label,id==='initSuppression'||id==='initRecovery'?{shapes:[{type:'line',xref:'paper',x0:0,x1:1,y0:0,y1:0,line:{color:'#999',dash:'dash'}}]}:id==='initEarly'?{height:360}:{});else $(id).textContent=label+' — insufficient data';}
-  $('initCoverage').textContent=eligible+' of '+good.length+' recordings contribute to the curve · '+records.reduce((n,o)=>n+o.intervals.length,0)+' post-meal intervals · '+(fullCount?'100% coverage through '+String(limit)+' min':'No fully supported time window');
-  if(records.length){const v=records[0].v;$('initCoverage').textContent+=' · Slope windows: '+(finite(v.Meal_init_suppression_fit_end_min)?'10–'+v.Meal_init_suppression_fit_end_min+' min suppression':'suppression unavailable')+'; '+(finite(v.Meal_init_recovery_fit_end_min)?'60–'+v.Meal_init_recovery_fit_end_min+' min recovery':'recovery unavailable');}
-  $('initCSV').disabled=!fullCount;$('initCSV').onclick=()=>save('FEDViz_meal_initiation',exported);
-  $('initMetricsCSV').disabled=!records.length;$('initMetricsCSV').onclick=()=>save('FEDViz_meal_initiation_metrics',records.map(o=>({filename:o.f.name,...o.f.meta,...o.v,Meal_gap_min:mealInitiationGap/60,Minimum_meal_pellets:mealInitiationMinimum})));
+ $('body').innerHTML='<h2>Meal initiation probability · Beta</h2><p class="stats-compact-note">Meals: ≥2 pellets, separated by ≥2 min. Probability bins: 10 min (first: 2–10). Fixed 90-min horizon.</p><div id="initCoverage" class="stats-compact-note" role="status"></div><div class="actions"><button id="initCSV">Download curve CSV</button><button id="initMetricsCSV">Download summary metrics CSV</button></div><div class="bandit-overview">'+plotDiv('initOverall')+plotDiv('initRMST')+'</div><div class="dashboard-grid bandit-metrics">'+['initEarly','initMealFree','initSize'].map(id=>'<div class="mini-card">'+plotDiv(id)+'</div>').join('')+'</div><p class="stats-compact-note">Each point is one recording. Later curve bins may include fewer recordings; hover for support. Group comparisons are exploratory; p-values are uncorrected.</p><details><summary>Exploratory group slopes</summary><p class="stats-compact-note">Fixed windows: 10–60 and 60–90 min. Pooled interval-weighted conditional Kaplan–Meier slopes; 95% delete-one-recording jackknife t intervals. Not individual metrics.</p><div class="grid2">'+plotDiv('initSuppression')+plotDiv('initRecovery')+'</div></details><details><summary>Methods and interpretation</summary><p>Uses PelletTaken where available. Only meals with observed starts are used; the next qualifying meal is the event, and segment ending minus the meal gap is right-censoring. Histories do not cross restarts, concatenation boundaries, backwards timestamps or gaps over eight hours. Isolated pellets are not meals.</p><p>Curve bins require five meals at risk and estimable follow-up per recording. Curves average contributing recordings equally; pointwise 95% t intervals are descriptive. Early initiation averages the two conditional bins from 10–30 min. Meal-free probability at 60 min is Kaplan–Meier survival immediately before 60 min conditional on reaching 2 min. Restricted mean interval integrates survival from 2 to 90 min (0–88 min); both survival metrics require five initial intervals and observed support through the horizon or survival reaching zero. Mean meal size refers to meals contributing post-meal intervals. Unobserved downtime may bias estimates. These behavioral measures do not establish physiological satiety.</p></details>';
+ const x=edges.slice(0,-1).map((lo,i)=>(lo+edges[i+1])/2),exported=[],traces=[];
+ for(const o of records)for(const b of o.bins)exported.push({filename:o.f.name,...o.f.meta,Window_start_min:b.lo,Window_end_min:b.hi,Meals_at_risk:b.risk,Meal_initiations:b.events,Censored:b.censored,Initiation_probability_pct:b.probability,Meal_gap_min:2,Minimum_meal_pellets:2});
+ for(const g of dynamicsGroups(records)){
+  const supported=x.map((_,i)=>g.a.filter(o=>finite(o.bins[i].probability))),samples=supported.map((a,i)=>a.map(o=>o.bins[i].probability)),n=samples.map(a=>a.length);
+  if(!n.some(Boolean))continue;
+  const c=color(g.g),dash=['solid','dash','dot','dashdot'][gh?uniqueGroups(records.map(o=>o.f),gh).indexOf(g.h)%4:0],y=samples.map(a=>a.length?mean(a):null),ci=samples.map(a=>a.length>1?jStat.studentt.inv(.975,a.length-1)*dynamicsSD(a)/Math.sqrt(a.length):null),rgb=c.match(/^#([0-9a-f]{6})$/i),fill=rgb?'rgba('+[0,2,4].map(i=>parseInt(rgb[1].slice(i,i+2),16)).join(',')+',0.18)':'rgba(128,128,128,0.18)';
+  for(const sign of [-1,1])traces.push({type:'scatter',mode:'lines',x,y:y.map((v,i)=>ci[i]===null?null:Math.max(0,Math.min(100,v+sign*ci[i]))),line:{width:0},showlegend:false,hoverinfo:'skip',connectgaps:false,...(sign===1?{fill:'tonexty',fillcolor:fill}:{})});
+  traces.push({type:'scatter',mode:'lines+markers',x,y,customdata:supported.map((a,i)=>[a.length,g.a.length,a.reduce((s,o)=>s+o.bins[i].risk,0),edges[i],edges[i+1]]),name:g.name,line:{color:c,dash},marker:{size:5},connectgaps:false,hovertemplate:'%{customdata[3]}–%{customdata[4]} min<br>%{y:.2f}%<br>Recordings: %{customdata[0]}/%{customdata[1]}<br>Meals at risk: %{customdata[2]}<extra>%{fullData.name}</extra>'});
  }
- draw();
+ if(traces.length)plot('initOverall',traces,'Minutes since meal ended','Initiation probability (%)',{height:360,margin:{l:65,r:15,t:40,b:55},legend:{orientation:'h',y:1.05},yaxis:{title:'Initiation probability (%)',range:[0,100]},xaxis:{title:'Minutes since meal ended',range:[0,90]}});
+ else $('initOverall').textContent='Insufficient data: five meals at risk per recording and bin are required.';
+ for(const [id,key,label] of [['initRMST','Meal_init_rmst_90_min','Restricted mean interval (min)'],['initEarly','Meal_init_early_pct','Early initiation (10–30 min, %)'],['initMealFree','Meal_init_meal_free_60_pct','Meal-free at 60 min (%)'],['initSize','Meal_init_mean_size','Mean preceding meal size (pellets)']]){
+  if(records.some(o=>finite(o.v[key])))dynamicsScalar(id,records,key,label,id==='initRMST'?{height:360}:{});else $(id).textContent=label+' — insufficient data';
+ }
+ for(const [id,lo,hi] of [['initSuppression',10,60],['initRecovery',60,90]]){
+  const gs=dynamicsGroups(records),data=[];
+  for(const [i,g] of gs.entries()){
+   const r=mealInitiationGroupSlope(g.a,lo,hi);
+   if(!finite(r.value))continue;
+   const ci=finite(r.se)?jStat.studentt.inv(.975,r.n-1)*r.se:null;
+   data.push({type:'scatter',mode:'markers',x:[i],y:[r.value],marker:{color:color(g.g),size:10},error_y:{type:'data',array:[ci],visible:ci!==null},text:[g.name+' (n='+r.n+')'],hovertemplate:'%{text}<br>%{y:.3g}<extra></extra>',showlegend:false});
+  }
+  if(data.length)plot(id,data,'','Slope (pp / 10 min)',{height:280,xaxis:{tickmode:'array',tickvals:gs.map((_,i)=>i),ticktext:gs.map(g=>esc(g.name))},shapes:[{type:'line',xref:'paper',x0:0,x1:1,y0:0,y1:0,line:{color:'#999',dash:'dash'}}]});
+  else $(id).textContent='Insufficient pooled follow-up for '+lo+'–'+hi+' min slope';
+ }
+ $('initCoverage').textContent=records.filter(o=>o.bins.some(b=>finite(b.probability))).length+' of '+good.length+' recordings contribute to the curve · '+records.reduce((n,o)=>n+o.intervals.length,0)+' post-meal intervals · RMST: '+records.filter(o=>finite(o.v.Meal_init_rmst_90_min)).length+'/'+good.length+' recordings';
+ $('initCSV').disabled=!records.length;$('initCSV').onclick=()=>save('FEDViz_meal_initiation',exported);
+ $('initMetricsCSV').disabled=!records.length;$('initMetricsCSV').onclick=()=>save('FEDViz_meal_initiation_metrics',records.map(o=>({filename:o.f.name,...o.f.meta,...o.v,Meal_gap_min:2,Minimum_meal_pellets:2})));
 }
