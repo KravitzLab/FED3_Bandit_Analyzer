@@ -41,7 +41,7 @@
   const {max}=limits();m.royalStage='pause';m.royalPause=1.3;m.wait=0;m.flee=0;m.cooldown=8;
   m.dir=hit<m.x+33?-1:1;
   m.el.classList.remove('walking','sniffing','fleeing');m.el.classList.add('indignant');
-  const bubble=document.createElement('span');bubble.className='mouse-royal-bubble';bubble.textContent=['How dare you!','The audacity!','Excuse me?!'][Math.floor(Math.random()*3)];bubble.setAttribute('aria-hidden','true');m.el.append(bubble);m.bubble=bubble;m.bubbleTime=1.8;
+  const bubble=document.createElement('span');bubble.className='mouse-royal-bubble';bubble.innerHTML='<svg viewBox="0 0 20 9" width="20" height="9" aria-hidden="true"><path d="M1 2.5q1.5-3 3 0t3 0m2 0q1.5-3 3 0t3 0m2-1 1 2m-17 3q1.5-3 3 0t3 0m2 0q1.5-3 3 0t3 0m2-1 1 2" fill="none" stroke="currentColor" stroke-width=".8" stroke-linecap="round"/></svg>';bubble.setAttribute('aria-hidden','true');m.el.append(bubble);m.bubble=bubble;m.bubbleTime=1.8;
   const dir=-m.dir,dist=85+Math.random()*60;m.target=clamp(m.x+dir*dist,0,max);
   if(Math.abs(m.target-m.x)<30)m.target=clamp(m.x-dir*dist,0,max);
   draw(m);
