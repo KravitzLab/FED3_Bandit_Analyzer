@@ -124,8 +124,8 @@ function runScientificValidation(){
   test('PCA constant metric rejected',true,()=>{try{computePCA([[1,2],[1,3],[1,4]]);return false}catch{return true}});
   test('PCA collinear components rejected',true,()=>{try{computePCA([[1,2],[2,4],[3,6]]);return false}catch{return true}});
   test('Meal no pellets undefined fraction',true,()=>Number.isNaN(mealData(rec([row(0)])).metrics.Meal_pct_outside));
-  test('Relative satiety four categories',[3,3,3,3],()=>{const pairs=[8,9,10,12].flatMap(size=>Array.from({length:3},()=>({size,gap:10})));return mealSatietyFit(pairs,[Array(10)],'normalized').counts});
-  test('Relative satiety requires all four bins',true,()=>Number.isNaN(mealSatietyFit([{size:8,gap:10}],[Array(10)],'normalized').index));
+  test('Absolute satiety four categories',[3,3,3,3],()=>{const pairs=[2,3,4,5].flatMap(size=>Array.from({length:3},()=>({size,gap:10})));return mealSatietyFit(pairs).counts});
+  test('Absolute satiety requires all four bins',true,()=>Number.isNaN(mealSatietyFit([{size:2,gap:10}]).index));
   test('Meal initiation fixed one-minute gap',[60,1,89],()=>[mealInitiationGap,mealInitiationCohort([]).edges[0],mealInitiationSurvival(Array.from({length:5},()=>({duration:100,event:false})),90).rmst]);
   test('Meal cutoff separates events',[0,2],()=>{const m=mealData(rec([row(0,'Pellet'),row(60/3600,'Pellet')])).metrics;return [m.Meal_count,m.Meal_pellets_outside]});
   test('Meal segment boundary separates events',0,()=>mealData(rec([row(0,'Pellet',{concat:'a'}),row(1/3600,'Pellet',{concat:'b'})])).metrics.Meal_count);
