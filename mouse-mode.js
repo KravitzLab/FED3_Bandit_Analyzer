@@ -35,17 +35,16 @@
   }
  }
  function clearRoyal(m){
-  m.dropped?.remove();m.bubble?.remove();m.dropped=null;m.bubble=null;m.royalStage=null;if(m.crown)m.crown.style.display='';
+  m.bubble?.remove();m.bubble=null;m.royalStage=null;m.el.classList.remove('indignant','royal-stroll');
  }
- function dropCrown(m){
-  const {max,y}=limits();
-  m.dropX=clamp(m.x,0,max);m.royalStage='escape';
-  const dropped=document.createElementNS('http://www.w3.org/2000/svg','svg');
-  dropped.setAttribute('viewBox','44 0 20 17');dropped.setAttribute('class','mouse-dropped-crown');dropped.setAttribute('aria-hidden','true');
-  const crown=m.crown.cloneNode(true);crown.removeAttribute('transform');crown.removeAttribute('class');dropped.append(crown);
-  dropped.style.left=clamp(m.dropX+(m.dir===1?37:12),0,Math.max(0,header.clientWidth-20))+'px';dropped.style.top=Math.max(0,y-m.lane+23)+'px';
-  header.append(dropped);m.dropped=dropped;m.crown.style.display='none';
-  const bubble=document.createElement('span');bubble.className='mouse-royal-bubble';bubble.textContent=['Shit!','Damn it!','Bloody hell!'][Math.floor(Math.random()*3)];bubble.setAttribute('aria-hidden','true');m.el.append(bubble);m.bubble=bubble;m.bubbleTime=1.6;
+ function indignation(m,hit){
+  const {max}=limits();m.royalStage='pause';m.royalPause=1.3;m.wait=0;m.flee=0;m.cooldown=8;
+  m.dir=hit<m.x+33?-1:1;
+  m.el.classList.remove('walking','sniffing','fleeing');m.el.classList.add('indignant');
+  const bubble=document.createElement('span');bubble.className='mouse-royal-bubble';bubble.textContent=['How dare you!','The audacity!','Excuse me?!'][Math.floor(Math.random()*3)];bubble.setAttribute('aria-hidden','true');m.el.append(bubble);m.bubble=bubble;m.bubbleTime=1.8;
+  const dir=-m.dir,dist=85+Math.random()*60;m.target=clamp(m.x+dir*dist,0,max);
+  if(Math.abs(m.target-m.x)<30)m.target=clamp(m.x-dir*dist,0,max);
+  draw(m);
  }
  function flee(m,e){
   if(!enabled||reduced.matches||m.royalStage)return;
@@ -54,7 +53,7 @@
    for(const other of [encounter.a,encounter.b]){other.social=false;other.wait=0;other.cooldown=5;other.el.classList.remove('sniffing');next(other)}
   }
   encounters=encounters.filter(o=>o.a!==m&&o.b!==m);
-  if(m.crown)dropCrown(m);
+  if(m.crown){indignation(m,hit);return}
   m.wait=0;m.cooldown=5;m.flee=1.2;
   const dir=hit<m.x+33?1:-1,dist=110+Math.random()*100;
   m.target=clamp(m.x+dir*dist,0,max);
@@ -69,12 +68,14 @@
    m.flee=Math.max(0,(m.flee||0)-dt);m.el.classList.toggle('fleeing',m.flee>0);
    if(m.bubble){m.bubbleTime-=dt;if(m.bubbleTime<=0){m.bubble.remove();m.bubble=null}}
    if(m.royalStage){
-    const distance=m.target-m.x;
-    if(Math.abs(distance)<2){
-     if(m.royalStage==='escape'){m.royalStage='pause';m.royalPause=.55;m.el.classList.remove('walking','fleeing')}
-     else if(m.royalStage==='pause'){m.royalPause-=dt;if(m.royalPause<=0){m.royalStage='retrieve';m.target=clamp(m.dropX,0,limits().max);m.flee=0}}
-     else{clearRoyal(m);m.wait=.5;m.cooldown=4;m.el.classList.remove('walking','fleeing');next(m)}
-    }else{m.dir=distance>0?1:-1;m.x+=m.dir*Math.min(Math.abs(distance),m.speed*(m.royalStage==='escape'?5:2.5)*dt);m.el.classList.add('walking')}
+    if(m.royalStage==='pause'){
+     m.royalPause-=dt;
+     if(m.royalPause<=0){m.royalStage='stroll';m.el.classList.remove('indignant');m.el.classList.add('walking','royal-stroll')}
+    }else{
+     const distance=m.target-m.x;
+     if(Math.abs(distance)<2){clearRoyal(m);m.wait=.6;m.cooldown=4;m.el.classList.remove('walking');next(m)}
+     else{m.dir=distance>0?1:-1;m.x+=m.dir*Math.min(Math.abs(distance),m.speed*.55*dt);m.el.classList.add('walking')}
+    }
     draw(m);continue;
    }
    if(m.social){draw(m);continue}
@@ -131,5 +132,5 @@
  button.addEventListener('click',()=>set(!enabled));
  document.addEventListener('visibilitychange',resume);
  reduced.addEventListener('change',()=>{if(reduced.matches)for(const m of mice)clearRoyal(m);resume()});
- window.addEventListener('resize',()=>{if(enabled)for(const m of mice){m.target=clamp(m.target,0,limits().max);if(m.dropped){m.dropX=clamp(m.dropX,0,limits().max);m.dropped.style.left=clamp(m.dropX+24,0,Math.max(0,header.clientWidth-20))+'px';m.dropped.style.top=Math.max(0,limits().y-m.lane+23)+'px'}draw(m)}});
+ window.addEventListener('resize',()=>{if(enabled)for(const m of mice){m.target=clamp(m.target,0,limits().max);draw(m)}});
 })();
