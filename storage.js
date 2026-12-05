@@ -216,8 +216,8 @@ async function loadVizSession(file,row=null){
   if(Array.isArray(d.picked))picked=d.picked.filter(m=>typeof m==='string'&&allNames().includes(m));
   view=['Data Slicer','Data Selection','Quality Control','Analysis','Circadian','Daily Analysis','Meal analysis','Correlational analyses','PCA','Behavioral Variability','Learning','Stats'].includes(d.view)?(d.view==='Data Slicer'?'Data Selection':d.view):'Data Selection';page=d.page===2?2:d.page===1?1:0;
   if(['light','dark'].includes(d.theme)&&document.documentElement.dataset.theme!==d.theme)$('themeToggle').click();
-  savePreferences();await sessionLoadingStage('Rendering session…');render();await sessionLoadingStage('Saving local cache…');await rememberDataset();
- }catch(e){alert('Could not load session: '+e.message)}finally{datasetBusy=false;updateDatasetButtons();$('saveSession').disabled=!files.length;endSessionLoading()}
+  savePreferences();await sessionLoadingStage('Rendering session…');render();await sessionLoadingStage('Saving local cache…');await rememberDataset();return true;
+ }catch(e){alert('Could not load session: '+e.message);return false}finally{datasetBusy=false;updateDatasetButtons();$('saveSession').disabled=!files.length;endSessionLoading()}
 }
 
 
@@ -232,16 +232,32 @@ async function loadVizSession(file,row=null){
  async function sessionCacheEntries(){
   return datasetTransaction('readonly',(store,done)=>{const entries=[];const req=store.openCursor();req.onsuccess=()=>{const cursor=req.result;if(!cursor){done(entries);return}if(typeof cursor.key==='string'&&cursor.key.startsWith(sessionPrefix))entries.push(cursor.value);cursor.continue()}})
  }
+ // Keep access times separate from saved file modification times and session data.
+ const sessionAccessKey='named-session-access';
+ async function readSessionAccess(){return (await datasetTransaction('readonly',(store,done)=>{const req=store.get(sessionAccessKey);req.onsuccess=()=>done(req.result)}))||[]}
+ async function sameSessionAccess(a,e){
+  if(a.name!==e.name||a.location!==e.location)return false;
+  if(e.location==='browser')return true;
+  try{return !!a.folder&&await e.folder.isSameEntry(a.folder)}catch{return false}
+ }
+ async function recordSessionAccess(e,remove=false){
+  const history=await readSessionAccess(),keep=[];
+  for(const a of history)if(!await sameSessionAccess(a,e))keep.push(a);
+  if(!remove)keep.push({name:e.name,location:e.location,...(e.folder?{folder:e.folder}:{}),opened:Date.now()});
+  await datasetTransaction('readwrite',store=>store.put(keep,sessionAccessKey));
+ }
  async function refreshRecentSessions(){
   const list=$('recentSessionList');if(!list)return;
   const generation=++sessionListGeneration;
   try{
    const entries=(await sessionCacheEntries()).map(e=>({...e,location:'browser'}));
    let folderReadable=false;if(sessionFolder)try{folderReadable=await folderPermission();if(folderReadable)for await(const [name,handle] of sessionFolder.entries()){if(handle.kind!=='file'||!/\.(viz|json)$/i.test(name))continue;try{const file=await handle.getFile();entries.push({name,modified:file.lastModified,size:file.size,handle,location:'folder',folder:sessionFolder})}catch{}}}catch{}
+   const access=await readSessionAccess();
+   for(const e of entries){e.opened=0;for(const a of access)if(await sameSessionAccess(a,e))e.opened=Math.max(e.opened,a.opened||0)}
    if(generation!==sessionListGeneration)return;
    list.replaceChildren();
    if(folderSupported&&sessionFolder){const label=document.createElement('div');label.className='session-open-detail';label.textContent='Saving to: '+sessionFolder.name+' · ';const change=document.createElement('button');change.type='button';change.className='session-folder-link';change.textContent='Change folder';change.onclick=()=>chooseSessionFolder();label.append(change);if(!folderReadable){const reconnect=document.createElement('button');reconnect.type='button';reconnect.className='session-folder-link';reconnect.textContent='Reconnect folder';reconnect.onclick=async()=>{try{if(!await folderPermission(true))throw Error('Permission denied');await refreshRecentSessions()}catch(e){sessionStatus(e.message)}};label.append(' · ',reconnect)}const disconnect=document.createElement('button');disconnect.type='button';disconnect.className='session-folder-link';disconnect.textContent='Use browser storage';disconnect.onclick=async()=>{try{await datasetTransaction('readwrite',store=>store.delete('session-folder'));sessionFolder=null;await refreshRecentSessions()}catch(e){sessionStatus(e.message)}};label.append(' · ',disconnect);list.append(label)}
-   entries.sort((a,b)=>b.modified-a.modified||a.name.localeCompare(b.name));
+   entries.sort((a,b)=>Math.max(b.modified,b.opened)-Math.max(a.modified,a.opened)||a.name.localeCompare(b.name));
    if(!entries.length){const p=document.createElement('p');p.textContent='No saved sessions yet.';list.append(p)}
    for(const e of entries){
     const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--border,#8884)';
@@ -249,12 +265,12 @@ async function loadVizSession(file,row=null){
     const name=document.createElement('strong');name.textContent=e.name;
     const detail=document.createElement('span');detail.className='session-open-detail';detail.textContent=new Date(e.modified).toLocaleString()+' · '+(e.size/1048576).toFixed(2)+' MB';
     info.append(name,detail);
-    info.onclick=async()=>{try{await loadVizSession(e.handle?await e.handle.getFile():e.blob,block)}catch(err){sessionStatus('Could not open session: '+err.message)}};
+    info.onclick=async()=>{try{if(await loadVizSession(e.handle?await e.handle.getFile():e.blob,block)){await recordSessionAccess(e);await refreshRecentSessions()}}catch(err){sessionStatus('Could not open session: '+err.message)}};
     const del=document.createElement('button');del.type='button';del.textContent='Delete';del.onclick=async()=>{
      if(!confirm('Delete '+e.name+' from '+(e.handle?'the selected folder':'this browser')+'? Currently loaded data will remain open.'))return;
      try{
       if(e.handle){if(sessionFolder!==e.folder||!await folderPermission(true))throw Error('Folder access unavailable');await e.folder.removeEntry(e.name)}else await datasetTransaction('readwrite',store=>store.delete(sessionPrefix+e.name));
-      sessionStatus('Deleted '+e.name);await refreshRecentSessions();
+      await recordSessionAccess(e,true);sessionStatus('Deleted '+e.name);await refreshRecentSessions();
      }catch(err){sessionStatus('Could not delete session: '+err.message)}
     };
     const download=document.createElement('button');download.type='button';download.textContent='Download';download.onclick=async()=>{try{const blob=e.handle?await e.handle.getFile():e.blob;const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=e.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),3000)}catch(err){sessionStatus('Could not download session: '+err.message)}};
