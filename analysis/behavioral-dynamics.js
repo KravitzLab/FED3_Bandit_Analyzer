@@ -204,8 +204,20 @@ function mealAnalysisWithMicrostructure(fs){
   rlBetaPredictions.set(rows,predictions);
   const v={RL_alpha:alpha,RL_beta:beta,RL_lapse:lapse,RL_bias:bias,RL_test_logloss:loss,RL_test_gain:baseline-loss,RL_test_accuracy:mean(predictions.map(t=>t.predicted===.5?.5:+((t.predicted>.5)===Boolean(t.observed)))),RL_test_auc:historyAUC(predictions.map(t=>t.observed),predictions.map(t=>t.predicted)),RL_test_pseudo_R2:baseline>0?1-loss/baseline:NaN,RL_train_trials:cut,RL_test_trials:test.length,RL_boundary_fit:+full.p.some((q,i)=>Math.abs(q-lo[i])<.002*(hi[i]-lo[i])||Math.abs(q-hi[i])<.002*(hi[i]-lo[i]))};rlBetaCache.set(rows,v);return v;
  }
- function rlBetaView(fs){
-  fs=fs.filter(isBandit);const records=fs.map(f=>({f,v:rlBetaFit(f.rows)})).filter(r=>r.v),quality=[['RL_test_pseudo_R2','Held-out pseudo-R²'],['RL_test_auc','Held-out ROC AUC'],['RL_test_logloss','Held-out log loss'],['RL_test_gain','Held-out gain vs side bias']],metrics=[['RL_alpha','Learning rate (α)'],['RL_beta','Inverse temperature (β)'],['RL_lapse','Lapse rate'],['RL_bias','Right-port bias (log odds)']];
+ function rlBetaView(fs,tryAnyway=false){
+  fs=fs.filter(isBandit);
+  if(!tryAnyway){
+   const counts=fs.map(f=>({f,n:trials(f.rows).filter(r=>finite(r.t)&&['Left','Right'].includes(r.e)).length}));
+   const short=counts.filter(o=>o.n<1000),eligible=counts.filter(o=>o.n>=200);
+   if(!eligible.length||(short.length&&counts.some(o=>!rlBetaCache.has(o.f.rows)))){
+    $('summary').textContent=fs.length+' bandit recordings';
+    $('body').innerHTML='<h2>Reinforcement learning · Beta</h2><div class="rl-fit-review"><p class="circadian-duration-warning" role="alert"><strong>Warning:</strong> '+short.length+' of '+fs.length+' recordings have fewer than 1,000 trials. Model fitting is unlikely to be reliable with short recordings.</p><p>Recommended: at least 1,000 trials per recording. Minimum: 200 trials; '+eligible.length+' of '+fs.length+' recordings meet the minimum.</p>'+(eligible.length?'<button type="button" id="rlTryAnyway">Try anyway</button>':'<p>No recordings meet the minimum trial count.</p>')+'</div>';
+    const button=$('rlTryAnyway');
+    if(button)button.onclick=()=>{button.disabled=true;button.textContent='Fitting models…';setTimeout(()=>{if(button.isConnected&&view==='Reinforcement Learning')rlBetaView(fs,true)},50)};
+    return;
+   }
+  }
+  const records=fs.map(f=>({f,v:rlBetaFit(f.rows)})).filter(r=>r.v),quality=[['RL_test_pseudo_R2','Held-out pseudo-R²'],['RL_test_auc','Held-out ROC AUC'],['RL_test_logloss','Held-out log loss'],['RL_test_gain','Held-out gain vs side bias']],metrics=[['RL_alpha','Learning rate (α)'],['RL_beta','Inverse temperature (β)'],['RL_lapse','Lapse rate'],['RL_bias','Right-port bias (log odds)']];
   $('summary').textContent=records.length+' of '+fs.length+' recordings fitted';
   const beats=records.filter(r=>r.v.RL_test_gain>0),discriminates=records.filter(r=>r.v.RL_test_gain>0&&r.v.RL_test_auc>=.6),usable=discriminates.filter(r=>!r.v.RL_boundary_fit),boundary=records.filter(r=>r.v.RL_boundary_fit);
   const fitGroups=dynamicsGroups(fs.map(f=>({f,v:rlBetaFit(f.rows)}))),passes=r=>!!r.v&&r.v.RL_test_gain>0&&r.v.RL_test_auc>=.6&&!r.v.RL_boundary_fit;
