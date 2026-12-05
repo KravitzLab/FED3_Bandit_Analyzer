@@ -127,6 +127,7 @@ function runScientificValidation(){
   test('Absolute satiety four categories',[3,3,3,3],()=>{const pairs=[2,3,4,5].flatMap(size=>Array.from({length:3},()=>({size,gap:10})));return mealSatietyFit(pairs).counts});
   test('Absolute satiety requires all four bins',true,()=>Number.isNaN(mealSatietyFit([{size:2,gap:10}]).index));
   test('Feeding bursts merge strictly below gap',[2,4,2,2],()=>{const a=mergeFeedingBursts([[0,60000],[600000,660000],[1260000,1320000]],10);return [a.length,a[0].pellets,a[0].meals,a[1].pellets]});
+  test('Burst size RMST retains long and censored waits',[5,60,5,80,1,true],()=>{const a=feedingBurstSizeFit([...Array.from({length:5},(_,i)=>({size:2,duration:i<2?40:100,event:i<2})),...Array.from({length:5},()=>({size:4,duration:100,event:false})),{size:8,duration:20,event:true}],10);return [a[0].n,Math.round(a[0].rmst),a[1].n,a[1].rmst,a[3].n,!finite(a[3].rmst)]});
   test('Burst restricted mean conditions on gap',[80,70],()=>[10,20].map(g=>mealInitiationSurvival(Array.from({length:5},()=>({duration:100,event:false})),90,5,g).rmst));
   test('Meal initiation fixed one-minute gap',[60,1,89],()=>[mealInitiationGap,mealInitiationCohort([]).edges[0],mealInitiationSurvival(Array.from({length:5},()=>({duration:100,event:false})),90).rmst]);
   test('Meal cutoff separates events',[0,2],()=>{const m=mealData(rec([row(0,'Pellet'),row(60/3600,'Pellet')])).metrics;return [m.Meal_count,m.Meal_pellets_outside]});
