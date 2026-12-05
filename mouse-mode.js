@@ -35,16 +35,19 @@
   }
  }
  function clearRoyal(m){
-  m.bubble?.remove();m.bubble=null;m.royalStage=null;m.el.classList.remove('indignant','royal-stroll');
+  for(const el of m.sparkles||[])el.remove();m.sparkles=[];m.royalStage=null;m.el.classList.remove('royal-vanish','royal-appear');
  }
- function indignation(m,hit){
-  const {max}=limits();m.royalStage='pause';m.royalPause=1.3;m.wait=0;m.flee=0;m.cooldown=8;
-  m.dir=hit<m.x+33?-1:1;
-  m.el.classList.remove('walking','sniffing','fleeing');m.el.classList.add('indignant');
-  const bubble=document.createElement('span');bubble.className='mouse-royal-bubble';bubble.innerHTML='<svg viewBox="0 0 20 9" width="20" height="9" aria-hidden="true"><path d="M1 2.5q1.5-3 3 0t3 0m2 0q1.5-3 3 0t3 0m2-1 1 2m-17 3q1.5-3 3 0t3 0m2 0q1.5-3 3 0t3 0m2-1 1 2" fill="none" stroke="currentColor" stroke-width=".8" stroke-linecap="round"/></svg>';bubble.setAttribute('aria-hidden','true');m.el.append(bubble);m.bubble=bubble;m.bubbleTime=1.8;
-  const dir=-m.dir,dist=85+Math.random()*60;m.target=clamp(m.x+dir*dist,0,max);
-  if(Math.abs(m.target-m.x)<30)m.target=clamp(m.x-dir*dist,0,max);
-  draw(m);
+ function sparkle(m){
+  const {y}=limits(),burst=document.createElement('span');burst.className='mouse-teleport-burst';burst.setAttribute('aria-hidden','true');burst.style.left=(m.x+33)+'px';burst.style.top=(Math.max(0,y-m.lane)+19)+'px';
+  for(let i=0;i<7;i++){const p=document.createElement('i'),a=i*2*Math.PI/7;p.style.setProperty('--dx',Math.round(Math.cos(a)*(14+Math.random()*12))+'px');p.style.setProperty('--dy',Math.round(Math.sin(a)*(12+Math.random()*10))+'px');burst.append(p)}
+  header.append(burst);(m.sparkles||=[]).push(burst);
+ }
+ function teleport(m,hit){
+  if(m.teleportCooldown>0)return;
+  const {max}=limits(),dir=hit<m.x+33?1:-1,dist=100+Math.random()*80;
+  m.target=clamp(m.x+dir*dist,0,max);if(Math.abs(m.target-m.x)<Math.min(75,max/2))m.target=clamp(m.x-dir*dist,0,max);
+  m.royalStage='vanish';m.royalPause=.25;m.wait=0;m.flee=0;m.cooldown=5;m.teleportCooldown=2;
+  m.el.classList.remove('walking','sniffing','fleeing');m.el.classList.add('royal-vanish');sparkle(m);
  }
  function flee(m,e){
   if(!enabled||reduced.matches||m.royalStage)return;
@@ -53,7 +56,7 @@
    for(const other of [encounter.a,encounter.b]){other.social=false;other.wait=0;other.cooldown=5;other.el.classList.remove('sniffing');next(other)}
   }
   encounters=encounters.filter(o=>o.a!==m&&o.b!==m);
-  if(m.crown){indignation(m,hit);return}
+  if(m.crown){teleport(m,hit);return}
   m.wait=0;m.cooldown=5;m.flee=1.2;
   const dir=hit<m.x+33?1:-1,dist=110+Math.random()*100;
   m.target=clamp(m.x+dir*dist,0,max);
@@ -66,15 +69,12 @@
   social(dt);
   for(const m of mice){
    m.flee=Math.max(0,(m.flee||0)-dt);m.el.classList.toggle('fleeing',m.flee>0);
-   if(m.bubble){m.bubbleTime-=dt;if(m.bubbleTime<=0){m.bubble.remove();m.bubble=null}}
+   m.teleportCooldown=Math.max(0,(m.teleportCooldown||0)-dt);
    if(m.royalStage){
-    if(m.royalStage==='pause'){
-     m.royalPause-=dt;
-     if(m.royalPause<=0){m.royalStage='stroll';m.el.classList.remove('indignant');m.el.classList.add('walking','royal-stroll')}
-    }else{
-     const distance=m.target-m.x;
-     if(Math.abs(distance)<2){clearRoyal(m);m.wait=.6;m.cooldown=4;m.el.classList.remove('walking');next(m)}
-     else{m.dir=distance>0?1:-1;m.x+=m.dir*Math.min(Math.abs(distance),m.speed*.55*dt);m.el.classList.add('walking')}
+    m.royalPause-=dt;
+    if(m.royalPause<=0){
+     if(m.royalStage==='vanish'){m.x=m.target;draw(m);sparkle(m);m.royalStage='appear';m.royalPause=.55;m.el.classList.remove('royal-vanish');m.el.classList.add('royal-appear')}
+     else{clearRoyal(m);m.wait=.3;next(m)}
     }
     draw(m);continue;
    }
